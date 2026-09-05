@@ -689,7 +689,7 @@ fn an_address_less_snapshot_row_is_dropped_rather_than_named_after_its_index() {
 /// `CARGO_MANIFEST_DIR`, and all five fail today: the move under `APK:DOCKERS/`
 /// put `APK:FrontEnd` and `APK:Softapps` beneath a different container root, so
 /// four-parents-up stopped naming the repository and started naming
-/// `Node:BareMetal`. `include_str!` cannot rot that way — the next folder
+/// `APK:BareMetal`. `include_str!` cannot rot that way — the next folder
 /// rename is a build error here rather than a panic on somebody's full run.
 const HUNTERS_FRAME: &str = include_str!(
     "../../../../../../APK:audio:WebPortal/APK:FrontEnd/Gui_Frames/5_Protocols/0_Hunters/hunters.json"

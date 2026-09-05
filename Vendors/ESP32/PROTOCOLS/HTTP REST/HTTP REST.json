@@ -1,7 +1,7 @@
 {
   "HTTP_REST": {
     "type": "OcaBin",
-    "implements": "APK:DOCKERS/Node:BareMetal/APK:BareMetal/firmware/ESP32_Beskar2d2/src/webpage.cpp",
+    "implements": "APK:DOCKERS/APK:BareMetal/firmware/ESP32_Beskar2d2/src/webpage.cpp",
     "description": {
       "En": "🧾 A small JSON API for scripted control and for the PI host to poll when MQTT is down."
     },

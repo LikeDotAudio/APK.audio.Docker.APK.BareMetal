@@ -1,7 +1,7 @@
 {
   "SpaceNavigator": {
     "type": "OcaBin",
-    "implements": "APK:DOCKERS/Node:BareMetal/APK:BareMetal/Monitor Probes/SpaceNavigator/spacenavigator_probe.py",
+    "implements": "APK:DOCKERS/APK:BareMetal/Monitor Probes/SpaceNavigator/spacenavigator_probe.py",
     "description": {
       "En": "🕹️ A 3Dconnexion puck as a connection point — six axes and two buttons on the bus."
     },

@@ -84,7 +84,7 @@ const REPOSITORY_MARKER: &str = "APK:FrontEnd/Gui_Frames";
 /// THE REORG PUT A DIRECTORY BETWEEN THE ROOT AND EVERY TREE THIS PROCESS READS.
 /// `APK:FrontEnd`, `APK:Libraries`, `APK:OS` and `APK:Softapps` were filed under
 /// `APK:DOCKERS/APK:audio:WebPortal/` and this crate under
-/// `APK:DOCKERS/Node:BareMetal/`, so no single `root.join(name)` reaches
+/// `APK:DOCKERS/APK:BareMetal/`, so no single `root.join(name)` reaches
 /// both halves any more — and no count of parents lands on a root that holds
 /// them, because there is no longer one.
 ///

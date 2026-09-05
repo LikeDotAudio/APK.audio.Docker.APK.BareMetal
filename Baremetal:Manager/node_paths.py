@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Where everything on this node is, resolved once.
 
-Owns: the layout of `Node:BareMetal/` — the crate roots, the Rust
+Owns: the layout of `APK:BareMetal/` — the crate roots, the Rust
 workspaces, the instrument vendor tree, the roster — for the three tools at
 the directory above and every module beside this one.
 
@@ -50,7 +50,7 @@ NODE_ROOT = os.environ.get("APK_NODE_ROOT") or os.path.dirname(MODULES_DIRECTORY
 
 # The repository root, for the tools that write into other top-level trees
 # (`interfaces_report` writes APK:OS frames). Four levels up from this file:
-# Baremetal:Manager -> Node:BareMetal -> APK:DOCKERS -> repo. In the
+# Baremetal:Manager -> APK:BareMetal -> APK:DOCKERS -> repo. In the
 # container this resolves to nonsense and nothing asks for it; the reporter
 # takes `--out` there, which is what `agents.json` passes.
 REPOSITORY_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(MODULES_DIRECTORY)))

@@ -175,7 +175,7 @@ is given. --local-only keeps the whole run on the bench.",
 ///
 /// It goes through `tree_in_root` for the same reason every other tree does: the
 /// root is the repository, and this tree is a stack below it at
-/// `APK:DOCKERS/Node:BareMetal/`. The fallback keeps the container's own
+/// `APK:DOCKERS/APK:BareMetal/`. The fallback keeps the container's own
 /// answer, where `root` is `/app` and there is no split to cross.
 pub fn backend_dir(root: &Path) -> PathBuf {
     ["APK:BareMetal/backend", "APK_BareMetal/backend"]

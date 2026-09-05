@@ -423,7 +423,7 @@ mod tier_parity {
     /// It was four `..` from `CARGO_MANIFEST_DIR` and read at run time, which
     /// was the repository root until `APK:DOCKERS/` was introduced and the
     /// shell was filed under `APK:audio:WebPortal/`. Four up then named
-    /// `APK:DOCKERS/Node:BareMetal`, the path resolved to nothing, and the
+    /// `APK:DOCKERS/APK:BareMetal`, the path resolved to nothing, and the
     /// one test holding the two halves of this table together stopped comparing
     /// them (PLAN-302.01, the same miss as the orchestrator's).
     ///

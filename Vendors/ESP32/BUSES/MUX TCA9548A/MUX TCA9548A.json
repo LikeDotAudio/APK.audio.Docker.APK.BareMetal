@@ -4,7 +4,7 @@
     "description": {
       "En": "🔱 Eight I²C branches behind one address, so eight identical sensors can share a bus without a fistfight."
     },
-    "implements": "APK:DOCKERS/Node:BareMetal/APK:BareMetal/firmware/ESP32_Beskar2d2/src/TCA9548A.cpp",
+    "implements": "APK:DOCKERS/APK:BareMetal/firmware/ESP32_Beskar2d2/src/TCA9548A.cpp",
     "behavior": {
       "overflow_ns": "auto"
     },

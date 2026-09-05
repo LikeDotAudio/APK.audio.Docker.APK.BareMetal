@@ -40,7 +40,7 @@ first signal, and four of the eight now trip it.**
 
 | Folder | Lane / caller | Verdict |
 |---|---|---|
-| `ESP32/` | `check.sh esp32-tree` | **Move it.** 124 manifests over 13 domains, gated by `check_esp32_implements.py`, and snapshotted into `APK:OS/system/trees/` so the published site draws it. This is not research; it is the ESP32 module taxonomy, and until 2026-09-04 `Node:BareMetal/README.md` drew it as a top-level directory beside `PI/` — which is where it behaves as though it lives. |
+| `ESP32/` | `check.sh esp32-tree` | **Move it.** 124 manifests over 13 domains, gated by `check_esp32_implements.py`, and snapshotted into `APK:OS/system/trees/` so the published site draws it. This is not research; it is the ESP32 module taxonomy, and until 2026-09-04 `APK:BareMetal/README.md` drew it as a top-level directory beside `PI/` — which is where it behaves as though it lives. |
 | `Visa Instruments/` | `check.sh binding` | **Move it.** `manifest.json` is read by `check_instrument_manifest.py`, which hard-exits when the directory is absent. Thirteen instrument classes, all symlinks into `APK:Libraries/Instruments/`. |
 | `SpaceNavigator/` | `check.sh hid-declaration` | **Move it.** One `SpaceNavigator.json`, but the lane asserts it against `Monitor Probes/SpaceNavigator` and two `APK:OS` surfaces — three places hold one statement of which way is push. |
 | `kiCad/Research/spice_engine` | `spice-io`, `spice-kicad`, `spice-ngspice` | **Move it.** Meets every exit signal and is the most rigorously gated code in the tree. Here for historical reasons only, and `Research/` is a straightforwardly wrong word for it. PLAN-142.03. |

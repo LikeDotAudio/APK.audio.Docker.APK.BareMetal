@@ -70,7 +70,7 @@ except ImportError:
 # Where the crate folders are, in the order they are tried. FOUR ENTRIES AND
 # NOT ONE, because this tree moves: `ComProtocols/` was under `backend/` until
 # 2026-09-04, then beside it, and then dissolved entirely with its crates
-# lifted to the top of `Node:BareMetal/`. Each of those was a silent
+# lifted to the top of `APK:BareMetal/`. Each of those was a silent
 # breakage for something -- see `broker.rs::protocol_token`, which still names
 # three prefixes and loses a folder the moment one is renamed out of the set.
 # A path here that no longer exists costs one `isdir` and is skipped; a path
@@ -88,7 +88,7 @@ TREE_PATHS = [
     # exact false negative this file exists to prevent, arrived at from the
     # other side. `node_paths` is the one module that knows where the tree is.
     node_paths.PROTOCOL_WORKSPACE,
-    "/app/APK:DOCKERS/Node:BareMetal",
+    "/app/APK:DOCKERS/APK:BareMetal",
     # The runtime stage stages the manager under /app/BareMetal/, so the node
     # root beside it is where a crate tree lands in the image.
     "/app/BareMetal",

@@ -1,7 +1,7 @@
 {
   "Web_publish": {
     "type": "OcaBin",
-    "implements": "APK:DOCKERS/Node:BareMetal/APK:BareMetal/firmware/ESP32_Beskar2d2/src/webpage.cpp",
+    "implements": "APK:DOCKERS/APK:BareMetal/firmware/ESP32_Beskar2d2/src/webpage.cpp",
     "description": {
       "En": "🕸️ The node's own embedded HTTP page: live values, config form, and a reboot button. Zero install, works from a phone."
     },

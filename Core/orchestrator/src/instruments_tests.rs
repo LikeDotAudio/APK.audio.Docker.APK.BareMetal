@@ -43,7 +43,7 @@ fn modules_of_one_mainframe_share_a_chassis_key() {
 ///
 /// The crate's own resolver, not a count of `..`. Four parents up was the
 /// repository until `APK:DOCKERS/` was introduced, after which it named
-/// `APK:DOCKERS/Node:BareMetal` — which holds no instrument library, so
+/// `APK:DOCKERS/APK:BareMetal` — which holds no instrument library, so
 /// `build` returned early and these tests reported `left: 0, right: 1`
 /// (PLAN-302.01). A symlink to a library that is not there is indistinguishable
 /// from a broken binder, which is why they must resolve it the way the binary

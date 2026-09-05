@@ -4,7 +4,7 @@
     "description": {
       "En": "👋 Presence and distance — is someone at the rack, is the drawer closed, is the reel still loaded."
     },
-    "implements": "APK:DOCKERS/Node:BareMetal/APK:BareMetal/firmware/ESP32_Beskar2d2/src/sensors/sensor_proximity.cpp",
+    "implements": "APK:DOCKERS/APK:BareMetal/firmware/ESP32_Beskar2d2/src/sensors/sensor_proximity.cpp",
     "behavior": {
       "overflow_ns": "auto"
     },
