@@ -282,6 +282,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "apkaudio-nmos-control"
+version = "0.1.0"
+dependencies = [
+ "apkaudio-contracts",
+ "rumqttc 0.24.0",
+ "serde_json",
+ "ureq",
+]
+
+[[package]]
 name = "apkaudio-orchestrator"
 version = "0.1.0"
 dependencies = [
@@ -294,6 +304,7 @@ dependencies = [
  "apkaudio-dnssd",
  "apkaudio-midi",
  "apkaudio-nmos",
+ "apkaudio-nmos-control",
  "apkaudio-osc",
  "apkaudio-printers",
  "apkaudio-ptp",
@@ -4295,6 +4306,8 @@ dependencies = [
  "once_cell",
  "rustls 0.23.41",
  "rustls-pki-types",
+ "serde",
+ "serde_json",
  "url",
  "webpki-roots 0.26.11",
 ]
