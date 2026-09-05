@@ -521,7 +521,16 @@ class ProtocolPlane:
         self.ledger = census_ledger.CensusLedger()
         self.verdicts = self.ledger.last_verdicts()
 
-        self.watch = bus_watch.BusWatch(BROKER_HOST, BROKER_PORT, ledger=self.ledger)
+        # The will names this node's summary and says the census stopped. It
+        # has to be built before the watch connects, which is why the node name
+        # is resolved above rather than at the first publish.
+        self.watch = bus_watch.BusWatch(
+            BROKER_HOST, BROKER_PORT, ledger=self.ledger,
+            will=("%s/%s/summary" % (CENSUS_ROOT, self.node),
+                  {"schemaVersion": 1, "node": self.node, "stale": True,
+                   "note": "the census that published the module topics under this"
+                           " node is no longer connected; every verdict beside this"
+                           " one is whatever it last said, not what is true now"}))
         # Resume the dough where the last run left it, BEFORE starting: a
         # thickness that resets to zero on every restart measures uptime, not
         # accumulation, and the whole point of the number is that it only rises.
@@ -633,6 +642,10 @@ class ProtocolPlane:
         root = "%s/%s" % (CENSUS_ROOT, self.node)
         self.watch.publish("%s/summary" % root, {
             "schemaVersion": 1, "at": document["at"], "node": self.node,
+            # Written every census so the key is always present: a reader that
+            # had to treat "no `stale` key" as "not stale" would read a summary
+            # from a version that never wrote one as live.
+            "stale": False,
             "counts": document["counts"], "kinds": document["kinds"],
             "disagreements": len(document["disagreements"]),
             "modules": len(document["modules"]),

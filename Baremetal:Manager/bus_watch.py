@@ -170,11 +170,14 @@ class BusWatch:
     """
 
     def __init__(self, host: str, port: int, ledger=None,
-                 roots=(PROTOCOL_ROOT, CENSUS_ROOT)):
+                 roots=(PROTOCOL_ROOT, CENSUS_ROOT), will=None):
         self.host = host
         self.port = port
         self.ledger = ledger
         self.roots = tuple(roots)
+        # (topic, payload) the broker publishes when this connection dies.
+        # See `start()` — a census without one is a retained ghost.
+        self.will = will
         self.lock = threading.RLock()
 
         self.grains = {}          # topic -> Grain, and NOTHING is ever removed
@@ -232,6 +235,22 @@ class BusWatch:
         self.client.on_disconnect = self._on_disconnect
         self.client.on_message = self._on_message
         self.client.reconnect_delay_set(min_delay=1, max_delay=30)
+
+        # THE WILL, AND IT IS NOT OPTIONAL FOR A PUBLISHER OF RETAINED STATE.
+        # Everything this plane says about a module is retained, so a node that
+        # stops leaves a full set of verdicts standing on the bus with nothing
+        # behind them — a reader connecting an hour later is told AVB is live
+        # by a process that has not run since. That is the same defect the
+        # heartbeat's will exists to prevent (contracts/src/heartbeat.ts), and
+        # it is worse here because these topics read as measurements.
+        #
+        # One will per connection, so it goes on the summary: the per-module
+        # topics stay as they were and the summary is what says they are stale.
+        if self.will is not None:
+            topic, payload = self.will
+            self.client.will_set(
+                topic, payload if isinstance(payload, str) else json.dumps(payload),
+                qos=1, retain=True)
         try:
             self.client.connect_async(self.host, self.port, keepalive=30)
         except Exception as failure:                  # noqa: BLE001
