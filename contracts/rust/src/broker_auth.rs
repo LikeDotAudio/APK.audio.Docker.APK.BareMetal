@@ -9,7 +9,7 @@
 //! `config.ini` — those files are published to the bus RETAINED at
 //! `APK.audio/System/Config/<protocol>`, so a password in one is a password
 //! broadcast to every subscriber, which is the disclosure this module exists
-//! to prevent. Not from a committed file either: `Broker:MQTT/passwd`
+//! to prevent. Not from a committed file either: `Server:Broker:MQTT/passwd`
 //! is gitignored for the same reason.
 //!
 //! This crate may not depend on a client library (see Cargo.toml), so this

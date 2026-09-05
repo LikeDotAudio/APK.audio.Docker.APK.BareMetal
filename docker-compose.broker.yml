@@ -10,7 +10,7 @@
 # :1883 that nothing publishes to.
 #
 # It mounts the AUTHENTICATED broker config on purpose. The container variant,
-# Broker:MQTT/mosquitto_container.conf, is open to anyone who can reach it and
+# Server:Broker:MQTT/mosquitto_container.conf, is open to anyone who can reach it and
 # is safe only behind a port mapping — and under host networking there is no port
 # mapping to hide behind. This one binds the LAN too, but pays for it with
 # allow_anonymous false, a password_file and an acl_file, so mint the credentials
@@ -18,12 +18,12 @@
 # startup rather than coming up open.
 #
 # The config is a SIBLING, not a file in this folder. Every broker config in the
-# repo lives in Broker:MQTT/ so the three stacks that start a mosquitto read
+# repo lives in Server:Broker:MQTT/ so the three stacks that start a mosquitto read
 # one set of files; a per-stack copy is four configs that drift apart, and the
 # listener address is exactly the line you do not want two answers to.
 #
 # Making this broker reachable by other machines means editing that config AND
-# enabling authentication with an ACL first (Broker:MQTT/acl.example).
+# enabling authentication with an ACL first (Server:Broker:MQTT/acl.example).
 # Do not widen the listener on its own.
 
 services:
@@ -34,9 +34,9 @@ services:
     network_mode: host
     volumes:
       # Long form: the source path resolves through APK:DOCKERS and
-      # Broker:MQTT, and the short form splits on `:`.
+      # Server:Broker:MQTT, and the short form splits on `:`.
       - type: bind
-        source: "../Broker:MQTT/mosquitto.conf"
+        source: "../Server:Broker:MQTT/mosquitto.conf"
         target: /mosquitto/config/mosquitto.conf
         read_only: true
       - type: volume

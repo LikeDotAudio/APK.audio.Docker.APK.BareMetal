@@ -35,7 +35,7 @@
 # the colon perfectly well; compose is the layer that cannot express it.
 
 # ONE PROJECT WITH THE OTHER THREE. `apk-audio` is also the project in
-# Storage:SQL database/, Broker:MQTT/ and APK:audio:WebPortal/, so the four clump
+# Server:Storage:SQL database/, Server:Broker:MQTT/ and APK:audio:WebPortal/, so the four clump
 # as a single group. THE TWO VOLUMES BELOW ARE PINNED BY NAME because compose
 # derives a volume's real name from the project, and folding the projects
 # without pinning would have handed the node empty volumes -- including
