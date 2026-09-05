@@ -65,7 +65,7 @@ fn the_resolved_root_carries_every_tree_this_process_serves() {
         super::library_root(&root),
         super::os_root(&root),
         super::softapps_root(&root),
-        super::broker::node_dir(&root),
+        super::broker::node_directory(&root),
     ] {
         assert!(
             resolved.is_dir(),

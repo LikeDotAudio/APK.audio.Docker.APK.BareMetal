@@ -365,7 +365,7 @@ fn the_roster_keeps_a_bench_that_a_scan_missed() {
     let temporary = std::env::temp_dir().join(format!("oa-roster-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&temporary);
     // A NODE, not a bare directory: `roster_path` resolves through
-    // `broker::node_dir`, which accepts a candidate only when it actually holds
+    // `broker::node_directory`, which accepts a candidate only when it actually holds
     // a module crate. The fixture used to build `APK:BareMetal/backend/Core`,
     // the level that dissolved on 2026-09-04 -- so it agreed with a resolver
     // that was answering with a path nothing was under.

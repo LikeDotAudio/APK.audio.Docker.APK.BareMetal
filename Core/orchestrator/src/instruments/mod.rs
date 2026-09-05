@@ -961,12 +961,12 @@ fn prune(root: &Path, tree: &str, wanted: &BTreeSet<String>) {
 const ROSTER: &str = "Core/Database/bench.json";
 
 // Under the node, not the repository root: the two are a stack apart since the
-// `APK:DOCKERS/` reorg, and only `node_dir` knows how to cross that. It was
+// `APK:DOCKERS/` reorg, and only `node_directory` knows how to cross that. It was
 // `backend_dir(root).join(ROSTER)` until 2026-09-05, which named a `backend/`
 // level that dissolved on 2026-09-04 -- so the roster read as absent and the
 // bench looked like it owned nothing.
 fn roster_path(root: &Path) -> PathBuf {
-    crate::broker::node_dir(root).join(ROSTER)
+    crate::broker::node_directory(root).join(ROSTER)
 }
 
 /// Everything the bench has, whether or not this scan found it.
