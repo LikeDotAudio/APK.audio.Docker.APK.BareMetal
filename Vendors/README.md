@@ -55,12 +55,20 @@ each folder leaves:
 The verdicts below are read by a person; the count is read by the lane. Measured
 2026-09-04, re-measured 2026-09-05 when the lane was written.
 
+**Two have left since, and the table is shorter rather than annotated.** A folder
+that moved out is not a row here — it is not in this directory, and a verdict
+table that keeps its own history is the hand-maintained inventory this file just
+stopped carrying. `SpaceNavigator/` went to `Monitor Probes/SpaceNavigator/`, beside
+the probe that reads it, which also took `hid-declaration` from two declared paths to
+one. `kiCad/Research/spice_engine` became the node-root `Simulation:SPICE`, where
+`Research/` stops being a straightforwardly wrong word for the most rigorously gated
+code in the tree. PLAN-336.01; two of four remain, held at 2 by the lane.
+
 | Folder | Lane / caller | Verdict |
 |---|---|---|
 | `ESP32/` | `check.sh esp32-tree` | **Move it.** 124 manifests over 13 domains, gated by `check_esp32_implements.py`, and snapshotted into `APK:OS/system/trees/` so the published site draws it. This is not research; it is the ESP32 module taxonomy, and until 2026-09-04 `APK:BareMetal/README.md` drew it as a top-level directory beside `PI/` — which is where it behaves as though it lives. |
 | `Visa Instruments/` | `check.sh binding` | **Move it.** `manifest.json` is read by `check_instrument_manifest.py`, which hard-exits when the directory is absent. Thirteen instrument classes, all symlinks into `APK:Libraries/Instruments/`. |
-| `SpaceNavigator/` | `check.sh hid-declaration` | **Move it.** One `SpaceNavigator.json`, but the lane asserts it against `Monitor Probes/SpaceNavigator` and two `APK:OS` surfaces — three places hold one statement of which way is push. |
-| `kiCad/Research/spice_engine` | `spice-io`, `spice-kicad`, `spice-ngspice` | **Move it.** Meets every exit signal and is the most rigorously gated code in the tree. Here for historical reasons only, and `Research/` is a straightforwardly wrong word for it. PLAN-142.03. |
+| `kiCad/` | none, **now** | **Stays.** `Research/Node rendering - ki cad/` is what is left after `spice_engine` moved out on 2026-09-05, and it is research by the rule: `.cir` netlists, saved `.htm` pages and a scratch `generate_matrix.js`. Nothing names it. |
 | `Google/Chromecast` | none | **Stays.** 2,055 lines and 16 tests, but no lane, no workspace membership, no caller — research by the rule above. See the note below and PLAN-142.02. |
 | `Apple/Discovery:AppleTV` | none | **Stays.** A five-file Rust crate with a `Cargo.toml` and a `config.ini`, not a workspace member. Same shape as the Chromecast case: there is also a shipping `Protocol-AppleTV` crate under `backend/ComProtocols/`. |
 | `NDI/` | none | **Stays.** A ten-file Rust crate — `discovery.rs`, `access.rs`, `validate.rs` — with its own `Cargo.lock`, so it is built alone rather than as a workspace member. Newest arrival. |
