@@ -692,11 +692,54 @@ class ProtocolPlane:
 
 
 class StatusRoutes(BaseHTTPRequestHandler):
-    """`/status`, `/agents`, `/protocols[/<token>][.json]`, and
+    """`/api`, `/status`, `/agents`, `/protocols[/<token>][.json]`, and
     `POST /agents/<id>/{start,stop,restart}`."""
 
     supervisor = None
     plane = None
+
+    # ── THE ROUTE TABLE, AS DATA ──────────────────────────────────────────────
+    #
+    # Read by `GET /api` and by the two 404s, so what the node offers is said
+    # ONCE. It was said twice before this existed — the GET refusal listed four
+    # paths and the POST refusal listed none — and neither of them mentioned
+    # that three of the four also answer a `.json` suffix.
+    #
+    # WHY THE NODE SERVES ITS OWN ROUTE TABLE AT ALL. The container manager
+    # draws a pane per container listing the handles it answers on, and the
+    # alternative to asking was a copy of this list inside the manager. That
+    # copy is the defect `endpoints.sh`'s header spends four paragraphs on: the
+    # port table was written out twice in one class and the two copies had
+    # already drifted. A route table is longer and moves faster than a port
+    # table, so the node answers for itself and the manager prints what it said.
+    #
+    # KEEP IT BESIDE `do_GET`/`do_POST`. It is a declaration, and a declaration
+    # that stops matching the dispatcher below it is worse than none — it is
+    # believed. The pairing is why the two are in one class rather than in a
+    # module of their own.
+    ROUTES = (
+        {"method": "GET", "path": "/status",
+         "what": "the supervisor's own report — node, uptime, broker, every agent"},
+        {"method": "GET", "path": "/agents",
+         "what": "the roster alone: pid, restarts, last exit, enabled"},
+        {"method": "GET", "path": "/protocols",
+         "what": "every protocol module and what it is ACTUALLY doing, as a page"},
+        {"method": "GET", "path": "/protocols.json",
+         "what": "the same census as the document the page is rendered from"},
+        {"method": "GET", "path": "/protocols/<module>",
+         "what": "one module in full — its sources, verdict and disagreements"},
+        {"method": "GET", "path": "/protocols/<module>.json",
+         "what": "that module as JSON"},
+        {"method": "GET", "path": "/api",
+         "what": "this table"},
+        {"method": "POST", "path": "/agents/<id>/start",
+         "what": "start one agent. NO AUTHENTICATION — the status server binds "
+                 "the loopback for exactly this reason"},
+        {"method": "POST", "path": "/agents/<id>/stop",
+         "what": "stop one agent, and it stays stopped until asked otherwise"},
+        {"method": "POST", "path": "/agents/<id>/restart",
+         "what": "stop it and clear the backoff so the supervisor starts it again"},
+    )
 
     def log_message(self, pattern, *arguments):
         return  # The supervisor's own log is the record; this one is noise.
@@ -761,6 +804,10 @@ class StatusRoutes(BaseHTTPRequestHandler):
             return self.reply(200, self.supervisor.report())
         if path == "/agents":
             return self.reply(200, {"agents": [a.report() for a in self.supervisor.agents]})
+        if path == "/api":
+            return self.reply(200, {"component": "APK.audio BareMetal node supervisor",
+                                    "node": self.supervisor.node,
+                                    "routes": [dict(row) for row in self.ROUTES]})
 
         as_json = path.endswith(".json")
         if as_json:
@@ -770,13 +817,18 @@ class StatusRoutes(BaseHTTPRequestHandler):
         if path.startswith("/protocols/"):
             return self.protocols(path[len("/protocols/"):].strip("/"), as_json)
         return self.reply(404, {"error": "no such path", "path": self.path,
-                                "paths": ["/status", "/agents", "/protocols",
-                                          "/protocols/<module>"]})
+                                "paths": [row["path"] for row in self.ROUTES
+                                          if row["method"] == "GET"],
+                                "routes": [dict(row) for row in self.ROUTES]})
 
     def do_POST(self):
         parts = [segment for segment in self.path.split("/") if segment]
         if len(parts) != 3 or parts[0] != "agents":
-            return self.reply(404, {"error": "no such path", "path": self.path})
+            # The POST refusal used to name nothing at all, so a caller that had
+            # the shape wrong was told only that it was wrong.
+            return self.reply(404, {"error": "no such path", "path": self.path,
+                                    "paths": [row["path"] for row in self.ROUTES
+                                              if row["method"] == "POST"]})
         agent = self.supervisor.by_identifier.get(parts[1])
         if agent is None:
             return self.reply(404, {"error": "no such agent", "id": parts[1]})
