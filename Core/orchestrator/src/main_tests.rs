@@ -63,8 +63,8 @@ fn the_resolved_root_carries_every_tree_this_process_serves() {
     for resolved in [
         super::frontend_root(&root),
         super::library_root(&root),
-        super::os_root(&root),
-        super::softapps_root(&root),
+        crate::served_trees::os_root(&root),
+        crate::served_trees::softapps_root(&root),
         super::broker::node_directory(&root),
     ] {
         assert!(
