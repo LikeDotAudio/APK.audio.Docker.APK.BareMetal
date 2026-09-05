@@ -72,7 +72,7 @@ use axum::http::Method;
 
 /// The directory `APK:DOCKERS/` puts between the repository root and every tree
 /// filed under a stack.
-const CONTAINER_SPLIT: &str = "APK:DOCKERS";
+pub(crate) const CONTAINER_SPLIT: &str = "APK:DOCKERS";
 
 /// The tree that says a candidate is the repository: the front end this process
 /// serves, not a folder this crate happens to sit inside.
