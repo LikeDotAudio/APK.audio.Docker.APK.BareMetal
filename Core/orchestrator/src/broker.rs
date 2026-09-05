@@ -1,0 +1,609 @@
+//! WHERE THIS RUN PUBLISHES — the public broker first, the local one behind it.
+//!
+//! The bench has two brokers and has never had a policy about them. It had a
+//! default (`--mqtt-host`, loopback since PLAN-35.03), a config file that named
+//! a different one, and a shell watching a third — and the way you found out
+//! which had won was by reading the log after the fact. This module is the one
+//! place that decides, once, before anything is published, and says so out loud.
+//!
+//! THE ORDER, and it is deliberate:
+//!
+//!   1. THE OPERATOR. `--mqtt-host` / `MQTT_HOST` given on the command line is
+//!      somebody saying where the data goes. It is not probed, not second
+//!      guessed, and nothing below can overrule it. That property is what
+//!      PLAN-35.03 was about and it survives intact.
+//!
+//!   2. THE PUBLIC BROKER, when the bench declares one (`public_host` in
+//!      Protocol-mqtt/config.ini) and it answers a TCP connect inside
+//!      PUBLIC_PROBE_TIMEOUT. This is the bench choosing to be visible from
+//!      outside the building: the DataBus window's PUBLIC pane watches
+//!      `APK.audio/#` on exactly this broker, and an agent that never publishes
+//!      there is an agent that pane can never show as running.
+//!
+//!   3. THE LOCAL BROKER, when the public one does not answer. An outage
+//!      becomes loopback traffic rather than no traffic.
+//!
+//! WHAT THIS COSTS, because it is the reverse of what Protocol-mqtt/config.ini
+//! said until today and the reason it said it has not gone away. Publishing to
+//! a public unauthenticated broker is a DISCLOSURE: the protocol configs carry
+//! this shop's hostnames, addresses and ports, and retained means they persist
+//! up there with no process keeping them alive. That is now an operator
+//! decision rather than an accident — it happens because `public_host` is
+//! declared in the ini, it is announced on every boot, and `--local-only` turns
+//! it off. Host telemetry (this machine's hostname, CPU, RAM, load) is still
+//! held back unless `--public-telemetry` says otherwise: see main.rs.
+//!
+//! The probe is a plain TCP connect and NOT an MQTT session. "Can I open a
+//! socket to it" is the whole question at this point — a broker that accepts
+//! the connection and then refuses CONNACK is a different failure, and rumqttc
+//! reconnects on its own once the agents are up.
+
+use std::fs;
+use std::net::{TcpStream, ToSocketAddrs};
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use apkaudio_contracts::topics::{MQTT_DEFAULT_PORT, MQTT_LOOPBACK_HOST};
+use ini::Ini;
+
+/// How long the public broker gets to answer before this run falls back.
+///
+/// Short on purpose: this runs before the agents start, so every millisecond
+/// here is a millisecond the bench is not discovering anything. A broker across
+/// the internet that cannot complete a handshake in two and a half seconds is
+/// not one this run should wait on.
+pub const PUBLIC_PROBE_TIMEOUT: Duration = Duration::from_millis(2500);
+
+/// One broker address.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Endpoint {
+    pub host: String,
+    pub port: u16,
+}
+
+impl Endpoint {
+    pub fn new(host: impl Into<String>, port: u16) -> Self {
+        Self { host: host.into(), port }
+    }
+}
+
+impl std::fmt::Display for Endpoint {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}:{}", self.host, self.port)
+    }
+}
+
+/// How the address below came to be the address. On screen at boot, because a
+/// broker chosen by policy and a broker chosen by an operator are not the same
+/// kind of fact.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Chosen {
+    /// `--mqtt-host` / `MQTT_HOST`. Nothing else was consulted.
+    Operator,
+    /// The declared public broker answered.
+    Public,
+    /// The declared public broker did not answer.
+    LocalFallback,
+    /// `--local-only`. The public broker was not probed.
+    LocalOnly,
+    /// No public broker is declared, so there was nothing to prefer.
+    LocalUndeclared,
+}
+
+/// The decision, whole: where this run publishes and how it got there.
+#[derive(Debug, Clone)]
+pub struct Broker {
+    pub at: Endpoint,
+    pub how: Chosen,
+    /// What the bench declares as its public broker, whether or not it answered.
+    pub public: Option<Endpoint>,
+    /// The broker on this box, which is where a fallback lands.
+    pub local: Endpoint,
+}
+
+impl Broker {
+    pub fn host(&self) -> &str {
+        &self.at.host
+    }
+
+    pub fn port(&self) -> u16 {
+        self.at.port
+    }
+
+    /// Is this run publishing somewhere anyone can subscribe to?
+    ///
+    /// `Chosen::Operator` is included when the address is not one this bench
+    /// owns: an operator who points `--mqtt-host` at a public broker has made
+    /// the same disclosure by hand, and the banner should say so either way.
+    pub fn is_public(&self) -> bool {
+        match self.how {
+            Chosen::Public => true,
+            Chosen::Operator => !crate::mqtt::broker_is_local(&self.at.host),
+            _ => false,
+        }
+    }
+
+    /// Said at boot, before a single publish. The one line that answers "where
+    /// did this run's data actually go".
+    pub fn announce(&self) {
+        match self.how {
+            Chosen::Operator => println!(
+                "📡 [BROKER] {} — named by --mqtt-host/MQTT_HOST; no probe, no fallback.",
+                self.at
+            ),
+            Chosen::Public => println!(
+                "📡 [BROKER] {} — the declared PUBLIC broker answered; publishing there first. \
+The bench's own broker {} is the fallback and is not published to on this run.",
+                self.at, self.local
+            ),
+            Chosen::LocalFallback => println!(
+                "📡 [BROKER] {} — the public broker {} did not answer in {}ms; fell back to local.",
+                self.at,
+                self.public.as_ref().map(|e| e.to_string()).unwrap_or_default(),
+                PUBLIC_PROBE_TIMEOUT.as_millis()
+            ),
+            Chosen::LocalOnly => println!(
+                "📡 [BROKER] {} — --local-only; the public broker was not contacted.",
+                self.at
+            ),
+            Chosen::LocalUndeclared => println!(
+                "📡 [BROKER] {} — no public_host declared in Protocol-mqtt/config.ini.",
+                self.at
+            ),
+        }
+
+        if self.is_public() {
+            println!(
+                "🌍 [BROKER] {} is PUBLIC and unauthenticated. Agent heartbeats, protocol \
+configs (hostnames, addresses, ports) and discovered-device tables published by this run \
+are readable by anyone and RETAINED. Host telemetry is held back unless --public-telemetry \
+is given. --local-only keeps the whole run on the bench.",
+                self.at.host
+            );
+        }
+    }
+}
+
+/// `<repo>/APK:BareMetal/backend`, under whichever of its two names is on disk
+/// and on whichever side of the `APK:DOCKERS/` split it was filed.
+///
+/// The directory was `APK_BareMetal` and is `APK:BareMetal`; every path built
+/// from the old name silently resolved to nothing, and `publish_protocol_configs`
+/// returned before publishing anything at all — including the heartbeat — on a
+/// tree that had been renamed. A missing directory should not be a silent
+/// no-op, so the lookup tries both and the caller can still see it is absent.
+///
+/// It goes through `tree_in_root` for the same reason every other tree does: the
+/// root is the repository, and this tree is a stack below it at
+/// `APK:DOCKERS/Node:BareMetal/`. The fallback keeps the container's own
+/// answer, where `root` is `/app` and there is no split to cross.
+pub fn backend_dir(root: &Path) -> PathBuf {
+    ["APK:BareMetal/backend", "APK_BareMetal/backend"]
+        .into_iter()
+        .find_map(|name| crate::tree_in_root(root, name))
+        .unwrap_or_else(|| root.join("APK:BareMetal").join("backend"))
+}
+
+/// The protocol a `ComProtocols/` folder is for, or `None` if it is not a
+/// protocol crate at all.
+///
+/// THE PREFIX IS NOT THE IDENTITY, and matching it literally has now failed
+/// twice. The folders were `oaCom*`, then `apkaudio-*`, then `Protocol-*`
+/// (091bcc9f, 2026-09-02) -- and on the last rename every reader that tested
+/// `starts_with("apkaudio-")` went QUIET rather than loud:
+/// `publish_protocol_configs` published zero configs to a bus the shell reads
+/// its Listening column off, `/api/config` answered 404 for all 22 crates that
+/// have a config.ini, `endpoints_from_ini` silently fell back to the loopback,
+/// and the SQL capture read no ini. Nothing logged a path that had moved,
+/// because a loop that matches nothing looks exactly like a directory with
+/// nothing in it.
+///
+/// So the token AFTER the first `-` is what identifies a crate here. It is the
+/// half that has never changed, it is what the panel sends and what the topic
+/// is addressed by, and it survives the next rename of the half in front of it.
+pub fn protocol_token(dir_name: &str) -> Option<&str> {
+    let (prefix, proto) = dir_name.split_once('-')?;
+    if proto.is_empty() {
+        return None;
+    }
+    // Named rather than open-ended: an arbitrary `<word>-<word>` folder dropped
+    // in here is not a protocol crate, and guessing that it is would publish a
+    // config for something that has none.
+    matches!(prefix, "Protocol" | "apkaudio" | "oaCom").then_some(proto)
+}
+
+/// The `ComProtocols/` crate folder for `proto`, whatever the folders happen to
+/// be called today.
+///
+/// Case-folded on both sides because the panel's token is lower case (`dnssd`,
+/// `smpte2138`) and several folders are not (`Protocol-Dante`,
+/// `Protocol-AVB-Milan`). Current spellings win over legacy ones, and that
+/// tie-break is DEFENSIVE RATHER THAN LOAD-BEARING as of PLAN-267.01:
+/// `apkaudio-MacLookup/` is gone from disk, but the mechanism that put it there
+/// can put it back. `apkaudio-maclookup`'s cache path is `env!(
+/// "CARGO_MANIFEST_DIR")` — baked at compile time — and `persist()` calls
+/// `create_dir_all` on it, so any binary linked against a pre-091bcc9f rlib
+/// RECREATES the legacy folder the next time it writes a vendor. That is how the
+/// folder came back on 2026-09-02, four days after a clean `R100` rename. A
+/// legacy directory here is therefore a live process's droppings, never the
+/// crate, and must never win the lookup.
+pub fn protocol_crate_dir(root: &Path, proto: &str) -> Option<PathBuf> {
+    let com_protocols = backend_dir(root).join("ComProtocols");
+    let wanted = proto.to_lowercase();
+
+    let mut legacy = None;
+    for entry in fs::read_dir(&com_protocols).ok()?.flatten() {
+        let path = entry.path();
+        if !path.is_dir() {
+            continue;
+        }
+        let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+            continue;
+        };
+        let Some(token) = protocol_token(name) else {
+            continue;
+        };
+        if token.to_lowercase() != wanted {
+            continue;
+        }
+        if name.starts_with("Protocol-") {
+            return Some(path);
+        }
+        legacy.get_or_insert(path);
+    }
+    legacy
+}
+
+/// What the bench's own ini says about its two brokers.
+///
+/// Returns the LOCAL endpoint and, if one is declared, the PUBLIC one.
+///
+/// A non-local `host` is NOT adopted. That line is the bench describing the
+/// broker it owns; when it names somewhere else it is either a mistake or the
+/// PLAN-35.03 defect coming back, and adopting it silently is exactly how a run
+/// told to stay on the bench ended up on a public server. Saying "my public
+/// broker is X" is what `public_host` is for, and it is a different sentence.
+pub fn endpoints_from_ini(root: &Path) -> (Endpoint, Option<Endpoint>) {
+    let mut local = Endpoint::new(MQTT_LOOPBACK_HOST, MQTT_DEFAULT_PORT);
+    let mut public = None;
+
+    let Some(path) = protocol_crate_dir(root, "mqtt").map(|d| d.join("config.ini")) else {
+        println!("\u{2139}\u{fe0f}  [BROKER] no mqtt crate under ComProtocols; using the loopback.");
+        return (local, public);
+    };
+
+    let Ok(conf) = Ini::load_from_file(&path) else {
+        println!("ℹ️  [BROKER] {} not readable; using the loopback.", path.display());
+        return (local, public);
+    };
+    let Some(section) = conf.section(Some("mqtt")) else {
+        return (local, public);
+    };
+
+    if let Some(port) = section.get("tcp_port").and_then(|p| p.parse::<u16>().ok()) {
+        local.port = port;
+    }
+    if let Some(host) = section.get("host").map(str::trim).filter(|h| !h.is_empty()) {
+        if crate::mqtt::broker_is_local(host) {
+            local.host = host.to_string();
+        } else {
+            println!(
+                "🛑 [BROKER] {} names host {host} under [mqtt], which is not a broker this \
+bench owns. That key is the LOCAL broker; ignoring it and using {}. Declare a public \
+broker as `public_host` if that is what was meant.",
+                path.display(),
+                local.host
+            );
+        }
+    }
+
+    if let Some(host) = section.get("public_host").map(str::trim).filter(|h| !h.is_empty()) {
+        let port = section
+            .get("public_tcp_port")
+            .and_then(|p| p.parse::<u16>().ok())
+            .unwrap_or(MQTT_DEFAULT_PORT);
+        public = Some(Endpoint::new(host, port));
+    }
+
+    (local, public)
+}
+
+/// Can a socket be opened to this address inside the timeout?
+///
+/// Resolution is part of the answer and part of the cost: a name that does not
+/// resolve is a broker that cannot be reached, and the resolver's own timeout
+/// bounds the wait before `connect_timeout` ever runs.
+pub fn reachable(endpoint: &Endpoint, timeout: Duration) -> bool {
+    let Ok(addrs) = (endpoint.host.as_str(), endpoint.port).to_socket_addrs() else {
+        return false;
+    };
+    for addr in addrs {
+        if TcpStream::connect_timeout(&addr, timeout).is_ok() {
+            return true;
+        }
+    }
+    false
+}
+
+/// The decision itself, with the network held at arm's length so it can be
+/// tested without one.
+pub fn decide(
+    operator: Option<Endpoint>,
+    public: Option<Endpoint>,
+    local: Endpoint,
+    local_only: bool,
+    probe: impl Fn(&Endpoint) -> bool,
+) -> Broker {
+    if let Some(at) = operator {
+        return Broker { at, how: Chosen::Operator, public, local };
+    }
+
+    if local_only {
+        return Broker { at: local.clone(), how: Chosen::LocalOnly, public, local };
+    }
+
+    match public.clone() {
+        None => Broker { at: local.clone(), how: Chosen::LocalUndeclared, public, local },
+        Some(candidate) => {
+            if probe(&candidate) {
+                Broker { at: candidate, how: Chosen::Public, public, local }
+            } else {
+                Broker { at: local.clone(), how: Chosen::LocalFallback, public, local }
+            }
+        }
+    }
+}
+
+/// The decision as this run makes it: the ini for the two addresses, the flags
+/// for the operator's word, and a real socket for the probe.
+pub fn select(root: &Path, args: &crate::cli::Args, host_from_operator: bool) -> Broker {
+    let (mut local, public) = endpoints_from_ini(root);
+
+    // A port given on the command line applies to the local broker too — the
+    // operator naming 1884 means 1884, wherever this ends up pointing.
+    if args.mqtt_port != MQTT_DEFAULT_PORT {
+        local.port = args.mqtt_port;
+    }
+
+    let operator = host_from_operator
+        .then(|| Endpoint::new(args.mqtt_host.trim(), args.mqtt_port));
+
+    let public = args
+        .public_host
+        .as_deref()
+        .map(str::trim)
+        .filter(|h| !h.is_empty())
+        .map(|h| Endpoint::new(h, args.public_port))
+        .or(public);
+
+    decide(operator, public, local, args.local_only, |endpoint| {
+        println!("🔎 [BROKER] probing the public broker {endpoint} …");
+        reachable(endpoint, PUBLIC_PROBE_TIMEOUT)
+    })
+}
+
+#[cfg(test)]
+mod broker_choice_tests {
+    use super::*;
+
+    fn local() -> Endpoint {
+        Endpoint::new("127.0.0.1", 1883)
+    }
+
+    fn public() -> Endpoint {
+        Endpoint::new("test.mosquitto.org", 1883)
+    }
+
+    /// The whole point of the change: reachable public wins, every time.
+    #[test]
+    fn the_public_broker_is_preferred_when_it_answers() {
+        let choice = decide(None, Some(public()), local(), false, |_| true);
+        assert_eq!(choice.how, Chosen::Public);
+        assert_eq!(choice.at, public());
+        assert!(choice.is_public());
+    }
+
+    /// And the other half of it: an outage is loopback traffic, not silence.
+    #[test]
+    fn an_unreachable_public_broker_falls_back_to_local() {
+        let choice = decide(None, Some(public()), local(), false, |_| false);
+        assert_eq!(choice.how, Chosen::LocalFallback);
+        assert_eq!(choice.at, local());
+        assert!(!choice.is_public());
+    }
+
+    /// PLAN-35.03's property, unchanged: an explicit host is not a preference
+    /// to be weighed against a policy. It is the answer.
+    #[test]
+    fn an_explicit_operator_host_is_never_probed_or_overruled() {
+        let probed = std::cell::Cell::new(false);
+        let choice = decide(
+            Some(Endpoint::new("10.0.0.9", 1883)),
+            Some(public()),
+            local(),
+            false,
+            |_| {
+                probed.set(true);
+                true
+            },
+        );
+        assert_eq!(choice.how, Chosen::Operator);
+        assert_eq!(choice.at.host, "10.0.0.9");
+        assert!(!probed.get(), "the public broker must not be probed when the operator has said");
+        assert!(!choice.is_public(), "10.0.0.9 is a broker the bench owns");
+    }
+
+    #[test]
+    fn local_only_does_not_touch_the_public_broker() {
+        let probed = std::cell::Cell::new(false);
+        let choice = decide(None, Some(public()), local(), true, |_| {
+            probed.set(true);
+            true
+        });
+        assert_eq!(choice.how, Chosen::LocalOnly);
+        assert_eq!(choice.at, local());
+        assert!(!probed.get(), "--local-only must not open a socket to a public broker");
+    }
+
+    #[test]
+    fn a_bench_that_declares_no_public_broker_stays_home() {
+        let choice = decide(None, None, local(), false, |_| true);
+        assert_eq!(choice.how, Chosen::LocalUndeclared);
+        assert_eq!(choice.at, local());
+    }
+
+    /// An operator who points --mqtt-host at a public broker has disclosed by
+    /// hand, and the banner must still say so.
+    #[test]
+    fn an_operator_named_public_host_still_reads_as_public() {
+        let choice = decide(Some(public()), None, local(), false, |_| false);
+        assert!(choice.is_public());
+    }
+}
+
+#[cfg(test)]
+mod ini_reading_tests {
+    use super::*;
+
+    fn write_ini(dir: &Path, body: &str) {
+        let path = dir.join("APK:BareMetal/backend/ComProtocols/Protocol-mqtt");
+        std::fs::create_dir_all(&path).unwrap();
+        std::fs::write(path.join("config.ini"), body).unwrap();
+    }
+
+    /// The repository this crate is compiled out of — now the program's own
+    /// answer rather than a second copy of it. `cargo test` runs with `cwd` set
+    /// to the crate directory, which is exactly the launch these tests are
+    /// about, so reading it through `crate::repository_root` is also the proof.
+    use crate::repository_root;
+
+    fn scratch(name: &str) -> PathBuf {
+        let directory = std::env::temp_dir().join(format!("apk-broker-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&directory);
+        std::fs::create_dir_all(&directory).unwrap();
+        directory
+    }
+
+    #[test]
+    fn a_declared_public_broker_is_read() {
+        let directory = scratch("declared");
+        write_ini(&directory, "[mqtt]\nhost = 127.0.0.1\ntcp_port = 1883\npublic_host = test.mosquitto.org\npublic_tcp_port = 1883\n");
+        let (local, public) = endpoints_from_ini(&directory);
+        assert_eq!(local, Endpoint::new("127.0.0.1", 1883));
+        assert_eq!(public, Some(Endpoint::new("test.mosquitto.org", 1883)));
+        let _ = std::fs::remove_dir_all(&directory);
+    }
+
+    /// The PLAN-35.03 defect, tested where it now lives: `host` naming a public
+    /// broker is a mistake, not a declaration, and must not be adopted.
+    #[test]
+    fn a_public_host_under_the_local_key_is_refused() {
+        let directory = scratch("misplaced");
+        write_ini(&directory, "[mqtt]\nhost = test.mosquitto.org\ntcp_port = 1883\n");
+        let (local, public) = endpoints_from_ini(&directory);
+        assert_eq!(local.host, MQTT_LOOPBACK_HOST);
+        assert_eq!(public, None);
+        let _ = std::fs::remove_dir_all(&directory);
+    }
+
+    /// THE TEST THAT WOULD HAVE CAUGHT 091bcc9f, and the reason the two above
+    /// it did not: they write the ini themselves, so they only ever prove the
+    /// reader agrees with the test about where the file is. Both were green
+    /// through the whole window in which `endpoints_from_ini` read nothing at
+    /// all. This one asks the REPOSITORY instead, and a folder rename moves the
+    /// answer under it.
+    #[test]
+    fn every_protocol_crate_in_this_repository_resolves_by_its_token() {
+        let root = repository_root();
+        let com_protocols = backend_dir(&root).join("ComProtocols");
+        assert!(
+            com_protocols.is_dir(),
+            "{} is not a directory -- this test is asserting against the real tree",
+            com_protocols.display()
+        );
+
+        let mut found = 0usize;
+        for entry in fs::read_dir(&com_protocols).unwrap().flatten() {
+            if !entry.path().is_dir() {
+                continue;
+            }
+            let name = entry.file_name();
+            let name = name.to_str().unwrap();
+            let Some(token) = protocol_token(name) else {
+                continue;
+            };
+            found += 1;
+            let resolved = protocol_crate_dir(&root, token)
+                .unwrap_or_else(|| panic!("{name} declares token `{token}` and did not resolve"));
+            assert!(resolved.is_dir(), "{} is not a directory", resolved.display());
+        }
+
+        // A floor, not an equality: crates get added. Zero is the failure this
+        // exists to name -- a loop that matches nothing reads as an empty tree.
+        assert!(found >= 20, "only {found} protocol crates matched; the folder naming has moved again");
+    }
+
+    /// The mqtt crate specifically, because `endpoints_from_ini` is the one
+    /// reader that names a single crate rather than sweeping the folder.
+    #[test]
+    fn the_mqtt_crate_resolves_and_carries_the_ini_the_broker_reads() {
+        let ini = protocol_crate_dir(&repository_root(), "mqtt")
+            .expect("no mqtt crate under ComProtocols")
+            .join("config.ini");
+        assert!(ini.is_file(), "{} is missing", ini.display());
+    }
+
+    /// THE DEFECT ITSELF, and `cargo test` reproduces the launch for free:
+    /// a test binary runs with `cwd` set to the crate directory, which is
+    /// exactly how `rust.py` starts the orchestrator. A root read from there
+    /// built `<crate>/APK:BareMetal/backend/ComProtocols`, a path that has
+    /// never existed, and every reader below it failed quietly (PLAN-285.01).
+    #[test]
+    fn the_root_is_the_repository_and_not_the_directory_this_was_started_in() {
+        let working = std::env::current_dir().unwrap();
+        if backend_dir(&working).is_dir() {
+            // Started from the repository root, so both answers agree and there
+            // is nothing here to tell apart. Not a failure -- the launcher is
+            // simply not the one this test is about.
+            return;
+        }
+        let root = repository_root();
+        assert_ne!(root, working);
+        assert!(
+            backend_dir(&root).is_dir(),
+            "{} is not a directory; the root did not survive the launch",
+            backend_dir(&root).display()
+        );
+    }
+
+    /// Both spellings of MacLookup are on disk after 091bcc9f. The live one wins.
+    #[test]
+    fn a_current_folder_outranks_a_legacy_one_of_the_same_token() {
+        let directory = scratch("both-spellings");
+        let com = directory.join("APK:BareMetal/backend/ComProtocols");
+        std::fs::create_dir_all(com.join("apkaudio-fake")).unwrap();
+        std::fs::create_dir_all(com.join("Protocol-fake")).unwrap();
+        assert_eq!(protocol_crate_dir(&directory, "fake"), Some(com.join("Protocol-fake")));
+        let _ = std::fs::remove_dir_all(&directory);
+    }
+
+    #[test]
+    fn a_folder_that_is_not_a_protocol_crate_yields_no_token() {
+        assert_eq!(protocol_token("Protocol-mqtt"), Some("mqtt"));
+        assert_eq!(protocol_token("Protocol-AVB-Milan"), Some("AVB-Milan"));
+        assert_eq!(protocol_token("apkaudio-MacLookup"), Some("MacLookup"));
+        assert_eq!(protocol_token("target"), None);
+        assert_eq!(protocol_token("Cargo.lock"), None);
+        assert_eq!(protocol_token("Protocol-"), None);
+        // Not open-ended: an arbitrary hyphenated folder is not a protocol.
+        assert_eq!(protocol_token("some-other-thing"), None);
+    }
+
+    #[test]
+    fn the_backend_directory_is_found_under_its_current_name() {
+        let directory = scratch("backend-dir");
+        std::fs::create_dir_all(directory.join("APK:BareMetal/backend")).unwrap();
+        assert_eq!(backend_dir(&directory), directory.join("APK:BareMetal/backend"));
+        let _ = std::fs::remove_dir_all(&directory);
+    }
+}

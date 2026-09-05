@@ -1,0 +1,34 @@
+# ==========================================
+# APK:BareMetal — local ignore rules
+# Supplements the repo-root .gitignore
+# ==========================================
+
+# Python bytecode & caches
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Compiled native artifacts
+*.so
+*.o
+*.a
+*.dylib
+
+# Runtime databases
+*.db
+*.db-journal
+*.sqlite
+*.sqlite3
+
+# Crawler snapshots (dated, regenerable)
+.crawler/
+
+# Embedded / PlatformIO build output
+.pio/
+
+# SPICE engine run output. `run_cases(workdir="out")` writes .cir/.csv/.dxf and
+# report.json into it on every run, so these are OUTPUT and not fixtures --
+# nothing asserts them, and a run rewrites whatever is there. The files already
+# tracked under it predate this rule; untracking them is a deliberate act, not a
+# side effect of adding it. PLAN-142.03.
+Vendors/kiCad/Research/spice_engine/out/

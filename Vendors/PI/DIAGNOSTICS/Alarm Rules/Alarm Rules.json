@@ -1,0 +1,80 @@
+{
+  "Alarm_Rules": {
+    "type": "OcaBin",
+    "description": {
+      "En": "🚨 Threshold and state-machine rules that turn telemetry into a small number of actionable alarms."
+    },
+    "implements": null,
+    "behavior": {
+      "overflow_ns": "auto"
+    },
+    "blocks": {
+      "Identity": {
+        "type": "OcaBlock",
+        "description": {
+          "En": "Alarm Rules — identity and binding"
+        },
+        "layout_columns": 2,
+        "fields": {
+          "identity": {
+            "type": "_Label",
+            "domain": {
+              "units": null
+            },
+            "label": {
+              "En": "🚨 Alarm Rules"
+            },
+            "AES70": "OcaStringSensor"
+          },
+          "purpose": {
+            "type": "_Label",
+            "domain": {
+              "units": null
+            },
+            "label": {
+              "En": "Threshold and state-machine rules that turn telemetry into a small number of actionable alarms."
+            },
+            "AES70": "OcaStringSensor"
+          },
+          "interface": {
+            "type": "_ValueBox",
+            "id": "Alarm_Rules_iface",
+            "lbl": "Rule engine + hysteresis"
+          },
+          "topic": {
+            "type": "_ValueBox",
+            "id": "Alarm_Rules_topic",
+            "lbl": "APK.audio/System/BareMetal/PI/{host}/diagnostics/alarm_rules"
+          }
+        }
+      },
+      "Telemetry": {
+        "type": "OcaTable",
+        "description": "Alarm Rules — live telemetry",
+        "topic": "APK.audio/System/BareMetal/PI/{host}/diagnostics/alarm_rules",
+        "headers": [
+          "node",
+          "key",
+          "value",
+          "unit",
+          "quality",
+          "last_seen"
+        ],
+        "read_cvs": true,
+        "write_cvs": false,
+        "Add_Row": false,
+        "Delete_Row": false,
+        "Undo": false,
+        "height": 8,
+        "Sort": true,
+        "data": {},
+        "notes": "Threshold and state-machine rules that turn telemetry into a small number of actionable alarms.",
+        "layout": {
+          "sticky": "ew",
+          "padx": 5,
+          "pady": 5
+        }
+      }
+    }
+  }
+}

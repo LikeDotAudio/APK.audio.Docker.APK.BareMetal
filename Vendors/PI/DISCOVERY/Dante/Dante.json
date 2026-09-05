@@ -1,0 +1,80 @@
+{
+  "Dante": {
+    "type": "OcaBin",
+    "description": {
+      "En": "🎛️ Conductor-visible devices, channel counts, and subscriptions where the network exposes them."
+    },
+    "implements": "APK:BareMetal/backend/ComProtocols/apkaudio-Dante/src/lib.rs",
+    "behavior": {
+      "overflow_ns": "auto"
+    },
+    "blocks": {
+      "Identity": {
+        "type": "OcaBlock",
+        "description": {
+          "En": "Dante — identity and binding"
+        },
+        "layout_columns": 2,
+        "fields": {
+          "identity": {
+            "type": "_Label",
+            "domain": {
+              "units": null
+            },
+            "label": {
+              "En": "🎛️ Dante"
+            },
+            "AES70": "OcaStringSensor"
+          },
+          "purpose": {
+            "type": "_Label",
+            "domain": {
+              "units": null
+            },
+            "label": {
+              "En": "Conductor-visible devices, channel counts, and subscriptions where the network exposes them."
+            },
+            "AES70": "OcaStringSensor"
+          },
+          "interface": {
+            "type": "_ValueBox",
+            "id": "Dante_iface",
+            "lbl": "mDNS `_netaudio*`"
+          },
+          "topic": {
+            "type": "_ValueBox",
+            "id": "Dante_topic",
+            "lbl": "APK.audio/System/BareMetal/PI/{host}/discovery/dante"
+          }
+        }
+      },
+      "Telemetry": {
+        "type": "OcaTable",
+        "description": "Dante — live telemetry",
+        "topic": "APK.audio/System/BareMetal/PI/{host}/discovery/dante",
+        "headers": [
+          "node",
+          "key",
+          "value",
+          "unit",
+          "quality",
+          "last_seen"
+        ],
+        "read_cvs": true,
+        "write_cvs": false,
+        "Add_Row": false,
+        "Delete_Row": false,
+        "Undo": false,
+        "height": 8,
+        "Sort": true,
+        "data": {},
+        "notes": "Conductor-visible devices, channel counts, and subscriptions where the network exposes them.",
+        "layout": {
+          "sticky": "ew",
+          "padx": 5,
+          "pady": 5
+        }
+      }
+    }
+  }
+}

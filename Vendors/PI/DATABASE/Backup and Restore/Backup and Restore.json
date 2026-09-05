@@ -1,0 +1,80 @@
+{
+  "Backup_and_Restore": {
+    "type": "OcaBin",
+    "description": {
+      "En": "💾 Nightly dumps, offsite copy, and a restore procedure that has actually been tested."
+    },
+    "implements": null,
+    "behavior": {
+      "overflow_ns": "auto"
+    },
+    "blocks": {
+      "Identity": {
+        "type": "OcaBlock",
+        "description": {
+          "En": "Backup and Restore — identity and binding"
+        },
+        "layout_columns": 2,
+        "fields": {
+          "identity": {
+            "type": "_Label",
+            "domain": {
+              "units": null
+            },
+            "label": {
+              "En": "💾 Backup and Restore"
+            },
+            "AES70": "OcaStringSensor"
+          },
+          "purpose": {
+            "type": "_Label",
+            "domain": {
+              "units": null
+            },
+            "label": {
+              "En": "Nightly dumps, offsite copy, and a restore procedure that has actually been tested."
+            },
+            "AES70": "OcaStringSensor"
+          },
+          "interface": {
+            "type": "_ValueBox",
+            "id": "Backup_and_Restore_iface",
+            "lbl": "mysqldump + rsync"
+          },
+          "topic": {
+            "type": "_ValueBox",
+            "id": "Backup_and_Restore_topic",
+            "lbl": "APK.audio/System/BareMetal/PI/{host}/database/backup_and_restore"
+          }
+        }
+      },
+      "Telemetry": {
+        "type": "OcaTable",
+        "description": "Backup and Restore — live telemetry",
+        "topic": "APK.audio/System/BareMetal/PI/{host}/database/backup_and_restore",
+        "headers": [
+          "node",
+          "key",
+          "value",
+          "unit",
+          "quality",
+          "last_seen"
+        ],
+        "read_cvs": true,
+        "write_cvs": false,
+        "Add_Row": false,
+        "Delete_Row": false,
+        "Undo": false,
+        "height": 8,
+        "Sort": true,
+        "data": {},
+        "notes": "Nightly dumps, offsite copy, and a restore procedure that has actually been tested.",
+        "layout": {
+          "sticky": "ew",
+          "padx": 5,
+          "pady": 5
+        }
+      }
+    }
+  }
+}

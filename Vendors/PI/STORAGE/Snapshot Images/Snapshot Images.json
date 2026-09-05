@@ -1,0 +1,80 @@
+{
+  "Snapshot_Images": {
+    "type": "OcaBin",
+    "description": {
+      "En": "📀 Golden images and per-host restore points for a fast rebuild after a card failure."
+    },
+    "implements": null,
+    "behavior": {
+      "overflow_ns": "auto"
+    },
+    "blocks": {
+      "Identity": {
+        "type": "OcaBlock",
+        "description": {
+          "En": "Snapshot Images — identity and binding"
+        },
+        "layout_columns": 2,
+        "fields": {
+          "identity": {
+            "type": "_Label",
+            "domain": {
+              "units": null
+            },
+            "label": {
+              "En": "📀 Snapshot Images"
+            },
+            "AES70": "OcaStringSensor"
+          },
+          "purpose": {
+            "type": "_Label",
+            "domain": {
+              "units": null
+            },
+            "label": {
+              "En": "Golden images and per-host restore points for a fast rebuild after a card failure."
+            },
+            "AES70": "OcaStringSensor"
+          },
+          "interface": {
+            "type": "_ValueBox",
+            "id": "Snapshot_Images_iface",
+            "lbl": "dd / rpi-clone"
+          },
+          "topic": {
+            "type": "_ValueBox",
+            "id": "Snapshot_Images_topic",
+            "lbl": "APK.audio/System/BareMetal/PI/{host}/storage/snapshot_images"
+          }
+        }
+      },
+      "Telemetry": {
+        "type": "OcaTable",
+        "description": "Snapshot Images — live telemetry",
+        "topic": "APK.audio/System/BareMetal/PI/{host}/storage/snapshot_images",
+        "headers": [
+          "node",
+          "key",
+          "value",
+          "unit",
+          "quality",
+          "last_seen"
+        ],
+        "read_cvs": true,
+        "write_cvs": false,
+        "Add_Row": false,
+        "Delete_Row": false,
+        "Undo": false,
+        "height": 8,
+        "Sort": true,
+        "data": {},
+        "notes": "Golden images and per-host restore points for a fast rebuild after a card failure.",
+        "layout": {
+          "sticky": "ew",
+          "padx": 5,
+          "pady": 5
+        }
+      }
+    }
+  }
+}

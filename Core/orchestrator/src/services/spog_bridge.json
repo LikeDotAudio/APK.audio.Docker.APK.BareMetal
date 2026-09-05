@@ -1,0 +1,34 @@
+{
+  "_comment": [
+    "THE SPOG -> SAMPLER MAPPING. Adding a strip, a control or a whole console",
+    "is an edit to THIS FILE and to nothing else -- see spog_bridge.rs.",
+    "",
+    "'params' are keyed by the WIRE SLUG, not by the name the console uses.",
+    "SPOG's editor publishes the param 'ch1_eq_hi' and topics.ts slug()s it on",
+    "the way out, so what arrives is 'SPOG/<path>/params/ch1-eq-hi'. The channel",
+    "number is parsed off the front; the remainder is the key looked up here.",
+    "",
+    "'scale' is the trim conversion, stated as data because the arithmetic",
+    "already has ONE home: oaEqFromTrim in",
+    "APK:Softapps/SAMPLE and PLAY/libControl/Effects/Equalizer/oaEq.js. A trim",
+    "of 0.5 must come back as exactly 0 dB or a strip nobody has touched tilts",
+    "the sound the moment this bridge comes up. spog_bridge_tests.rs asserts",
+    "both ends of that against the JavaScript itself."
+  ],
+
+  "root": "SPOG",
+  "window_ms": 140,
+
+  "strips": {
+    "1": 0, "2": 1, "3": 2,  "4": 3,
+    "5": 4, "6": 5, "7": 6,  "8": 7,
+    "9": 8, "10": 9, "11": 10, "12": 11,
+    "13": 12, "14": 13, "15": 14, "16": 15
+  },
+
+  "params": {
+    "eq-hi":  { "topic": "APK.audio/Gui/DrumKit/{pad}/eq/hiGain",  "scale": { "in": [0, 1], "out": [-18, 18] } },
+    "eq-mid": { "topic": "APK.audio/Gui/DrumKit/{pad}/eq/midGain", "scale": { "in": [0, 1], "out": [-18, 18] } },
+    "eq-lo":  { "topic": "APK.audio/Gui/DrumKit/{pad}/eq/loGain",  "scale": { "in": [0, 1], "out": [-18, 18] } }
+  }
+}

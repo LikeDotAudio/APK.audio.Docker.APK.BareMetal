@@ -1,0 +1,372 @@
+//! `cast-agent` — the bare-metal MQTT agent for Google Cast hardware.
+//!
+//! Discovers every Cast device on the network, polls each one on its own
+//! thread, publishes retained state, and executes commands arriving on
+//! `cmd/` topics. Run it and forget it; it survives devices coming and going.
+//!
+//! Usage:
+//!   cast-agent [--mqtt-host H] [--mqtt-port N] [--interval S]
+//!              [--rediscover S] [--source mdns|mqtt]
+//!
+//! `--source mqtt` takes the device list from the retained tree that
+//! `apkaudio-chromecast` already publishes instead of browsing mDNS here. Use
+//! it when that agent is running: it is the same discovery, done once.
+//!
+//! # Shape
+//!
+//! One thread per device, because [`session`](apkaudio_google_cast::session)
+//! cannot bound a read on a device that goes quiet mid-conversation. A wedged
+//! speaker therefore costs one stalled thread and one stale device, not the
+//! whole agent. Commands run on their own thread for the same reason — the
+//! broker event loop must never block on a Cast device.
+
+use std::collections::HashSet;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use rumqttc::{Client, Event, LastWill, MqttOptions, Packet, QoS};
+
+use apkaudio_google_cast::discovery::{self, CastEndpoint};
+use apkaudio_google_cast::mqtt::{
+    self, AGENT_ONLINE_TOPIC, Command, TOPIC_ROOT, parse_command, parse_command_topic,
+};
+use apkaudio_google_cast::session::{DEFAULT_CONNECT_TIMEOUT, Session};
+use apkaudio_google_cast::{device_segment, status::DeviceStatus};
+
+struct Config {
+    mqtt_host: String,
+    mqtt_port: u16,
+    interval: Duration,
+    rediscover: Duration,
+    source: Source,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Source {
+    Mdns,
+    Mqtt,
+}
+
+/// Consecutive failed polls before a device is declared offline.
+///
+/// Not one: a single missed poll is normal — devices drop a connection while
+/// switching apps, and Wi-Fi speakers miss a beat. Three in a row is a device
+/// that is actually gone.
+const FAILURES_BEFORE_OFFLINE: u32 = 3;
+
+fn main() {
+    let config = match parse_args() {
+        Ok(c) => c,
+        Err(msg) => {
+            eprintln!("{msg}");
+            eprintln!(
+                "usage: cast-agent [--mqtt-host H] [--mqtt-port N] [--interval S] [--rediscover S] [--source mdns|mqtt]"
+            );
+            std::process::exit(2);
+        }
+    };
+
+    // The client id carries the pid. MQTT client ids are exclusive: a broker
+    // evicts the existing holder when a second client connects with the same
+    // one, and two agents sharing a fixed id do not coexist — they take turns
+    // kicking each other off in a reconnect loop, publishing nothing. This
+    // agent keeps no broker-side session (clean session; all its state is in
+    // retained topics, not in the session), so a stable id would buy nothing
+    // and cost that. Observed live: a second instance started while the first
+    // was still running produced 26 disconnects in three seconds.
+    let client_id = format!("apkaudio-google-cast-{}", std::process::id());
+    let mut opts = MqttOptions::new(client_id, config.mqtt_host.clone(), config.mqtt_port);
+    opts.set_keep_alive(Duration::from_secs(30));
+    if let Some((username, password)) = apkaudio_contracts::broker_auth::credentials() {
+        opts.set_credentials(username, password);
+    }
+    // Dead-man switch: the broker publishes this the moment our connection
+    // drops, however it drops. Without it, killing the agent leaves every
+    // per-device `online: true` standing on the bus with nothing behind it.
+    opts.set_last_will(LastWill::new(
+        AGENT_ONLINE_TOPIC,
+        "false",
+        QoS::AtLeastOnce,
+        true,
+    ));
+    let (client, mut connection) = Client::new(opts, 64);
+
+    let command_topic = format!("{TOPIC_ROOT}/+/cmd/+");
+
+    println!(
+        "🚀 [CAST] agent up — broker {}:{}, poll {:?}, rediscover {:?}, source {}",
+        config.mqtt_host,
+        config.mqtt_port,
+        config.interval,
+        config.rediscover,
+        if config.source == Source::Mdns { "mdns" } else { "mqtt" }
+    );
+    println!("   state   {TOPIC_ROOT}/<device>/<field>");
+    println!("   command {TOPIC_ROOT}/<device>/cmd/<verb>");
+
+    // Every device this agent knows how to reach, by topic segment. Shared with
+    // the command handler so an arriving command can be routed without waiting
+    // for the next poll.
+    let known: Arc<Mutex<Vec<CastEndpoint>>> = Arc::new(Mutex::new(Vec::new()));
+    // Which segments already have a poller thread. Guards against a rediscovery
+    // cycle spawning a second thread for a device it can already see.
+    let polling: Arc<Mutex<HashSet<String>>> = Arc::new(Mutex::new(HashSet::new()));
+
+    spawn_discovery_loop(&config, client.clone(), Arc::clone(&known), Arc::clone(&polling));
+
+    // The broker event loop owns this thread for the life of the process.
+    // rumqttc reconnects internally, so an error here is logged, not fatal.
+    for notification in connection.iter() {
+        match notification {
+            // Subscribe on every CONNACK, not once at startup. rumqttc
+            // reconnects on its own, and a clean session starts with no
+            // subscriptions — so a subscription made only at startup is lost
+            // the first time the broker restarts or drops the link, and the
+            // agent goes on publishing state while silently ignoring every
+            // command. That failure is invisible: nothing errors, commands
+            // just stop working.
+            Ok(Event::Incoming(Packet::ConnAck(_))) => {
+                match client.subscribe(command_topic.clone(), QoS::AtLeastOnce) {
+                    Ok(()) => println!("   🔗 [CAST] subscribed {command_topic}"),
+                    Err(e) => eprintln!("   ❌ [CAST] could not subscribe: {e}"),
+                }
+                // Clear the will we may have left behind on a previous run.
+                let _ = client.publish(AGENT_ONLINE_TOPIC, QoS::AtLeastOnce, true, "true");
+            }
+            Ok(Event::Incoming(Packet::Publish(publish))) => {
+                let Some((segment, verb)) = parse_command_topic(&publish.topic) else {
+                    continue;
+                };
+                let payload = String::from_utf8_lossy(&publish.payload).to_string();
+                let command = match parse_command(verb, &payload) {
+                    Ok(c) => c,
+                    Err(msg) => {
+                        eprintln!("   ⚠️  [CAST] {}: {msg}", publish.topic);
+                        continue;
+                    }
+                };
+                let Some(endpoint) = known
+                    .lock()
+                    .ok()
+                    .and_then(|devices| {
+                        devices
+                            .iter()
+                            .find(|e| device_segment(e) == segment)
+                            .cloned()
+                    })
+                else {
+                    eprintln!("   ⚠️  [CAST] command for unknown device {segment:?}");
+                    continue;
+                };
+                // Off this thread: a Cast round trip must not stall the broker
+                // loop, and a wedged device must not stall every other command.
+                let client = client.clone();
+                let segment = segment.to_string();
+                std::thread::spawn(move || {
+                    run_command(&client, &segment, &endpoint, command);
+                });
+            }
+            Err(e) => eprintln!("   ⚠️  [CAST] broker: {e}"),
+            _ => {}
+        }
+    }
+}
+
+/// Re-browse on a cycle and start a poller for anything new.
+fn spawn_discovery_loop(
+    config: &Config,
+    client: Client,
+    known: Arc<Mutex<Vec<CastEndpoint>>>,
+    polling: Arc<Mutex<HashSet<String>>>,
+) {
+    let (source, mqtt_host, mqtt_port, interval, rediscover) = (
+        config.source,
+        config.mqtt_host.clone(),
+        config.mqtt_port,
+        config.interval,
+        config.rediscover,
+    );
+
+    std::thread::spawn(move || {
+        loop {
+            let window = Duration::from_secs(3);
+            let found = match source {
+                Source::Mdns => discovery::browse_mdns(window),
+                Source::Mqtt => discovery::from_mqtt_retained(&mqtt_host, mqtt_port, window),
+            };
+
+            match found {
+                Ok(devices) => {
+                    if let Ok(mut slot) = known.lock() {
+                        *slot = devices.clone();
+                    }
+                    for endpoint in devices {
+                        let segment = device_segment(&endpoint);
+                        let fresh = match polling.lock() {
+                            Ok(mut set) => set.insert(segment.clone()),
+                            Err(_) => false,
+                        };
+                        if !fresh {
+                            continue;
+                        }
+                        println!(
+                            "   ✅ [CAST] polling {} ({}) @ {}:{}",
+                            endpoint.label(),
+                            if endpoint.model.is_empty() { "unknown model" } else { &endpoint.model },
+                            endpoint.host,
+                            endpoint.port
+                        );
+                        let client = client.clone();
+                        let polling = Arc::clone(&polling);
+                        std::thread::spawn(move || {
+                            poll_device(&client, &segment, &endpoint, interval);
+                            // The poller gave up; let a later rediscovery
+                            // cycle start a fresh one if the device returns.
+                            if let Ok(mut set) = polling.lock() {
+                                set.remove(&segment);
+                            }
+                        });
+                    }
+                }
+                Err(e) => eprintln!("   ⚠️  [CAST] discovery: {e}"),
+            }
+
+            std::thread::sleep(rediscover);
+        }
+    });
+}
+
+/// Poll one device forever, or until it has been unreachable long enough to
+/// call it gone.
+fn poll_device(client: &Client, segment: &str, endpoint: &CastEndpoint, interval: Duration) {
+    let mut failures = 0u32;
+
+    loop {
+        match Session::open(endpoint, DEFAULT_CONNECT_TIMEOUT).and_then(|s| s.status()) {
+            Ok(status) => {
+                failures = 0;
+                publish(client, segment, &status);
+            }
+            Err(e) => {
+                failures += 1;
+                if failures >= FAILURES_BEFORE_OFFLINE {
+                    eprintln!("   👋 [CAST] {} offline: {e}", endpoint.label());
+                    mqtt::publish_offline(client, segment);
+                    // Stop burning a thread on a device that is not there. The
+                    // discovery loop will re-add it the moment it reappears —
+                    // and if it never does, the retained tree already says so.
+                    return;
+                }
+            }
+        }
+        std::thread::sleep(interval);
+    }
+}
+
+fn publish(client: &Client, segment: &str, status: &DeviceStatus) {
+    mqtt::publish_status(client, segment, status);
+}
+
+/// Execute one command against a device and publish the result immediately,
+/// so a subscriber sees the effect of its own command without waiting for the
+/// next poll cycle.
+fn run_command(client: &Client, segment: &str, endpoint: &CastEndpoint, command: Command) {
+    let session = match Session::open(endpoint, DEFAULT_CONNECT_TIMEOUT) {
+        Ok(s) => s,
+        Err(e) => {
+            eprintln!("   ❌ [CAST] {} {command:?}: {e}", endpoint.label());
+            return;
+        }
+    };
+
+    let outcome = match command {
+        Command::Volume(level) => session.set_volume(level).map(|_| ()),
+        Command::VolumeDelta(delta) => {
+            // Relative changes are resolved here rather than at parse time,
+            // because "5% louder" is only meaningful against the level the
+            // device actually has right now — which may not be the level this
+            // agent last published.
+            match session.status() {
+                Ok(s) => {
+                    let current = s.volume_level.unwrap_or(0.0);
+                    session.set_volume(current + delta).map(|_| ())
+                }
+                Err(e) => Err(e),
+            }
+        }
+        Command::Mute(muted) => session.set_muted(muted).map(|_| ()),
+        Command::MuteToggle => match session.status() {
+            Ok(s) => session.set_muted(!s.muted.unwrap_or(false)).map(|_| ()),
+            Err(e) => Err(e),
+        },
+        Command::Play => session.play().map(|_| ()),
+        Command::Pause => session.pause().map(|_| ()),
+        Command::Stop => session.stop().map(|_| ()),
+    };
+
+    match outcome {
+        Ok(()) => {
+            println!("   ▶️  [CAST] {} {command:?}", endpoint.label());
+            // Read back rather than assume: a device quantises volume and may
+            // refuse a transport command outright.
+            if let Ok(status) = session.status() {
+                publish(client, segment, &status);
+            }
+        }
+        Err(e) => eprintln!("   ❌ [CAST] {} {command:?}: {e}", endpoint.label()),
+    }
+}
+
+fn parse_args() -> Result<Config, String> {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let mut config = Config {
+        mqtt_host: "127.0.0.1".to_string(),
+        mqtt_port: 1883,
+        interval: Duration::from_secs(5),
+        rediscover: Duration::from_secs(60),
+        source: Source::Mdns,
+    };
+
+    // Every flag here takes exactly one value, so the pair is read up front and
+    // a missing value is one error message rather than five copies of it.
+    let mut i = 0;
+    while i < args.len() {
+        let flag = args[i].as_str();
+        let value = args
+            .get(i + 1)
+            .ok_or_else(|| format!("{flag} needs a value"))?
+            .as_str();
+        match flag {
+            "--mqtt-host" => config.mqtt_host = value.to_string(),
+            "--mqtt-port" => {
+                config.mqtt_port = value
+                    .parse()
+                    .map_err(|_| "--mqtt-port must be a port number".to_string())?
+            }
+            "--interval" => {
+                let secs: f32 = value
+                    .parse()
+                    .map_err(|_| "--interval must be seconds".to_string())?;
+                // Below a second the agent spends its life in TLS handshakes
+                // and the devices notice.
+                config.interval = Duration::from_secs_f32(secs.max(1.0));
+            }
+            "--rediscover" => {
+                let secs: f32 = value
+                    .parse()
+                    .map_err(|_| "--rediscover must be seconds".to_string())?;
+                config.rediscover = Duration::from_secs_f32(secs.max(5.0));
+            }
+            "--source" => {
+                config.source = match value {
+                    "mdns" => Source::Mdns,
+                    "mqtt" => Source::Mqtt,
+                    other => return Err(format!("--source must be mdns or mqtt, got {other:?}")),
+                }
+            }
+            other => return Err(format!("unknown argument {other:?}")),
+        }
+        i += 2;
+    }
+    Ok(config)
+}

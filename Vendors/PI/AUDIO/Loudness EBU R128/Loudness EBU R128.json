@@ -1,0 +1,182 @@
+{
+  "Loudness_EBU_R128": {
+    "type": "OcaBin",
+    "description": {
+      "En": "📊 Integrated, short-term, and momentary loudness with true-peak — compliance logging, not vibes."
+    },
+    "implements": null,
+    "behavior": {
+      "overflow_ns": "auto"
+    },
+    "blocks": {
+      "Identity": {
+        "type": "OcaBlock",
+        "description": {
+          "En": "Loudness EBU R128 — identity and binding"
+        },
+        "layout_columns": 2,
+        "fields": {
+          "identity": {
+            "type": "_Label",
+            "domain": {
+              "units": null
+            },
+            "label": {
+              "En": "📊 Loudness EBU R128"
+            },
+            "AES70": "OcaStringSensor"
+          },
+          "purpose": {
+            "type": "_Label",
+            "domain": {
+              "units": null
+            },
+            "label": {
+              "En": "Integrated, short-term, and momentary loudness with true-peak — compliance logging, not vibes."
+            },
+            "AES70": "OcaStringSensor"
+          },
+          "interface": {
+            "type": "_ValueBox",
+            "id": "Loudness_EBU_R128_iface",
+            "lbl": "libebur128"
+          },
+          "topic": {
+            "type": "_ValueBox",
+            "id": "Loudness_EBU_R128_topic",
+            "lbl": "APK.audio/System/BareMetal/PI/{host}/audio/loudness_ebu_r128"
+          }
+        }
+      },
+      "Control": {
+        "type": "OcaBlock",
+        "description": {
+          "En": "Loudness EBU R128 — control surface"
+        },
+        "layout_columns": 3,
+        "fields": {
+          "enable": {
+            "type": "_SmartToggle",
+            "topic": "APK.audio/System/BareMetal/PI/{host}/audio/loudness_ebu_r128/enable",
+            "label": {
+              "En": "Loudness EBU R128 Enable"
+            },
+            "geometry": {
+              "width": 90,
+              "height": 45,
+              "font": 14
+            },
+            "interaction": {
+              "options": {
+                "ON": {
+                  "label": {
+                    "active": {
+                      "text": {
+                        "En": "ENABLED"
+                      },
+                      "text_size": 12,
+                      "text_color": "#cccccc"
+                    }
+                  },
+                  "selected": false
+                },
+                "OFF": {
+                  "label": {
+                    "inactive": {
+                      "text": {
+                        "En": "DISABLED"
+                      },
+                      "text_size": 12,
+                      "text_color": "#cccccc"
+                    }
+                  }
+                }
+              },
+              "is_sticky": true
+            }
+          },
+          "invoke": {
+            "type": "_GuiActuator",
+            "topic": "APK.audio/System/BareMetal/PI/{host}/audio/loudness_ebu_r128/command",
+            "label": {
+              "active": {
+                "text": {
+                  "En": "WORKING…"
+                }
+              },
+              "inactive": {
+                "text": {
+                  "En": "RUN LOUDNESS EBU R128"
+                }
+              }
+            },
+            "layout": {
+              "width": 200,
+              "height": 45
+            }
+          },
+          "level": {
+            "type": "_SmartMeter",
+            "label": {
+              "En": "Loudness EBU R128"
+            },
+            "topic": "APK.audio/System/BareMetal/PI/{host}/audio/loudness_ebu_r128/level",
+            "geometry": {
+              "width": 60,
+              "height": 300,
+              "orientation": "vert"
+            },
+            "domain": {
+              "primary": {
+                "min": -60.0,
+                "max": 6.0,
+                "law": "log",
+                "unit": "dB"
+              }
+            },
+            "dynamics": {
+              "ballistics": "vu",
+              "fps_limit": 60
+            },
+            "cosmetics": {
+              "style_flags": {
+                "show_grid": true,
+                "fill_shape": true
+              }
+            },
+            "interaction": {
+              "is_read_only": true
+            }
+          }
+        }
+      },
+      "Telemetry": {
+        "type": "OcaTable",
+        "description": "Loudness EBU R128 — live telemetry",
+        "topic": "APK.audio/System/BareMetal/PI/{host}/audio/loudness_ebu_r128",
+        "headers": [
+          "node",
+          "key",
+          "value",
+          "unit",
+          "quality",
+          "last_seen"
+        ],
+        "read_cvs": true,
+        "write_cvs": false,
+        "Add_Row": false,
+        "Delete_Row": false,
+        "Undo": false,
+        "height": 8,
+        "Sort": true,
+        "data": {},
+        "notes": "Integrated, short-term, and momentary loudness with true-peak — compliance logging, not vibes.",
+        "layout": {
+          "sticky": "ew",
+          "padx": 5,
+          "pady": 5
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,80 @@
+{
+  "SSH_Keys": {
+    "type": "OcaBin",
+    "description": {
+      "En": "🗝️ Key-only access, per-operator keys, no shared passwords, and a rotation plan."
+    },
+    "implements": null,
+    "behavior": {
+      "overflow_ns": "auto"
+    },
+    "blocks": {
+      "Identity": {
+        "type": "OcaBlock",
+        "description": {
+          "En": "SSH Keys — identity and binding"
+        },
+        "layout_columns": 2,
+        "fields": {
+          "identity": {
+            "type": "_Label",
+            "domain": {
+              "units": null
+            },
+            "label": {
+              "En": "🗝️ SSH Keys"
+            },
+            "AES70": "OcaStringSensor"
+          },
+          "purpose": {
+            "type": "_Label",
+            "domain": {
+              "units": null
+            },
+            "label": {
+              "En": "Key-only access, per-operator keys, no shared passwords, and a rotation plan."
+            },
+            "AES70": "OcaStringSensor"
+          },
+          "interface": {
+            "type": "_ValueBox",
+            "id": "SSH_Keys_iface",
+            "lbl": "sshd hardening"
+          },
+          "topic": {
+            "type": "_ValueBox",
+            "id": "SSH_Keys_topic",
+            "lbl": "APK.audio/System/BareMetal/PI/{host}/security/ssh_keys"
+          }
+        }
+      },
+      "Telemetry": {
+        "type": "OcaTable",
+        "description": "SSH Keys — live telemetry",
+        "topic": "APK.audio/System/BareMetal/PI/{host}/security/ssh_keys",
+        "headers": [
+          "node",
+          "key",
+          "value",
+          "unit",
+          "quality",
+          "last_seen"
+        ],
+        "read_cvs": true,
+        "write_cvs": false,
+        "Add_Row": false,
+        "Delete_Row": false,
+        "Undo": false,
+        "height": 8,
+        "Sort": true,
+        "data": {},
+        "notes": "Key-only access, per-operator keys, no shared passwords, and a rotation plan.",
+        "layout": {
+          "sticky": "ew",
+          "padx": 5,
+          "pady": 5
+        }
+      }
+    }
+  }
+}

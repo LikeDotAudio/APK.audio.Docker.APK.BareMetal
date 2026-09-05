@@ -1,0 +1,54 @@
+[package]
+name = "apkaudio-orchestrator"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+tokio = { version = "1.36", features = ["full"] }
+serde = { version = "1.0", features = ["derive"] }
+# preserve_order is REQUIRED, not a preference. Panel JSON uses key order as
+# layout: a template's top-level key order is its tab order (and the `0_`, `1_`
+# prefixes derived from it), and a block's field order is the order widgets
+# render in. serde_json's default sorts object keys alphabetically, which would
+# silently reorder every generated tab and control surface.
+serde_json = { version = "1.0", features = ["preserve_order"] }
+crossbeam-channel = "0.5"
+axum = { version = "0.7", features = ["ws"] }
+config = "0.14"
+
+apkaudio-osc = { path = "../../Protocol-osc" }
+apkaudio-midi = { path = "../../Protocol-midi" }
+apkaudio-aes70 = { path = "../../Audio:AES70" }
+apkaudio-visa = { path = "../../Protocol-visa" }
+apkaudio-dnssd = { path = "../../Discovery:dnssd" }
+apkaudio-chromecast = { path = "../../Vendors/Google/Discovery:ChromeCast" }
+apkaudio-ravenna = { path = "../../Discovery:ravenna" }
+apkaudio-dante = { path = "../../Audio:Dante" }
+apkaudio-printers = { path = "../../Discover:printers" }
+apkaudio-appletv = { path = "../../Vendors/Apple/Discovery:AppleTV" }
+apkaudio-nmos = { path = "../../Protocol-nmos" }
+apkaudio-sap = { path = "../../Discovery:sap" }
+apkaudio-ptp = { path = "../../CLOCK:PTP" }
+apkaudio-avb-milan = { path = "../../Audio:MILAN" }
+apkaudio-sql = { path = "../../Protocol-sql" }
+clap = { version = "4.5", features = ["derive", "env"] }
+# set-header: index.html must be revalidated, or the ?v= widget
+# cache-busting in it can never be seen. See the layer in main.rs.
+tower-http = { version = "0.5", features = ["fs", "cors", "set-header"] }
+rust-ini = "0.21"
+rumqttc = "0.24"
+apkaudio-contracts = { path = "../../contracts/rust" }
+walkdir = "2.5"
+open = "5.1"
+# `make` is for `tower::make::Shared`: the prefix rewrite in main.rs must run
+# BEFORE the router matches, and axum's `Router::layer` is documented to run
+# after. Wrapping the finished Router needs a MakeService to hand to
+# `axum::serve`, and Shared is it.
+tower = { version = "0.4", features = ["make", "util"] }
+chrono = "0.4"
+base64 = "0.21"
+oaRustCore = { path = ".." }
+regex = "1.10"
+
+[build-dependencies]
+cc = "1.0"

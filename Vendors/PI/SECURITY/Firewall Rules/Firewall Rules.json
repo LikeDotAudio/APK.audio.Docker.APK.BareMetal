@@ -1,0 +1,80 @@
+{
+  "Firewall_Rules": {
+    "type": "OcaBin",
+    "description": {
+      "En": "🧱 The enforced version of the network policy, kept in version control."
+    },
+    "implements": null,
+    "behavior": {
+      "overflow_ns": "auto"
+    },
+    "blocks": {
+      "Identity": {
+        "type": "OcaBlock",
+        "description": {
+          "En": "Firewall Rules — identity and binding"
+        },
+        "layout_columns": 2,
+        "fields": {
+          "identity": {
+            "type": "_Label",
+            "domain": {
+              "units": null
+            },
+            "label": {
+              "En": "🧱 Firewall Rules"
+            },
+            "AES70": "OcaStringSensor"
+          },
+          "purpose": {
+            "type": "_Label",
+            "domain": {
+              "units": null
+            },
+            "label": {
+              "En": "The enforced version of the network policy, kept in version control."
+            },
+            "AES70": "OcaStringSensor"
+          },
+          "interface": {
+            "type": "_ValueBox",
+            "id": "Firewall_Rules_iface",
+            "lbl": "nftables rules"
+          },
+          "topic": {
+            "type": "_ValueBox",
+            "id": "Firewall_Rules_topic",
+            "lbl": "APK.audio/System/BareMetal/PI/{host}/security/firewall_rules"
+          }
+        }
+      },
+      "Telemetry": {
+        "type": "OcaTable",
+        "description": "Firewall Rules — live telemetry",
+        "topic": "APK.audio/System/BareMetal/PI/{host}/security/firewall_rules",
+        "headers": [
+          "node",
+          "key",
+          "value",
+          "unit",
+          "quality",
+          "last_seen"
+        ],
+        "read_cvs": true,
+        "write_cvs": false,
+        "Add_Row": false,
+        "Delete_Row": false,
+        "Undo": false,
+        "height": 8,
+        "Sort": true,
+        "data": {},
+        "notes": "The enforced version of the network policy, kept in version control.",
+        "layout": {
+          "sticky": "ew",
+          "padx": 5,
+          "pady": 5
+        }
+      }
+    }
+  }
+}

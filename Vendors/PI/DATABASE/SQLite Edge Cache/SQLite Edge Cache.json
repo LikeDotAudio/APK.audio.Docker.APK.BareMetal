@@ -1,0 +1,80 @@
+{
+  "SQLite_Edge_Cache": {
+    "type": "OcaBin",
+    "description": {
+      "En": "📇 Local write-ahead buffer so telemetry survives a MariaDB outage and backfills on reconnect."
+    },
+    "implements": null,
+    "behavior": {
+      "overflow_ns": "auto"
+    },
+    "blocks": {
+      "Identity": {
+        "type": "OcaBlock",
+        "description": {
+          "En": "SQLite Edge Cache — identity and binding"
+        },
+        "layout_columns": 2,
+        "fields": {
+          "identity": {
+            "type": "_Label",
+            "domain": {
+              "units": null
+            },
+            "label": {
+              "En": "📇 SQLite Edge Cache"
+            },
+            "AES70": "OcaStringSensor"
+          },
+          "purpose": {
+            "type": "_Label",
+            "domain": {
+              "units": null
+            },
+            "label": {
+              "En": "Local write-ahead buffer so telemetry survives a MariaDB outage and backfills on reconnect."
+            },
+            "AES70": "OcaStringSensor"
+          },
+          "interface": {
+            "type": "_ValueBox",
+            "id": "SQLite_Edge_Cache_iface",
+            "lbl": "mqtt_exchange.db"
+          },
+          "topic": {
+            "type": "_ValueBox",
+            "id": "SQLite_Edge_Cache_topic",
+            "lbl": "APK.audio/System/BareMetal/PI/{host}/database/sqlite_edge_cache"
+          }
+        }
+      },
+      "Telemetry": {
+        "type": "OcaTable",
+        "description": "SQLite Edge Cache — live telemetry",
+        "topic": "APK.audio/System/BareMetal/PI/{host}/database/sqlite_edge_cache",
+        "headers": [
+          "node",
+          "key",
+          "value",
+          "unit",
+          "quality",
+          "last_seen"
+        ],
+        "read_cvs": true,
+        "write_cvs": false,
+        "Add_Row": false,
+        "Delete_Row": false,
+        "Undo": false,
+        "height": 8,
+        "Sort": true,
+        "data": {},
+        "notes": "Local write-ahead buffer so telemetry survives a MariaDB outage and backfills on reconnect.",
+        "layout": {
+          "sticky": "ew",
+          "padx": 5,
+          "pady": 5
+        }
+      }
+    }
+  }
+}

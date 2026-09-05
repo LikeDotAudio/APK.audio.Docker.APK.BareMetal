@@ -1,0 +1,80 @@
+{
+  "Schema_Migrations": {
+    "type": "OcaBin",
+    "description": {
+      "En": "🧬 Versioned, forward-only schema changes so a fleet of hosts stays consistent."
+    },
+    "implements": null,
+    "behavior": {
+      "overflow_ns": "auto"
+    },
+    "blocks": {
+      "Identity": {
+        "type": "OcaBlock",
+        "description": {
+          "En": "Schema Migrations — identity and binding"
+        },
+        "layout_columns": 2,
+        "fields": {
+          "identity": {
+            "type": "_Label",
+            "domain": {
+              "units": null
+            },
+            "label": {
+              "En": "🧬 Schema Migrations"
+            },
+            "AES70": "OcaStringSensor"
+          },
+          "purpose": {
+            "type": "_Label",
+            "domain": {
+              "units": null
+            },
+            "label": {
+              "En": "Versioned, forward-only schema changes so a fleet of hosts stays consistent."
+            },
+            "AES70": "OcaStringSensor"
+          },
+          "interface": {
+            "type": "_ValueBox",
+            "id": "Schema_Migrations_iface",
+            "lbl": "Migration scripts + version table"
+          },
+          "topic": {
+            "type": "_ValueBox",
+            "id": "Schema_Migrations_topic",
+            "lbl": "APK.audio/System/BareMetal/PI/{host}/database/schema_migrations"
+          }
+        }
+      },
+      "Telemetry": {
+        "type": "OcaTable",
+        "description": "Schema Migrations — live telemetry",
+        "topic": "APK.audio/System/BareMetal/PI/{host}/database/schema_migrations",
+        "headers": [
+          "node",
+          "key",
+          "value",
+          "unit",
+          "quality",
+          "last_seen"
+        ],
+        "read_cvs": true,
+        "write_cvs": false,
+        "Add_Row": false,
+        "Delete_Row": false,
+        "Undo": false,
+        "height": 8,
+        "Sort": true,
+        "data": {},
+        "notes": "Versioned, forward-only schema changes so a fleet of hosts stays consistent.",
+        "layout": {
+          "sticky": "ew",
+          "padx": 5,
+          "pady": 5
+        }
+      }
+    }
+  }
+}

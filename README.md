@@ -1,0 +1,175 @@
+# 🔌 APK:BareMetal
+
+**Written & Maintained by Anthony P. Kuzub** (`i @ Like . audio`)
+
+Hardware-facing layer of the `APK.audio` ecosystem: MCU/SBC module specifications,
+device firmware, instrument control definitions, protocol services, and the wire
+contracts that tie them to the [APK.audio](../README.md) kernel.
+
+> **Orientation lives here. Layer boundaries and data flow live in [MANUAL PROCESSED - ARCHITECTURE.md](../../APK:Documentation/003_Manual%20and%20Artifacts/APK:BareMetal/MANUAL%20PROCESSED%20-%20ARCHITECTURE.md).**
+> Current structural issues are catalogued in [MANUAL PROCESSED - AUDIT.md](../../APK:Documentation/003_Manual%20and%20Artifacts/APK:BareMetal/MANUAL%20PROCESSED%20-%20AUDIT.md).
+
+---
+
+## 📁 What's Actually Here
+
+```
+APK_BareMetal/
+├── PI/                 Module taxonomy for Raspberry Pi targets — 18 domains, 139 manifests
+├── firmware/           Buildable MCU projects (PlatformIO)
+├── backend/            Rust services: orchestrator, 25 protocol crates, komand tooling
+├── contracts/          JSON schemas + TS/Rust bindings + test vectors
+├── MQTT Data base/     MQTT ingest agent + SQLite exchange
+├── Monitor Probes/     Host telemetry probes
+├── Vendors/            Eight third-party folders — see Vendors/README.md
+│   ├── ESP32/              Module taxonomy for ESP32 targets — 13 domains, 124 manifests
+│   ├── Visa Instruments/   Per-instrument command definitions (13 classes)
+│   ├── SpaceNavigator/     HID puck declaration
+│   └── kiCad/, Google/, Apple/, NDI/, Bimstore.com/
+├── rust.py             Rust service manager — build, run, supervise
+├── test.py             Unit test entry point
+└── standalone_test.py  Per-component standalone harness
+```
+
+---
+
+## 🧭 Where To Start
+
+| I want to… | Go to |
+|---|---|
+| Flash a physical board | `firmware/ESP32_Beskar2d2/` — PlatformIO, `platformio.ini` |
+| See what a module *should* do before writing it | `ESP32/<DOMAIN>/<MODULE>/<MODULE>.json` or `PI/…` |
+| Read the same taxonomy in a browser | APK:OS → **🧩 Bare Metal Modules** (06b · Interfaces) |
+| Add or debug a network protocol | `backend/ComProtocols/apkaudio-<name>/` |
+| Change the message shape between layers | `contracts/schemas/` — then regenerate bindings |
+| Teach the system a new instrument | `Instruments/<CLASS>/` + `Instruments/manifest.json` |
+| Build & supervise the Rust services | `./rust.py` |
+| Run the tests | `./test.py`, or `./standalone_test.py` for one component |
+
+---
+
+## 📦 The Directories In Detail
+
+### `ESP32/` · `PI/` — module taxonomies *(specification, not code)*
+
+Every directory — domain and leaf alike — holds one `<Name>.json` describing itself: an
+`OcaBin` with an `Identity` block naming its interface and MQTT topic, a `Telemetry` table,
+and on 27 of them a `Control` surface. No implementation lives here; these define **what gets
+built and where it belongs**. The prose that used to be a `README.md` per leaf is filed in
+`APK:Documentation/02_Manual and Artifacts/` as of `21110b75`.
+
+They are not write-only. APK:OS renders them through the widget engine at the
+**🧩 Bare Metal Modules** display (`APK:OS/Bare Metal Modules/`, `kind: "frames"`), which
+symlinks both trees and is snapshotted to `APK:OS/system/trees/` so the published site draws
+them with no Python behind it.
+
+- **`Vendors/ESP32/`** (13 domains, 111 leaf modules, 124 manifests) — `AUDIO`, `BUSES`,
+  `DIAGNOSTICS`, `DISPLAY`, `GPIO`, `IDENTITY`, `NETWORK`, `OTA`, `POWER`, `PROTOCOLS`,
+  `SECURITY`, `STORAGE`, `TIME`
+- **`PI/`** (18 domains, 121 leaf modules, 139 manifests) — `API`, `AUDIO`, `BROKER`,
+  `DATABASE`, `DIAGNOSTICS`, `DISCOVERY`, `FLEET`, `GATEWAY`, `GPIO`, `HOST`, `IDENTITY`,
+  `NETWORK`, `ORCHESTRATOR LINK`, `SECURITY`, `STORAGE`, `TIME`, `VIDEO`, `WEB`
+
+The topics they declare are `APK.audio/System/BareMetal/…`, a family the contract's topic
+table does not yet carry — PLAN-133.01.
+
+### `firmware/` — buildable MCU projects
+
+**One project today, and the folder is expected to hold more.** `ESP32/` above
+is a taxonomy of 110 leaf modules for ESP32 nodes and `PI/` another 120 for
+hosts; a tree that specifies that many modules and builds one board is a tree
+whose second target is a matter of time. So this stays a folder rather than
+collapsing into a redirect — but until a second one exists, read every plural
+here as a plan and not as a fact. PLAN-136.01.
+
+`ESP32_Beskar2d2/` is the reference target: PlatformIO project with `src/`
+(`main.cpp`, `drivers/`, `sensors/`, `TCA9548A.cpp`, `webpage.cpp`), `lib/`,
+`include/`, `test/`, and `partitions.csv`. Its own `include/` is the project's,
+and is not the retired top-level `include/` (PLAN-143.01).
+
+`./.apk.scripts/check.sh firmware` compiles it with no board attached. The lane
+is **advisory**: it needs PlatformIO's Xtensa toolchain, which not every bench
+has, and it says so rather than reporting a silent pass.
+
+**No port is declared in `platformio.ini`.** It used to hardcode `COM5`; the
+port is auto-detected, and `PLATFORMIO_UPLOAD_PORT=/dev/ttyUSB0` overrides it
+for one run without editing a tracked file (PLAN-136.02).
+
+**This node is not on the MQTT bus.** It serves an HTTP status page and speaks
+no MQTT, while the `ESP32/` tree above declares MQTT topics for ESP32 nodes.
+Neither half is wrong on its own; the gap is now recorded rather than implied —
+every leaf manifest carries an `implements` key, and the ten that name a file
+under `firmware/ESP32_Beskar2d2` are the only ten this node actually implements.
+Whether it joins the bus is open. PLAN-136.02.
+
+### `backend/` — Rust services *(host-side, not MCU)*
+
+| Workspace | Contents |
+|---|---|
+| `Core/` | `orchestrator/` (binary `apkaudio-orchestrator`), `oaFileImportCSV/`, `DataMigration/`, `Database/`, `RustFileHandlers/`, `TestOrchestrator/`, `doclinks/` |
+| `ComProtocols/` | 25 crates, one per protocol, each directory prefixed `Protocol-` — `aes70`, `AppleTV`, `AVB-Milan`, `ChromeCast`, `Dante`, `dnssd`, `ember`, `MacLookup`, `mdns`, `midi`, `mqtt`, `ncp`, `nmos`, `osc`, `printers`, `ptp`, `ravenna`, `rest`, `RS232`, `sap`, `smpte2138`, `snmp`, `sql`, `visa`, `websocket` — plus `CLOCK:NTP`, which is in the directory and is not a protocol crate |
+| `apkaudio-komand/` | Komand command tooling — `verbs/`, `tools/`, `converters.rs`, `repository.rs`, `mqtt.rs` |
+
+> ⚠️ `backend/Core/` currently **near-duplicates** `APK_BareMetal/backend/Core/` and the
+> two have drifted. See [MANUAL PROCESSED - AUDIT.md](../../APK:Documentation/003_Manual%20and%20Artifacts/APK:BareMetal/MANUAL%20PROCESSED%20-%20AUDIT.md) F9 before editing either.
+
+### `contracts/` — the interface boundary
+
+`schemas/` (JSON Schema), `vectors/` (conformance fixtures: `topics.json`,
+`identity.json`, `payloads/`), `src/` + `cli/` (TypeScript), `rust/` (Rust bindings),
+`scripts/`, and `validate.baseline.json`. Change a schema here and both sides update.
+
+### `Vendors/Visa Instruments/` — instrument command definitions
+
+13 classes — `Counter`, `DAQ`, `Distortion`, `DMM`, `Generator`, `LCR`, `Load`,
+`Oscilloscope`, `Power`, `Router`, `SMU`, `Spectrum`, `VNA` — plus `manifest.json`,
+`_datasets/` and `_komand/`. Every class is a symlink into
+`APK:audio:WebPortal/APK:Libraries/Instruments/`; only `manifest.json` and
+`_komand/CommandList.csv` are real files here. `check.sh binding` fails when the
+symlinks and `manifest.json` disagree about what exists.
+
+The talker/listener model moved into the hub on 2026-08-29 and is
+[MANUAL PROCESSED - TALKER_LISTENER.md](../../APK:Documentation/003_Manual%20and%20Artifacts/APK:Libraries/Instruments/MANUAL%20PROCESSED%20-%20TALKER_LISTENER.md).
+
+### `MQTT Data base/`
+
+`mqtt_agent.py` (ingest), `mqtt_db_manager.py` (schema/lifecycle), `config.ini`, and the
+`mqtt_exchange.db` SQLite store. Also holds a second copy of `rust.py` — see AUDIT F6.
+
+### `Monitor Probes/` · `Vendors/`
+
+`Linux Desktop Monitor/` reports host telemetry into the same MQTT fabric.
+`Vendors/kiCad/Research/` holds SPICE netlists and matrix-rendering experiments.
+
+---
+
+## 🚀 Common Commands
+
+```bash
+./rust.py build                 # cargo build the Rust workspaces
+./rust.py run                   # build, apply setcap, supervise
+./test.py                       # full Python test suite
+./standalone_test.py --help     # isolated per-component checks
+
+cd firmware/ESP32_Beskar2d2 && pio run -t upload    # flash a board
+cd contracts && npm install && npm run validate     # verify contracts
+```
+
+Raw AVB capture and PTP port binding need elevated capabilities; `rust.py` applies
+`setcap` to the orchestrator binary so day-to-day runs don't require `sudo`.
+
+---
+
+## 🧹 Housekeeping
+
+Rust build caches in `backend/*/target/` reach **tens of gigabytes**. Reclaim with:
+
+```bash
+for w in Core ComProtocols apkaudio-komand; do (cd backend/$w && cargo clean); done
+```
+
+`.gitignore` here excludes `__pycache__/`, `*.so`, `*.db`, `.crawler/`, and `.pio/`.
+
+---
+
+*© 2026 APK.audio — Written by Anthony P. Kuzub. MIT Licence.*

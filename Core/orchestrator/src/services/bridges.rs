@@ -1,0 +1,232 @@
+//! The four protocol bridges: OSC, MIDI, AES70 and SPOG.
+//!
+//! Split out of `main.rs` for WP-18 / PLAN-45.02 and PLAN-19.05 — these are the
+//! only agents `main` started that carried a body rather than a call, ~190
+//! lines of event pump inside a function whose contract is that it starts
+//! things and does not run them.
+//!
+//! What makes them one module and not three: each owns a transport that speaks
+//! its own event stream, opens ITS OWN MQTT client, and republishes onto the
+//! bus. The network browse agents next door in `main` are one line each because
+//! their crate already publishes; these three do not, and that republication is
+//! the code that lived here.
+//!
+//! The fourth, SPOG, is a translator rather than a pump and lives in
+//! `spog_bridge` beside this file; it is started from here because it is the
+//! same kind of thing -- a foreign transport, its own client, a republication
+//! onto the bus -- and because `main` starts services, it does not list them.
+//!
+//! It must NOT order them. Nothing any one of them learns changes what another
+//! should ask -- see the gate note in `main.rs`, which is the whole reason the
+//! gate is gone. `spawn_all` returns as soon as the three tasks are scheduled.
+
+use std::net::IpAddr;
+
+/// Start the OSC, MIDI and AES70 bridges, each on its own task.
+///
+/// `osc_bind` is passed rather than read from a global because it is a security
+/// decision the operator makes on the command line: loopback unless `--osc-bind`
+/// says otherwise. `root` is what the SPOG translator reads its mapping
+/// override from.
+pub(crate) fn spawn_all(root: &std::path::Path, mqtt_host: String, mqtt_port: u16, osc_bind: IpAddr) {
+    // The SPOG -> sampler translator: a console's parameter writes, arbitrated
+    // by the same seat rule every SPOG console applies, republished in the
+    // sampler's own namespace. One-way, and reachable only where a broker is,
+    // so the published sampler behaves exactly as it does today.
+    super::spog_bridge::spawn(root, mqtt_host.clone(), mqtt_port);
+
+    let (osc_mqtt_host, osc_mqtt_port) = (mqtt_host.clone(), mqtt_port);
+    tokio::spawn(async move {
+        println!("🚀 [AGENT] Launching Native OSC Agent on {osc_bind}:8000...");
+        // SECURITY: loopback unless --osc-bind says otherwise. Every other agent
+        // (AES70, MIDI, DNS-SD) already binds 127.0.0.1; this was the outlier.
+        let osc_agent = apkaudio_osc::OscAgent::new(osc_bind.to_string(), 8000);
+        let (osc_tx, mut osc_rx) = tokio::sync::mpsc::channel(100);
+        tokio::spawn(async move {
+            let _ = osc_agent.start(osc_tx).await;
+        });
+        // Publish to MQTT — the one bus every consumer actually reads.
+        // Previously these events went only to the /ws broadcast channel, which
+        // has no subscribers, so OSC discoveries reached nothing at all. MIDI and
+        // VISA were dual-homed and therefore worked; OSC and AES70 were not.
+        let mut osc_mqtt_options = rumqttc::MqttOptions::new("apkaudio-osc-publisher", &osc_mqtt_host, osc_mqtt_port);
+        osc_mqtt_options.set_keep_alive(std::time::Duration::from_secs(30));
+        if let Some((username, password)) = apkaudio_contracts::broker_auth::credentials() {
+            osc_mqtt_options.set_credentials(username, password);
+        }
+        let (osc_mqtt, mut osc_conn) = rumqttc::Client::new(osc_mqtt_options, 10);
+        std::thread::spawn(move || {
+            apkaudio_contracts::broker_backoff::drain(
+                "osc-publisher",
+                osc_conn.iter(),
+                |e| matches!(e, rumqttc::ConnectionError::ConnectionRefused(_)),
+                |_| {},
+            );
+        });
+
+        while let Some(osc_event) = osc_rx.recv().await {
+            let topic = format!("APK.audio/Protocol/GuiOsc/{}", osc_event.address);
+            let payload = osc_event.value.to_string();
+            println!("   📡 [OSC MQTT] ⮜ {} = {}", topic, payload);
+            let _ = osc_mqtt.publish(topic.clone(), rumqttc::QoS::AtLeastOnce, false, payload.into_bytes());
+
+        }
+    });
+
+    let (midi_mqtt_host, midi_mqtt_port) = (mqtt_host.clone(), mqtt_port);
+    tokio::spawn(async move {
+        println!("🚀 [AGENT] Launching Native MIDI Agent...");
+        
+        let (dev_host, dev_port) = (midi_mqtt_host.clone(), midi_mqtt_port);
+        let devices_task = tokio::task::spawn_blocking(move || {
+            let inputs = apkaudio_midi::scan::scan_inputs();
+            let outputs = apkaudio_midi::scan::scan_outputs();
+            if !inputs.is_empty() || !outputs.is_empty() {
+                let _ = apkaudio_midi::mqtt_publish::publish_devices_mqtt(
+                    &dev_host,
+                    dev_port,
+                    "APK.audio/System/Protocols/midi/Device", 
+                    inputs, 
+                    outputs
+                );
+            }
+        });
+        
+        let midi_agent = std::sync::Arc::new(apkaudio_midi::MidiAgent::new(None)); 
+        let (midi_tx, mut midi_rx) = tokio::sync::mpsc::channel(100);
+        
+        let mut mqttoptions = rumqttc::MqttOptions::new("apkaudio-midi-listener", &midi_mqtt_host, midi_mqtt_port);
+        mqttoptions.set_keep_alive(std::time::Duration::from_secs(30));
+        if let Some((username, password)) = apkaudio_contracts::broker_auth::credentials() {
+            mqttoptions.set_credentials(username, password);
+        }
+        let (mqtt_client, mut mqtt_connection) = rumqttc::Client::new(mqttoptions, 10);
+        
+        let _ = mqtt_client.subscribe("APK.audio/System/Protocols/midi/Device/Output/#", rumqttc::QoS::AtLeastOnce);
+        
+        let midi_agent_clone = midi_agent.clone();
+        std::thread::spawn(move || {
+            // Paced: an unpaced refusal here reconnects inside the same
+            // millisecond. See apkaudio_contracts::broker_backoff.
+            let mut backoff = apkaudio_contracts::broker_backoff::Backoff::new();
+            for notification in mqtt_connection.iter() {
+                let Some(notification) = apkaudio_contracts::broker_backoff::step(
+                    "midi-listener", &mut backoff, notification, |e| matches!(e, rumqttc::ConnectionError::ConnectionRefused(_))) else {
+                    continue;
+                };
+                if let rumqttc::Event::Incoming(rumqttc::Packet::Publish(publish)) = notification {
+                    let topic = publish.topic.clone();
+                    if topic.contains("/Output/Dev") {
+                        let parts: Vec<&str> = topic.split('/').collect();
+                        if let Some(dev_idx) = parts.iter().position(|&p| p.starts_with("Dev")) {
+                            if let Ok(port_idx) = parts[dev_idx].trim_start_matches("Dev").parse::<usize>() {
+                                let payload = String::from_utf8_lossy(&publish.payload).trim().to_string();
+                                
+                                // Topic format: .../Output/Dev1/Channel0/Note/60
+                                if dev_idx + 2 < parts.len() && parts[dev_idx + 1].starts_with("Channel") {
+                                    if let Ok(channel_display) = parts[dev_idx + 1].trim_start_matches("Channel").parse::<u8>() {
+                                        let channel = if channel_display > 0 { channel_display - 1 } else { 0 };
+                                        let message_type = parts[dev_idx + 2];
+                                        let data1 = if dev_idx + 3 < parts.len() {
+                                            parts[dev_idx + 3].parse::<u8>().unwrap_or(0)
+                                        } else { 0 };
+                                        
+                                        let value = payload.parse::<u8>().unwrap_or(0);
+                                        
+                                        let mut raw_midi = Vec::new();
+                                        if message_type == "Note" {
+                                            if value > 0 {
+                                                raw_midi = vec![144 | channel, data1, value];
+                                            } else {
+                                                raw_midi = vec![128 | channel, data1, 0];
+                                            }
+                                        } else if message_type == "ControlChange" {
+                                            raw_midi = vec![176 | channel, data1, value];
+                                        } else if message_type == "ProgramChange" {
+                                            raw_midi = vec![192 | channel, value, 0];
+                                        } else if message_type == "PitchBend" {
+                                            let pval = payload.parse::<u16>().unwrap_or(0);
+                                            raw_midi = vec![224 | channel, (pval & 0x7F) as u8, ((pval >> 7) & 0x7F) as u8];
+                                        }
+                                        
+                                        if !raw_midi.is_empty() {
+                                            println!("   📡 [MIDI MQTT] ⮞ Output on Dev{} -> {} = {}", port_idx, topic, value);
+                                            let _ = midi_agent_clone.send(port_idx, &raw_midi);
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        });
+
+        tokio::spawn(async move {
+            let _ = devices_task.await;
+            if let Err(e) = midi_agent.start(midi_tx).await {
+                eprintln!("🎹❌ [MIDI AGENT] Failed to start: {:?}", e);
+            }
+        });
+        
+        while let Some(midi_event) = midi_rx.recv().await {
+            if let Some(port_idx) = midi_event.value.get("port_index").and_then(|v| v.as_u64()) {
+                let channel = midi_event.value.get("channel").and_then(|v| v.as_u64()).unwrap_or(0) + 1;
+                let command = midi_event.value.get("command").and_then(|v| v.as_u64()).unwrap_or(0);
+                let data1 = midi_event.value.get("data1").and_then(|v| v.as_u64()).unwrap_or(0);
+                let data2 = midi_event.value.get("data2").and_then(|v| v.as_u64()).unwrap_or(0);
+
+                let (subtopic, payload_val) = match command {
+                    128 => (format!("Channel{}/Note/{}", channel, data1), 0),
+                    144 => (format!("Channel{}/Note/{}", channel, data1), data2),
+                    176 => (format!("Channel{}/ControlChange/{}", channel, data1), data2),
+                    192 => (format!("Channel{}/ProgramChange", channel), data1),
+                    224 => (format!("Channel{}/PitchBend", channel), (data2 << 7) | data1),
+                    _ => (format!("Channel{}/Raw/{}", channel, command), data1),
+                };
+
+                println!("   📡 [MIDI MQTT] ⮜ Input on Dev{} -> {} = {}", port_idx, subtopic, payload_val);
+                let topic = format!("APK.audio/System/Protocols/midi/Device/Input/Dev{}/{}", port_idx, subtopic);
+                let payload = payload_val.to_string();
+                let _ = mqtt_client.publish(topic, rumqttc::QoS::AtLeastOnce, false, payload.as_bytes());
+            }
+        }
+    });
+
+    let (aes_mqtt_host, aes_mqtt_port) = (mqtt_host.clone(), mqtt_port);
+    tokio::spawn(async move {
+        println!("🚀 [AGENT] Launching Native AES70 Agent (OCP.1 TCP)...");
+        let aes70_agent = apkaudio_aes70::Aes70Agent::new("127.0.0.1".to_string(), 50014); 
+        let (aes70_tx, mut aes70_rx) = tokio::sync::mpsc::channel(100);
+        tokio::spawn(async move {
+            if let Err(e) = aes70_agent.start(aes70_tx).await {
+                if e.kind() != std::io::ErrorKind::ConnectionRefused {
+                    eprintln!("🔊❌ [AES70 AGENT] Failed to start: {:?}", e);
+                }
+            }
+        });
+        // Publish to MQTT — see the OSC agent above for why this was missing.
+        let mut aes_mqtt_options = rumqttc::MqttOptions::new("apkaudio-aes70-publisher", &aes_mqtt_host, aes_mqtt_port);
+        aes_mqtt_options.set_keep_alive(std::time::Duration::from_secs(30));
+        if let Some((username, password)) = apkaudio_contracts::broker_auth::credentials() {
+            aes_mqtt_options.set_credentials(username, password);
+        }
+        let (aes_mqtt, mut aes_conn) = rumqttc::Client::new(aes_mqtt_options, 10);
+        std::thread::spawn(move || {
+            apkaudio_contracts::broker_backoff::drain(
+                "aes70-publisher",
+                aes_conn.iter(),
+                |e| matches!(e, rumqttc::ConnectionError::ConnectionRefused(_)),
+                |_| {},
+            );
+        });
+
+        while let Some(aes70_event) = aes70_rx.recv().await {
+            let topic = format!("APK.audio/Protocol/AES70/{}", aes70_event.address);
+            let payload = aes70_event.value.to_string();
+            println!("   📡 [AES70 MQTT] ⮜ {} = {}", topic, payload);
+            let _ = aes_mqtt.publish(topic.clone(), rumqttc::QoS::AtLeastOnce, false, payload.into_bytes());
+
+        }
+    });
+}

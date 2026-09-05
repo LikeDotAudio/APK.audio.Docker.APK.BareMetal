@@ -1,0 +1,319 @@
+#!/usr/bin/env python3
+"""The status pages for every protocol and discovery module on this node.
+
+Owns: turning one `protocol_census.census()` document into HTML — an index at
+`/protocols` and a page per module at `/protocols/<token>`.
+
+Must not: measure anything, or reach the broker, or read the tree. Every value
+on these pages arrives in the document; this file has no second source and so
+cannot disagree with the JSON at the same address. A page that computed one
+field of its own would be the third copy of a status in this ecosystem, and the
+first two are what `protocol_census.py` exists to reconcile.
+
+Must not: reduce a module to a colour. Each module carries a VERDICT, a
+sentence saying which evidence produced it, and the disagreements it is party
+to — and all three are rendered, because the sentence is the part an operator
+needs. `status = online` was a green dot for sixteen crates that do not run;
+another green dot without its reason would repeat exactly that.
+
+Non-obvious constraints:
+  · The palette is the ecosystem's, from `APK:audio:WebPortal/status.html`.
+    Copied rather than linked: this server has no static route and reaching
+    into another container for a stylesheet would make this page fail when
+    that container is down, which is when it is most worth reading.
+  · Every page is self-contained, offline, and JavaScript-free. It is read
+    over a loopback port on a bench that may have no route to anywhere.
+"""
+from __future__ import annotations
+
+import html
+
+# One row of the vocabulary, one colour. Keyed by verdict so a new verdict in
+# `protocol_census.VERDICTS` shows up as plain ink rather than silently taking
+# the colour of whichever branch it was added beside.
+VERDICT_COLOUR = {
+    "live": "ok",
+    "announced-only": "warn",
+    "absent": "bad",
+    "disabled": "dim",
+    "unknown": "dim",
+}
+
+KIND_GLYPH = {"protocol": "🔌", "discovery": "🛰️", "clock": "⏱️", "other": "📦"}
+
+STYLE = """
+:root{--ink:#e6e9ef;--dim:#8b93a1;--ground:#11111d;--panel:#171726;
+--edge:#2a2a40;--accent:#00e5ff;--ok:#00ff66;--warn:#ffb300;--bad:#ff5252}
+*{box-sizing:border-box}
+body{margin:0;padding:28px 20px 60px;background:var(--ground);color:var(--ink);
+font:14px/1.55 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+main{max-width:1040px;margin:0 auto}
+a{color:var(--accent);text-decoration:none}
+a:hover{text-decoration:underline}
+h1{font-size:20px;margin:0 0 4px;color:var(--accent);letter-spacing:.5px}
+h2{font-size:14px;margin:0 0 12px;color:var(--accent);text-transform:uppercase;
+letter-spacing:1px}
+.sub{color:var(--dim);margin:0 0 22px}
+section{background:var(--panel);border:1px solid var(--edge);border-radius:6px;
+padding:16px 18px;margin-bottom:16px}
+table{width:100%;border-collapse:collapse}
+td,th{padding:6px 10px;text-align:left;vertical-align:top;
+border-bottom:1px solid var(--edge);font-weight:400}
+th{color:var(--dim);font-size:11px;text-transform:uppercase;letter-spacing:1px}
+tr:last-child td{border-bottom:none}
+.ok{color:var(--ok)}.warn{color:var(--warn)}.bad{color:var(--bad)}.dim{color:var(--dim)}
+.tag{display:inline-block;padding:1px 7px;border:1px solid currentColor;
+border-radius:10px;font-size:11px;letter-spacing:.5px}
+.why{color:var(--dim);font-size:12px}
+.kv td:first-child{color:var(--dim);width:210px}
+.dis{border-left:3px solid var(--warn);padding:8px 0 8px 12px;margin-bottom:12px}
+.dis .k{color:var(--warn)}
+.dis dl{margin:4px 0 0;display:grid;grid-template-columns:130px 1fr;gap:2px 10px}
+.dis dt{color:var(--dim);font-size:12px}
+.dis dd{margin:0;font-size:12px}
+code{color:var(--accent);word-break:break-all}
+.empty{color:var(--dim);font-style:italic}
+.bar{display:flex;gap:14px;flex-wrap:wrap;margin:0 0 18px;color:var(--dim);font-size:12px}
+"""
+
+
+def esc(value) -> str:
+    return html.escape("" if value is None else str(value), quote=True)
+
+
+def page(title: str, body: str) -> str:
+    return (
+        "<!DOCTYPE html>\n<html lang=\"en\"><head><meta charset=\"utf-8\">"
+        "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
+        "<title>%s</title><style>%s</style></head><body><main>%s</main></body></html>"
+        % (esc(title), STYLE, body)
+    )
+
+
+def verdict_tag(module) -> str:
+    verdict = module.get("verdict", "unknown")
+    return '<span class="tag %s">%s</span>' % (
+        VERDICT_COLOUR.get(verdict, "dim"), esc(verdict))
+
+
+def source_bar(document) -> str:
+    """The three sources, each with the reason it is or is not readable.
+
+    Printed at the top of every page because a module's verdict is only worth
+    as much as the source behind it: `announced-only` off an unreachable broker
+    would mean nothing, and this line is where a reader sees that it was not.
+    """
+    tree = document["sources"]["tree"]
+    bus = document["sources"]["bus"]
+    host = document["sources"].get("host")
+    items = []
+    if tree.get("readable"):
+        items.append('<span>🌳 tree <span class="ok">%d modules</span> · <code>%s</code></span>'
+                     % (tree.get("modules", 0), esc(tree.get("path"))))
+    else:
+        items.append('<span>🌳 tree <span class="bad">%s</span></span>' % esc(tree.get("error")))
+    if bus.get("reachable"):
+        items.append('<span>📡 bus <span class="ok">%s</span> · %d retained topics</span>'
+                     % (esc(bus.get("broker")), bus.get("topics", 0)))
+    else:
+        items.append('<span>📡 bus <span class="bad">%s</span> — %s</span>'
+                     % (esc(bus.get("broker")), esc(bus.get("error", "unreachable"))))
+    if host:
+        running = host.get("running")
+        items.append('<span>⚙️ host <span class="%s">%s</span> — %s</span>' % (
+            "ok" if running else "bad", esc(host.get("id", "orchestrator")),
+            "pid %s" % esc(host.get("pid")) if running else "not running"))
+    else:
+        items.append('<span>⚙️ host <span class="dim">not reported</span></span>')
+    return '<div class="bar">%s</div>' % "".join(items)
+
+
+def disagreement_block(entries) -> str:
+    if not entries:
+        return '<p class="empty">No source disagrees with another about this.</p>'
+    out = []
+    for entry in entries:
+        out.append(
+            '<div class="dis"><div class="k">%s — %s</div><dl>'
+            '<dt>claim</dt><dd>%s</dd>'
+            '<dt>made by</dt><dd>%s</dd>'
+            '<dt>contradicted by</dt><dd>%s</dd>'
+            '<dt>why it matters</dt><dd>%s</dd></dl></div>' % (
+                esc(entry.get("kind")), esc(entry.get("module")),
+                esc(entry.get("claim")), esc(entry.get("source")),
+                esc(entry.get("contradictedBy")), esc(entry.get("detail"))))
+    return "".join(out)
+
+
+def index(document, prefix: str = "/protocols") -> str:
+    """One row per module, grouped by the kind its folder prefix declares."""
+    counts = document.get("counts", {})
+    summary = " · ".join(
+        '<span class="%s">%d %s</span>' % (VERDICT_COLOUR.get(k, "dim"), v, esc(k))
+        for k, v in sorted(counts.items(), key=lambda kv: -kv[1]))
+
+    body = [
+        "<h1>BareMetal — protocol and discovery modules</h1>",
+        '<p class="sub">%s &nbsp;·&nbsp; measured %s</p>' % (summary, esc(document.get("at"))),
+        source_bar(document),
+    ]
+
+    disagreements = document.get("disagreements", [])
+    body.append(
+        '<section><h2>Disagreements (%d)</h2>'
+        '<p class="why">Two sources describing the same module differently. None of'
+        ' these is resolved here — a verdict picked quietly between them is how a'
+        ' module comes to publish a status nothing measured.</p>%s</section>'
+        % (len(disagreements), disagreement_block(disagreements)))
+
+    by_kind = {}
+    for module in document.get("modules", []):
+        by_kind.setdefault(module.get("kind", "other"), []).append(module)
+
+    for kind in sorted(by_kind):
+        rows = []
+        for module in sorted(by_kind[kind], key=lambda m: m["token"].lower()):
+            observed = module.get("observed", {})
+            discovery = module.get("discovery", {})
+            evidence = []
+            if observed.get("devices"):
+                evidence.append("%d device%s" % (observed["devices"],
+                                                 "" if observed["devices"] == 1 else "s"))
+            if discovery.get("state"):
+                evidence.append("agent %s" % discovery["state"])
+            if observed.get("retainedStatus"):
+                evidence.append("claims <code>%s</code>" % esc(observed["retainedStatus"]))
+            flags = ""
+            if module.get("disagreements"):
+                flags = ' <span class="warn">⚠ %d</span>' % len(module["disagreements"])
+            rows.append(
+                "<tr><td><a href=\"%s/%s\">%s</a>%s</td><td>%s</td><td>%s</td>"
+                "<td class=\"why\">%s</td></tr>" % (
+                    esc(prefix), esc(module["token"]), esc(module["token"]), flags,
+                    verdict_tag(module), " · ".join(evidence) or '<span class="dim">—</span>',
+                    esc(module.get("because"))))
+        body.append(
+            '<section><h2>%s %s (%d)</h2><table>'
+            "<tr><th>module</th><th>verdict</th><th>evidence</th><th>because</th></tr>"
+            "%s</table></section>" % (
+                KIND_GLYPH.get(kind, "📦"), esc(kind), len(by_kind[kind]), "".join(rows)))
+
+    body.append('<p class="why">Same document as JSON: '
+                '<a href="%s.json">%s.json</a></p>' % (esc(prefix), esc(prefix)))
+    return page("BareMetal protocols — status", "".join(body))
+
+
+def detail(document, module, prefix: str = "/protocols") -> str:
+    """Everything all four sources said about one module, unreconciled."""
+    observed = module.get("observed", {})
+    declared = module.get("declared", {})
+    discovery = module.get("discovery", {})
+
+    body = [
+        '<p class="why"><a href="%s">← every module</a></p>' % esc(prefix),
+        "<h1>%s %s</h1>" % (KIND_GLYPH.get(module.get("kind"), "📦"), esc(module["token"])),
+        '<p class="sub">%s</p>' % esc(module.get("title") or module.get("folder")),
+        source_bar(document),
+        '<section><h2>Verdict</h2><p>%s</p>'
+        '<p class="why">%s</p></section>' % (
+            verdict_tag(module), esc(module.get("because"))),
+    ]
+
+    # DECLARED — what the tree says. Kept in its own section, above the
+    # observations and never merged with them, because the whole finding of
+    # this report is that these two halves do not always agree.
+    keys = declared.get("keys", {})
+    key_rows = "".join("<tr><td>%s</td><td><code>%s</code></td></tr>" % (esc(k), esc(v))
+                       for k, v in sorted(keys.items()))
+    body.append(
+        '<section><h2>Declared — the crate folder</h2><table class="kv">'
+        "<tr><td>folder</td><td><code>%s</code></td></tr>"
+        "<tr><td>kind (from prefix)</td><td>%s</td></tr>"
+        "<tr><td>config.ini</td><td><code>%s</code></td></tr>"
+        "<tr><td>sections in file</td><td><code>%s</code></td></tr>"
+        "<tr><td>section for this module</td><td><code>[%s]</code>%s</td></tr>"
+        "<tr><td>enabled</td><td>%s</td></tr>"
+        "<tr><td>topic the publisher used</td><td><code>%s</code> %s</td></tr>"
+        "%s</table></section>" % (
+            esc(module.get("folder")), esc(module.get("kind")),
+            esc(declared.get("configPath") or "none"),
+            esc(", ".join(module.get("sections") or [])) or "—",
+            esc(module.get("sectionToken") or "none"),
+            "" if declared.get("sectionFound") else
+            ' <span class="warn">— mqtt.rs looked for [%s] and did not find it, so'
+            ' nothing in this file was read</span>' % esc(module["token"]),
+            "true" if declared.get("enabled") else
+            ("false" if declared.get("enabled") is False else '<span class="dim">not set</span>'),
+            esc(declared.get("topic")),
+            '<span class="dim">(declared)</span>' if declared.get("topicDeclared")
+            else '<span class="dim">(default — no topic key was read)</span>',
+            key_rows or '<tr><td colspan="2" class="empty">no keys read</td></tr>'))
+
+    # OBSERVED — what the bus says.
+    spellings = observed.get("spellings") or []
+    own = observed.get("ownTopicNames") or []
+    devices = observed.get("deviceNames") or []
+    body.append(
+        '<section><h2>Observed — the retained bus</h2><table class="kv">'
+        "<tr><td>spellings seen</td><td><code>%s</code></td></tr>"
+        "<tr><td>retained /status</td><td>%s</td></tr>"
+        "<tr><td>retained /host</td><td>%s</td></tr>"
+        "<tr><td>devices</td><td>%s</td></tr>"
+        "<tr><td>topics from the module</td><td>%s</td></tr>"
+        "</table><p class=\"why\">`/config`, `/status` and `/host` are excluded from"
+        " the count above: the orchestrator writes those three about every folder it"
+        " can read, whether or not one line of the crate ever runs.</p></section>" % (
+            esc(", ".join(spellings)) or "—",
+            esc(observed.get("retainedStatus")) or '<span class="dim">none</span>',
+            esc(observed.get("retainedHost")) or '<span class="dim">none</span>',
+            ("%d — <code>%s</code>" % (observed.get("devices", 0), esc(", ".join(devices)))
+             if devices else '<span class="dim">none</span>'),
+            ("%d — <code>%s</code>" % (observed.get("ownTopics", 0), esc(", ".join(own)))
+             if own else ('%d' % observed.get("ownTopics", 0) if observed.get("ownTopics")
+                          else '<span class="dim">none</span>'))))
+
+    # DISCOVERY — the mechanism, as the module reports it about itself.
+    if discovery.get("reported"):
+        mechanism = (
+            "<tr><td>state</td><td class=\"ok\">%s</td></tr>"
+            "<tr><td>detail</td><td>%s</td></tr>"
+            "<tr><td>interfaces</td><td><code>%s</code></td></tr>" % (
+                esc(discovery.get("state") or "—"), esc(discovery.get("detail") or "—"),
+                esc(", ".join(discovery.get("interfaces") or [])) or "—"))
+    else:
+        mechanism = (
+            '<tr><td colspan="2" class="empty">This module publishes no'
+            " <code>Agent/</code> topic, so it does not report what its discovery"
+            " mechanism is doing. That is a fact about the module, not a gap in this"
+            " page — three of the running agents report it and the rest do not.</td></tr>")
+    # Only where a mechanism was reported. For a point-to-point module like
+    # RS232 these keys are the serial line, not a discovery parameter, and the
+    # Declared section above already carries them; printing them twice under a
+    # heading that calls them discovery is a small false statement of the same
+    # family as the ones this page exists to show.
+    declared_parameters = (discovery.get("declaredParameters") or {}) \
+        if discovery.get("reported") else {}
+    parameter_rows = "".join(
+        "<tr><td>declared %s</td><td><code>%s</code></td></tr>" % (esc(k), esc(v))
+        for k, v in sorted(declared_parameters.items()))
+    body.append(
+        '<section><h2>Discovery mechanism</h2><table class="kv">%s%s</table></section>'
+        % (mechanism, parameter_rows))
+
+    body.append('<section><h2>Disagreements (%d)</h2>%s</section>' % (
+        len(module.get("disagreements") or []),
+        disagreement_block(module.get("disagreements") or [])))
+
+    body.append('<p class="why">Same module as JSON: '
+                '<a href="%s/%s.json">%s/%s.json</a></p>' % (
+                    esc(prefix), esc(module["token"]), esc(prefix), esc(module["token"])))
+    return page("%s — module status" % module["token"], "".join(body))
+
+
+def not_found(token: str, document, prefix: str = "/protocols") -> str:
+    known = ", ".join(m["token"] for m in document.get("modules", []))
+    return page("no such module", (
+        "<h1>No module <code>%s</code></h1>"
+        '<p class="sub">This node has: %s</p>'
+        '<p class="why"><a href="%s">← every module</a></p>'
+        % (esc(token), esc(known), esc(prefix))))

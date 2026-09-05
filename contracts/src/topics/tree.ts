@@ -1,0 +1,337 @@
+/**
+ * The declared v41 topic tree (guidelines T1): every family as data —
+ * pattern, retain class, payload, roles. This table IS the namespace
+ * documentation, and T5 hangs off it: retain policy belongs to the family,
+ * never to the publish call-site.
+ */
+
+export type RetainClass = 'retained-state' | 'live-event'
+
+export interface TopicFamily {
+  pattern: string
+  retain: RetainClass
+  /** contracts schema name of the payload, once it lands ('-' = free-form during transition) */
+  payload: string
+  producer: string
+  consumers: string[]
+}
+
+export const TOPIC_FAMILIES = {
+  discovery: {
+    pattern: 'APK.audio/Discovery/{protocol}/{deviceId}',
+    retain: 'retained-state',
+    payload: 'DeviceRecord',
+    producer: 'device-registry (Phase 4)',
+    consumers: ['discovered-tab'],
+  },
+  gui: {
+    pattern: 'APK.audio/Gui/{...panelPath}/{field}',
+    retain: 'live-event',
+    payload: 'Envelope',
+    producer: 'browser widgets',
+    consumers: ['browser widgets', 'komand-agent'],
+  },
+  /**
+   * The retained half of `Gui/`, split out for its retain class alone — the
+   * same split, and the same reason, as bareMetal/bareMetalCommand/
+   * bareMetalStream and capturePoint/capturePointPoke.
+   *
+   * A widget publish is an EVENT: somebody moved a control, and every other
+   * shell should see the move once. A fader position is not that. It is a
+   * SETTING, and a desk that comes up blank after a reconnect is a broken desk
+   * — so these publishers are right to pass `retain: true` and the `gui` family
+   * was the wrong home for them. T5 puts retain on the family and one family
+   * cannot carry both classes; hence a family rather than a wider `gui`.
+   *
+   * `{stateRoot}` is the CLOSED enum `GUI_STATE_ROOTS` in grammar.ts, where the
+   * six roots are listed with the file and line of the `retain: true` that put
+   * each one there. The path below a root is OPEN and zero-or-more: the desk
+   * addresses `Mixer/Desk/Strip/{id}/{field}` five deep while `Gui/DrumSets` is
+   * the whole topic.
+   *
+   * DECLARED AFTER `gui` HERE AND BEFORE IT IN match-rules.ts. This table is
+   * documentation and reads best beside the family it splits; the match table
+   * is executable and its order is the order `Topics.parse` tests its arms in,
+   * so the exact form has to precede the general one there or it is shadowed.
+   */
+  guiState: {
+    pattern: 'APK.audio/Gui/{stateRoot}/{...path}',
+    retain: 'retained-state',
+    payload: '-',
+    producer: 'APK:OS/Mixer/desk, APK:OS/Simulation/bims, SAMPLE and PLAY mqttBus',
+    consumers: ['browser widgets', 'APK:OS shell'],
+  },
+  /**
+   * The shell's own retained traffic — who has what open, who is in the room,
+   * and what is wrong. `{seatLeaf}` is the CLOSED enum `SHELL_SEAT_LEAVES` in
+   * grammar.ts, where each leaf carries the file and line of the `retain: true`
+   * that put it there.
+   *
+   * This family is the whole reason the `ApkOs/` root could not simply be
+   * renamed. Everything the shell published lived on a second root that no
+   * contract declared, so `Topics.parse` returned `unknown` for all of it and no
+   * retain class was ever asserted. Folding it under `Gui/` made it visible, and
+   * the first thing that became visible was that three call-sites publish
+   * `retain: true` into a family declared live-event. T5 puts retain on the
+   * family and one family cannot carry both classes; hence this, split off
+   * `gui` for the same reason and in the same shape as `guiState`.
+   *
+   * DECLARED BEFORE `gui` AND BEFORE `guiState` in match-rules.ts. The seat is
+   * the exact form and `gui` is the general one that would otherwise shadow it;
+   * `guiState` is ordered ahead of `gui` for that same reason and either order
+   * between the two is safe, since a display named after a state root would be
+   * read as retained state either way.
+   */
+  shellSeat: {
+    pattern: 'APK.audio/Gui/{...path}/{seatLeaf}/{clientId}',
+    retain: 'retained-state',
+    payload: '-',
+    producer: 'APK:OS/DataBus/check-in, APK:OS/Apps/Chat/room, APK:OS/Apps/Chat/sos',
+    consumers: ['APK:OS shell desktop lamps', 'chat roster'],
+  },
+  komandCmd: {
+    pattern: 'APK.audio/Komand/cmd/{verb}/{deviceClass}/{model}',
+    retain: 'live-event',
+    payload: 'KomandHandlerMsg (Phase 3)',
+    producer: 'browser widgets',
+    consumers: ['komand-agent'],
+  },
+  komandState: {
+    pattern: 'APK.audio/Komand/state/{deviceClass}/{model}/{capability}',
+    retain: 'retained-state',
+    payload: 'KomandStateDoc (Phase 3)',
+    producer: 'komand-agent',
+    consumers: ['browser widgets'],
+  },
+  komandMonitor: {
+    pattern: 'APK.audio/Komand/monitor/{in|out}',
+    retain: 'live-event',
+    payload: '-',
+    producer: 'komand-agent',
+    consumers: ['CommandRouter'],
+  },
+  tests: {
+    // live-event, not retained: the family mixes setpoints with one-shot
+    // commands (JumpCommand, RunSequence, TriggerSweep), and a retained command
+    // re-fires the test on every reconnect. State is re-emitted by execute_step.
+    pattern: 'APK.audio/Tests/{suite}/{...path}',
+    retain: 'live-event',
+    payload: '-',
+    producer: 'test-orchestrator + browser widgets',
+    consumers: ['test-orchestrator', '2_Tests panels'],
+  },
+  agents: {
+    pattern: 'APK.audio/System/Agents/{agent}',
+    retain: 'retained-state',
+    payload: 'AgentHeartbeat',
+    producer: 'every agent + browser sessions',
+    consumers: ['system-panels', 'supervisor'],
+  },
+  config: {
+    pattern: 'APK.audio/System/Config/{agent}',
+    retain: 'retained-state',
+    payload: '-',
+    producer: 'orchestrator',
+    consumers: ['agents', 'ProtocolConfigDisplay'],
+  },
+  dataMigration: {
+    pattern: 'APK.audio/System/DataMigration/{source}/{key}',
+    retain: 'retained-state',
+    payload: '-',
+    producer: 'data-migration importers + browser widgets',
+    consumers: ['orchestrator', '3_Data_Migration panels'],
+  },
+  repositoryManager: {
+    // Declared ahead of its agent: the panel publishes, nothing subscribes yet.
+    pattern: 'APK.audio/System/RepositoryManager/{...path}',
+    retain: 'live-event',
+    payload: '-',
+    producer: 'browser widgets',
+    consumers: ['(none yet — no agent serves this)'],
+  },
+  /**
+   * A capture point's own identity — the thing on the bench, distinct from
+   * `gui`, which is where its *panel* lives. A capture point is a thing; its
+   * panel is a drawing of that thing, and the two must not share a family.
+   *
+   * Declared as three tight shapes rather than one `{...path}` catch-all: the
+   * whole finding in PLAN-12.01 was that a grammar with a hole is a grammar
+   * that admits the next drift invisibly, so the segments are bounded here.
+   */
+  capturePoint: {
+    // {key} and {terminal} are ADDRESSES (IP:port, MAC, mDNS name), not plain
+    // segments — they legitimately carry dots and colons.
+    pattern: 'APK.audio/System/CapturePoints/{category}/{key}/{terminal}',
+    retain: 'retained-state',
+    payload: '-',
+    producer: 'build_capture_points.py + APK:OS/discovery_sweep.py',
+    consumers: ['6_Capture_Points panels', 'DataBus/ledger'],
+  },
+  capturePointSweep: {
+    // Retained: "when was this last checked, and when is it next" has to
+    // survive a page load, or every fresh panel draws grey.
+    pattern: 'APK.audio/System/CapturePoints/Sweep',
+    retain: 'retained-state',
+    payload: '-',
+    producer: 'APK:OS/discovery_sweep.py',
+    consumers: ['6_Capture_Points panels'],
+  },
+  capturePointPoke: {
+    // live-event, not retained: a poke is one row asked by hand, and a
+    // retained poke result re-answers a question nobody asked on reconnect.
+    pattern: 'APK.audio/System/CapturePoints/Poke',
+    retain: 'live-event',
+    payload: '-',
+    producer: 'APK:OS/server.py',
+    consumers: ['6_Capture_Points panels', 'DataBus/ledger'],
+  },
+  /**
+   * A capture's own identity — a taken reading, filed by kind. Same
+   * distinction as `capturePoint`: the capture is the thing, its panel is
+   * the drawing.
+   */
+  capture: {
+    pattern: 'APK.audio/System/Captures/{kind}/{capture}',
+    retain: 'retained-state',
+    payload: '-',
+    producer: 'build_captures.py',
+    consumers: ['7_Captures panels'],
+  },
+  /**
+   * A protocol agent's own config and status. Every
+   * `config.ini` under every `ComProtocols/apkaudio-…` crate announces itself
+   * here and the orchestrator republishes it retained, so this is how a
+   * protocol appears in the shell at all. 16 config.ini files and ~600 references across Rust,
+   * Python, JS and the panel tree were writing it while it was declared
+   * NOWHERE — the same defect as the capture points above, an order of
+   * magnitude larger. Depth below {proto} is open: each agent owns its own
+   * sub-keys (config, sub, pub, ignore, status, …).
+   */
+  protocols: {
+    pattern: 'APK.audio/System/Protocols/{proto}/{...path}',
+    retain: 'retained-state',
+    payload: '-',
+    producer: 'orchestrator + every ComProtocols agent',
+    consumers: ['Protocols window', '5_Protocols panels'],
+  },
+  // NOTE: `APK.audio/Protocol/{family}/…` is deliberately NOT declared here.
+  // It is already classified as the legacy `wsSideBus` family (legacy.ts:48) —
+  // the /ws SystemState side-bus, which is retiring and never rides MQTT.
+  // Declaring it as first-class would silently un-deprecate a namespace
+  // somebody decided to retire, turning 100 deprecation findings into zero.
+  /**
+   * The Folder Navigator's selected path and its trigger. Surfaced only when
+   * `topic_publish_path` and `topic_trigger` were added to the validator's
+   * topic-key set (PLAN-12.01) — six topics under two key names no rule had
+   * ever read. Produced and consumed entirely in the browser today
+   * (`APK:OS/Folder Navigator/`, `FileBrowserButton.jsx`); no agent serves it,
+   * which is declared here rather than left implied.
+   */
+  fileBrowser: {
+    pattern: 'APK.audio/System/FileBrowser/{key}',
+    retain: 'retained-state',
+    payload: '-',
+    producer: 'FileBrowserButton.jsx + APK:OS/Folder Navigator',
+    consumers: ['(browser only — no agent serves this)'],
+  },
+  /**
+   * A per-agent monotonic counter sample. NOT retained, deliberately: a
+   * retained counter is *the last count observed*, which outlives the process
+   * and keeps answering after the agent is dead. See agent-counters.ts for the
+   * whole argument, and PLAN-34.02 for why it is a counter and not a rate.
+   */
+  agentCounters: {
+    pattern: 'APK.audio/System/Counters/{agent}',
+    retain: 'live-event',
+    payload: 'AgentCounters',
+    producer: 'every agent that counts anything',
+    consumers: ['Protocols window (rate column)', 'Commits'],
+  },
+  /**
+   * The bench's own hardware — every ESP32 node, every Pi, the HID pucks, the
+   * desktop probes and the two single devices `mqtt_agent.py` speaks for.
+   *
+   * 443 distinct topics are declared under this root by the manifests in
+   * `APK:BareMetal/{ESP32,PI}/`, and two more are live on the wire right now,
+   * while NO family declared it: every one of them parsed `{ kind: 'unknown' }`
+   * — no retain class, no payload schema, and outside the egress guard, which
+   * can only iterate what is declared here. PLAN-133.01.
+   *
+   * `{target}` is a CLOSED enum (grammar.ts `BAREMETAL_TARGETS`). The tail
+   * below it is OPEN, and that is not laziness: four of the six targets are
+   * families addressed by host — `PI/{host}/web/dashboard`,
+   * `HID/SpaceNavigator/{host}/status` — and the host does not sit in the same
+   * position in both, because a probe names its CLASS before its host. The
+   * other two, `ESP32_Beskar2d2` and `HAL_Fader`, are single devices with no
+   * host segment at all and publish straight to `{target}/config`. A mandatory
+   * `{node}` would bind `config` as a host name for those two, which is a hole
+   * of exactly the shape PLAN-12.01 is about. The guard that earns its keep
+   * here is the bounded target; the tail belongs to the target, as it does for
+   * `protocols`.
+   *
+   * Tail segments are ADDRESSES rather than plain segments for the same reason
+   * `capturePoint` uses them: a `{host}` is whatever `socket.gethostname()`
+   * returned and may be an FQDN carrying dots. `/`, `+`, `#` and spaces are
+   * still refused — those would break routing rather than merely look odd.
+   *
+   * This family is the RETAINED half: `status` (published `retain=True` by both
+   * probes), `config` (published retained by `mqtt_agent.py:199` on every
+   * start), and the manifests' `enable`, which is a `_SmartToggle` carrying
+   * `is_sticky: true` — a setpoint that must survive a reload.
+   */
+  bareMetal: {
+    pattern: 'APK.audio/System/BareMetal/{target}/{...path}',
+    retain: 'retained-state',
+    payload: '-',
+    producer: 'ESP32 + PI nodes, Monitor Probes, mqtt_agent.py',
+    consumers: ['Bare Metal panels', 'orchestrator', 'APK:OS/Multiviewer/feeds'],
+  },
+  /**
+   * The one-shot leaf, split out for its retain class alone — T5 says retain
+   * policy belongs to the family, and these leaves disagree with the one above.
+   *
+   * live-event, not retained: `command` is a `_GuiActuator` ("RUN LEVEL
+   * METERING"), 83 of them across the manifests, and a retained command
+   * re-fires on every reconnect. Same argument as `tests`, same split as
+   * capturePoint/capturePointPoke.
+   */
+  bareMetalCommand: {
+    pattern: 'APK.audio/System/BareMetal/{target}/{...path}/command',
+    retain: 'live-event',
+    payload: '-',
+    producer: 'browser widgets',
+    consumers: ['ESP32 + PI nodes'],
+  },
+  /**
+   * The probes' unretained half — `telemetry` and `control`.
+   *
+   * A third family rather than a wider first one because the retain class was
+   * MEASURED off the publishers and it disagrees: `telemetry` goes out with no
+   * retain flag (six axes at rate, where a retained sample is a stale one) and
+   * `control` is ping/poll/zero. Named `Stream` rather than folded into
+   * `bareMetalCommand` because a family called "command" holding telemetry is a
+   * name that has to be explained, and the leaves are live for two different
+   * reasons worth keeping apart.
+   */
+  bareMetalStream: {
+    pattern: 'APK.audio/System/BareMetal/{target}/{...path}/{telemetry|control}',
+    retain: 'live-event',
+    payload: '-',
+    producer: 'spacenavigator_probe.py + linux_desktop_monitor.py + mqtt_agent.py --demo',
+    consumers: ['APK:OS/SpaceMouse', 'APK:OS/Multiviewer/feeds'],
+  },
+  log: {
+    pattern: 'APK.audio/System/Log/{source}/{level}',
+    retain: 'live-event',
+    payload: 'LogEvent',
+    producer: 'every agent',
+    consumers: ['system console (Phase 4)'],
+  },
+} as const satisfies Record<string, TopicFamily>
+
+export type FamilyKind = keyof typeof TOPIC_FAMILIES
+
+/** T5: the MQTT layer reads the retain flag from here, not from call-sites. */
+export function retainClassOf(kind: FamilyKind): RetainClass {
+  return TOPIC_FAMILIES[kind].retain
+}

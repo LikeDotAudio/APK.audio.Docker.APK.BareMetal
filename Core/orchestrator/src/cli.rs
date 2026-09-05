@@ -1,0 +1,224 @@
+use clap::{CommandFactory, FromArgMatches, Parser};
+use clap::parser::ValueSource;
+use apkaudio_contracts::topics::{MQTT_DEFAULT_PORT, MQTT_LOOPBACK_HOST};
+
+#[derive(Parser, Debug)]
+#[command(author, version, about = "Launch the APK.audio stack (Rust core + frontend).", long_about = None)]
+pub struct Args {
+    #[arg(long, default_value_t = 8000, help = "Frontend server port (default 8000).")]
+    pub port: u16,
+
+    #[arg(long, default_value_t = 8001, help = "Rust orchestrator port (default 8001).")]
+    pub core_port: u16,
+
+    /// SECURITY: loopback by default.
+    ///
+    /// The HTTP server exposes `POST /api/save`, which writes files, and there is
+    /// no authentication in front of it. Binding all interfaces therefore hands
+    /// every host on the network a write primitive. Widening this is a deliberate
+    /// act with a prerequisite: put authentication on the mutating routes first.
+    /// Same opt-in discipline as `broker/mosquitto.conf`.
+    #[arg(
+        long,
+        default_value = "127.0.0.1",
+        help = "Address to bind the frontend server to (default 127.0.0.1, loopback only). \
+                Use 0.0.0.0 to expose on the network — only with auth in front of /api/save."
+    )]
+    pub bind: std::net::IpAddr,
+
+    /// SECURITY: loopback by default — see `--bind`.
+    #[arg(
+        long,
+        default_value = "127.0.0.1",
+        help = "Address the OSC agent listens on (default 127.0.0.1, loopback only)."
+    )]
+    pub osc_bind: std::net::IpAddr,
+
+    /// Broker hostname. Was hard-coded to "127.0.0.1" in six places, which meant
+    /// the orchestrator could only ever run on the same host as the broker —
+    /// including inside a container, where `broker` is a different host.
+    ///
+    /// THE DEFAULT IS THE LOOPBACK, DELIBERATELY (2026-08-29, PLAN-35.03).
+    ///
+    /// It was `test.mosquitto.org`: a public, unauthenticated broker, chosen by
+    /// nobody and reached by everybody who ran this without an argument. That
+    /// default put this bench's agent heartbeat and 21 protocol configs on a
+    /// public server, retained — and 27 discovered-device tables carrying
+    /// hostnames, MAC addresses and 44.44.44.x addresses went with them
+    /// (PLAN-35.04). Retained means they persist with no process keeping them
+    /// alive, readable by anyone, indefinitely.
+    ///
+    /// The public broker is not a deployment target. A default that leaks is
+    /// worse than a default that fails: an unreachable loopback broker is an
+    /// error message, and a reachable public one is a disclosure nobody sees.
+    /// Point this somewhere else explicitly if you mean to.
+    #[arg(
+        long,
+        env = "MQTT_HOST",
+        default_value = MQTT_LOOPBACK_HOST,
+        help = "MQTT broker hostname (env: MQTT_HOST). Defaults to the loopback; a public broker is not a target."
+    )]
+    pub mqtt_host: String,
+
+    #[arg(long, env = "MQTT_PORT", default_value_t = MQTT_DEFAULT_PORT, help = "MQTT broker port (env: MQTT_PORT).")]
+    pub mqtt_port: u16,
+
+    /// The public broker to try FIRST, overriding what the bench declares as
+    /// `public_host` in ComProtocols/Protocol-mqtt/config.ini.
+    ///
+    /// The ini is where a bench says this once, permanently; this flag is for
+    /// saying it for one run. Either way it is a DECLARATION, not a guess: no
+    /// public broker is compiled in as a default, and a bench that declares
+    /// none never opens a socket to one. See broker.rs for the order and
+    /// PLAN-35.03 for why the order is written down rather than assumed.
+    #[arg(
+        long,
+        env = "APK_PUBLIC_MQTT_HOST",
+        help = "Public MQTT broker to prefer over the local one (env: APK_PUBLIC_MQTT_HOST). \
+                Defaults to `public_host` in Protocol-mqtt/config.ini."
+    )]
+    pub public_host: Option<String>,
+
+    #[arg(
+        long,
+        env = "APK_PUBLIC_MQTT_PORT",
+        default_value_t = MQTT_DEFAULT_PORT,
+        help = "Port for --public-host (env: APK_PUBLIC_MQTT_PORT)."
+    )]
+    pub public_port: u16,
+
+    /// Publish nothing off the bench: skip the public probe entirely.
+    ///
+    /// Not merely "prefer local" — the public broker is not contacted at all,
+    /// which is the difference between a run that chose the loopback and a run
+    /// that told a public server it exists before choosing the loopback.
+    #[arg(
+        long,
+        help = "Never contact the public broker; publish only to the local one."
+    )]
+    pub local_only: bool,
+
+    /// Allow host telemetry — this machine's hostname, CPU, RAM, load and
+    /// uptime — onto a broker the bench does not own.
+    ///
+    /// Off by default and separate from everything else here on purpose.
+    /// Presence (an agent heartbeat) says a process is running; telemetry is a
+    /// rolling profile of the operator's own machine, and going public with the
+    /// first should not quietly take the second with it.
+    #[arg(
+        long,
+        help = "Publish host telemetry even when the broker is not one this bench owns."
+    )]
+    pub public_telemetry: bool,
+
+    #[arg(long, help = "Skip cargo builds.")]
+    pub no_build: bool,
+
+    #[arg(long, help = "Build Rust in release mode.")]
+    pub release: bool,
+
+    #[arg(long, help = "Do not launch the Rust orchestrator binary.")]
+    pub no_orchestrator: bool,
+
+    #[arg(long, help = "Skip all Rust (core import + orchestrator).")]
+    pub no_rust: bool,
+
+    #[arg(
+        long,
+        help = "Skip the VISA scan at startup. The site, the panels and the \
+                write daemon all come up; instruments are taken from the \
+                retained tree instead of re-hunted. A rescan can still be \
+                triggered from the Discovered tab."
+    )]
+    pub no_scan: bool,
+
+    #[arg(long, help = "Open the frontend dashboard in the default browser on startup.")]
+    pub open_browser: bool,
+
+    #[arg(long, help = "Do not publish protocol config.ini files to MQTT on startup.")]
+    pub no_mqtt: bool,
+
+    /// Regenerate `FrontEnd/api/tree.json` and `FrontEnd/api/grabbag`, then exit.
+    ///
+    /// These are the static fallbacks `index.html` uses when the orchestrator is
+    /// not answering. They are committed files (tree.json is ~2.5 MB), so they
+    /// are refreshed on request rather than on every scan — regenerating them
+    /// automatically would leave the working tree permanently dirty.
+    #[arg(long, help = "Rewrite the static FrontEnd/api snapshots and exit.")]
+    pub write_api_snapshot: bool,
+}
+
+/// Parse, and remember WHETHER THE OPERATOR SAID so.
+///
+/// `--mqtt-host` has a default, so the parsed value alone cannot tell "the
+/// operator named the loopback" from "nobody said anything and the default
+/// applied". Those two are different instructions: the first outranks the
+/// public-first policy in broker.rs, the second is what the policy is for.
+/// clap knows the difference — `ValueSource` — and this is the only place that
+/// has to ask.
+pub fn parse_with_origin() -> (Args, bool) {
+    let matches = Args::command().get_matches();
+    let named_by_operator = matches!(
+        matches.value_source("mqtt_host"),
+        Some(ValueSource::CommandLine) | Some(ValueSource::EnvVariable)
+    );
+    let args = Args::from_arg_matches(&matches).unwrap_or_else(|e| e.exit());
+    (args, named_by_operator)
+}
+
+#[cfg(test)]
+mod mqtt_host_default_tests {
+    use super::*;
+    use clap::Parser;
+
+    /// The default must not be a broker anyone can subscribe to. This is the
+    /// regression test for PLAN-35.03: `test.mosquitto.org` was the default,
+    /// and every run without an argument published there, retained.
+    #[test]
+    fn the_default_broker_is_the_loopback() {
+        let args = Args::parse_from(["apkaudio-orchestrator"]);
+        assert_eq!(args.mqtt_host, MQTT_LOOPBACK_HOST);
+    }
+
+    /// An explicit flag is the operator saying where the data goes. It was
+    /// being ignored by publish_protocol_configs; nothing asserted it here.
+    #[test]
+    fn an_explicit_host_wins_over_the_default() {
+        let args = Args::parse_from(["apkaudio-orchestrator", "--mqtt-host", "10.0.0.9"]);
+        assert_eq!(args.mqtt_host, "10.0.0.9");
+    }
+
+    #[test]
+    fn no_public_broker_is_named_as_a_default() {
+        let args = Args::parse_from(["apkaudio-orchestrator"]);
+        for public in ["test.mosquitto.org", "broker.hivemq.com", "broker.emqx.io"] {
+            assert_ne!(args.mqtt_host, public,
+                       "{public} must never be the default broker");
+        }
+    }
+}
+
+#[cfg(test)]
+mod public_first_flag_tests {
+    use super::*;
+    use clap::Parser;
+
+    /// No public broker is compiled in. A bench that declares none in its ini
+    /// and passes no flag has nothing to prefer, and opens no socket.
+    #[test]
+    fn there_is_no_built_in_public_broker() {
+        let args = Args::parse_from(["apkaudio-orchestrator"]);
+        assert_eq!(args.public_host, None);
+        assert!(!args.local_only);
+        assert!(!args.public_telemetry);
+    }
+
+    #[test]
+    fn a_public_broker_can_be_named_for_one_run() {
+        let args = Args::parse_from([
+            "apkaudio-orchestrator", "--public-host", "test.mosquitto.org", "--public-port", "1884",
+        ]);
+        assert_eq!(args.public_host.as_deref(), Some("test.mosquitto.org"));
+        assert_eq!(args.public_port, 1884);
+    }
+}

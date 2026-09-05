@@ -1,0 +1,80 @@
+{
+  "Self_Test": {
+    "type": "OcaBin",
+    "description": {
+      "En": "✅ One command that exercises broker, database, network, audio, and GPIO and prints a verdict."
+    },
+    "implements": null,
+    "behavior": {
+      "overflow_ns": "auto"
+    },
+    "blocks": {
+      "Identity": {
+        "type": "OcaBlock",
+        "description": {
+          "En": "Self Test — identity and binding"
+        },
+        "layout_columns": 2,
+        "fields": {
+          "identity": {
+            "type": "_Label",
+            "domain": {
+              "units": null
+            },
+            "label": {
+              "En": "✅ Self Test"
+            },
+            "AES70": "OcaStringSensor"
+          },
+          "purpose": {
+            "type": "_Label",
+            "domain": {
+              "units": null
+            },
+            "label": {
+              "En": "One command that exercises broker, database, network, audio, and GPIO and prints a verdict."
+            },
+            "AES70": "OcaStringSensor"
+          },
+          "interface": {
+            "type": "_ValueBox",
+            "id": "Self_Test_iface",
+            "lbl": "Test harness"
+          },
+          "topic": {
+            "type": "_ValueBox",
+            "id": "Self_Test_topic",
+            "lbl": "APK.audio/System/BareMetal/PI/{host}/diagnostics/self_test"
+          }
+        }
+      },
+      "Telemetry": {
+        "type": "OcaTable",
+        "description": "Self Test — live telemetry",
+        "topic": "APK.audio/System/BareMetal/PI/{host}/diagnostics/self_test",
+        "headers": [
+          "node",
+          "key",
+          "value",
+          "unit",
+          "quality",
+          "last_seen"
+        ],
+        "read_cvs": true,
+        "write_cvs": false,
+        "Add_Row": false,
+        "Delete_Row": false,
+        "Undo": false,
+        "height": 8,
+        "Sort": true,
+        "data": {},
+        "notes": "One command that exercises broker, database, network, audio, and GPIO and prints a verdict.",
+        "layout": {
+          "sticky": "ew",
+          "padx": 5,
+          "pady": 5
+        }
+      }
+    }
+  }
+}

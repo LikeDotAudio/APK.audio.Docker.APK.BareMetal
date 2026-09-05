@@ -1,0 +1,8 @@
+use pyo3::prelude::*;
+use crate::pyvisa_wrapper::execute_query;
+
+#[pyfunction]
+// Inline comment: Logic for status
+pub fn status(py: Python<'_>, resource_name: &str) -> PyResult<String> {
+    execute_query(py, resource_name, "*STB?")
+}

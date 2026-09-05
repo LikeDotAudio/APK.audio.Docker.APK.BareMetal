@@ -1,0 +1,391 @@
+#!/usr/bin/env python3
+"""
+📡 APK:BareMetal Linux Desktop System Monitor Probe (linux_desktop_monitor.py)
+-------------------------------------------------------------------------------
+Author: Anthony P. Kuzub (i @ Like . audio)
+Location: APK:BareMetal/Monitor Probes/Linux Desktop Monitor/linux_desktop_monitor.py
+
+Bare-metal reporting probe for Linux Desktops. Collects comprehensive system telemetry
+(CPU, RAM, Disks, Network, Processes, Temperatures, Uptime) and publishes formatted
+JSON metrics to the APK.audio MQTT Bus.
+
+Two config files, and the order is not guessable from either of them:
+
+    ../../MQTT Data base/config.ini   read FIRST   (master, tree-wide)
+    ./config.ini                      read SECOND  (local, WINS)
+
+configparser.read() overlays, so a key set in both takes the LOCAL value and a
+key set only in the master survives. Editing the master and seeing no change
+means the local file also sets that key -- there is no warning for it, and
+load_configurations() is the only place that says so.
+
+It hard-fails on a missing psutil or paho-mqtt with sys.exit(1). That is
+deliberate: a telemetry probe that starts and silently reports nothing is worse
+than one that refuses to start.
+"""
+
+import os
+import sys
+import time
+import json
+import socket
+import platform
+import argparse
+import configparser
+from datetime import datetime
+
+try:
+    import psutil
+except ImportError:
+    print("❌ Error: 'psutil' module is required. Install it using: pip install psutil")
+    sys.exit(1)
+
+try:
+    import paho.mqtt.client as mqtt
+except ImportError:
+    print("❌ Error: 'paho-mqtt' module is required. Install it using: pip install paho-mqtt")
+    sys.exit(1)
+
+# Default Constants & Configurations
+SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
+LOCAL_CONFIG = os.path.join(SCRIPT_DIR, "config.ini")
+MASTER_CONFIG = os.path.join(SCRIPT_DIR, "../../MQTT Data base/config.ini")
+
+def load_configurations():
+    config = configparser.ConfigParser()
+    if os.path.exists(MASTER_CONFIG):
+        config.read(MASTER_CONFIG)
+    if os.path.exists(LOCAL_CONFIG):
+        config.read(LOCAL_CONFIG)
+    return config
+
+element_configuration = load_configurations()
+
+DEFAULT_BROKER_HOST = element_configuration.get("mqtt", "host", fallback="127.0.0.1")
+DEFAULT_BROKER_PORT = element_configuration.getint("mqtt", "tcp_port", fallback=1883)
+DEFAULT_INTERVAL = element_configuration.getint("probe", "interval", fallback=5)
+DEFAULT_TOPIC_BASE = element_configuration.get("topics", "baremetal_base", fallback="APK.audio/System/BareMetal")
+
+# 🔒 No public fallback. This probe publishes this bench's host name, CPU, RAM, disk and network telemetry,
+# and it used to walk on to test.mosquitto.org, broker.hivemq.com and
+# broker.emqx.io when the local mosquitto was merely DOWN - onto an
+# unauthenticated broker anyone may also publish into. The ordering was never
+# this file's defect: the configured broker and the loopback were already ahead
+# of them (PLAN-06.01 fixed `MQTT Data base/config.ini` to say 127.0.0.1). The
+# TAIL was. A fallback to a public broker turns a local outage into a disclosure
+# at exactly the moment nobody is watching, which is why mqtt_agent.py dropped
+# its public entries outright and why this probe now does too.
+#
+# The candidate list lives in `APK:BareMetal/mqtt_broker_discovery.py`, shared
+# with rust.py and the other probe, because three copies of one constant had
+# already drifted as a class. This caller passes no `allow_public`, so
+# APK_ALLOW_PUBLIC_BROKERS cannot put a telemetry probe on a public bus - the
+# opt-in is a decision rust.py may take and this file may not. See PLAN-101.01.
+# `Baremetal:Manager/` holds the shared list, two directories up and then
+# into the module folder. It sat at the node root until 2026-09-04.
+sys.path.insert(0, os.path.abspath(
+    os.path.join(SCRIPT_DIR, "..", "..", "Baremetal:Manager")))
+import mqtt_broker_discovery
+
+
+def broker_candidates():
+    """Configured broker, then loopback. No public fallback, by design."""
+    return mqtt_broker_discovery.candidates(
+        configured=(DEFAULT_BROKER_HOST, DEFAULT_BROKER_PORT)
+    )
+
+
+class LinuxDesktopMonitorProbe:
+    def __init__(self, broker=None, port=None, interval=5, topic_base=None, client_id=None):
+        self.hostname = socket.gethostname()
+        self.broker = broker
+        self.port = port
+        self.interval = interval
+        self.topic_base = topic_base or DEFAULT_TOPIC_BASE
+        self.client_id = client_id or f"APK_LinuxDesktopMonitor_{self.hostname}"
+        
+        self.probe_topic = f"{self.topic_base}/MonitorProbes/LinuxDesktop/{self.hostname}"
+        self.telemetry_topic = f"{self.probe_topic}/telemetry"
+        self.status_topic = f"{self.probe_topic}/status"
+        self.control_topic = f"{self.probe_topic}/control"
+        
+        self.client = None
+        self.running = True
+        self.last_net_io = psutil.net_io_counters()
+        self.last_disk_io = psutil.disk_io_counters()
+        self.last_time = time.time()
+
+    def discover_broker(self):
+        """Scans candidate brokers to find an active MQTT server."""
+        if self.broker:
+            candidates = [(self.broker, self.port or 1883, "User Specified Broker")]
+        else:
+            candidates = broker_candidates()
+
+        print(f"🔍 [Linux Desktop Monitor] Searching for an active MQTT broker...")
+        for host, port, label in candidates:
+            print(f"   • Testing {label} ({host}:{port})...", end=" ")
+            try:
+                sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+                sock.settimeout(2.0)
+                result = sock.connect_ex((host, port))
+                sock.close()
+                if result == 0:
+                    print("✅ CONNECTED!")
+                    return host, port
+                else:
+                    print("❌ Unreachable")
+            except Exception as e:
+                print(f"❌ Failed ({e})")
+
+        print("⚠️ No remote broker reachable. Defaulting to 127.0.0.1:1883...")
+        return "127.0.0.1", 1883
+
+    def get_system_telemetry(self):
+        """Collects comprehensive Linux Desktop hardware & OS stats."""
+        now = time.time()
+        time_delta = max(now - self.last_time, 0.001)
+        self.last_time = now
+
+        # CPU Telemetry
+        cpu_usage_percent = psutil.cpu_percent(interval=None)
+        cpu_per_core = psutil.cpu_percent(interval=None, percpu=True)
+        try:
+            load_1, load_5, load_15 = os.getloadavg()
+        except (AttributeError, OSError):
+            load_1, load_5, load_15 = (0.0, 0.0, 0.0)
+
+        cpu_freq = {}
+        try:
+            freq = psutil.cpu_freq()
+            if freq:
+                cpu_freq = {
+                    "current_mhz": round(freq.current, 2),
+                    "min_mhz": round(freq.min, 2),
+                    "max_mhz": round(freq.max, 2)
+                }
+        except Exception:
+            pass
+
+        # CPU Temperatures
+        temperatures = {}
+        try:
+            temps = psutil.sensors_temperatures()
+            if temps:
+                for sensor_name, entries in temps.items():
+                    for entry in entries:
+                        label = entry.label or sensor_name
+                        temperatures[label] = round(entry.current, 1)
+        except Exception:
+            pass
+
+        # Memory Telemetry
+        memory = psutil.virtual_memory()
+        memory_stats = {
+            "total_mb": round(memory.total / (1024 * 1024), 2),
+            "available_mb": round(memory.available / (1024 * 1024), 2),
+            "used_mb": round(memory.used / (1024 * 1024), 2),
+            "percent": memory.percent
+        }
+
+        swap = psutil.swap_memory()
+        swap_stats = {
+            "total_mb": round(swap.total / (1024 * 1024), 2),
+            "used_mb": round(swap.used / (1024 * 1024), 2),
+            "percent": swap.percent
+        }
+
+        # Disk Telemetry
+        disk_partitions = []
+        for part in psutil.disk_partitions(all=False):
+            if os.name == 'nt' or part.fstype in ('ext4', 'ext3', 'xfs', 'btrfs', 'zfs', 'apfs', 'ntfs'):
+                try:
+                    usage = psutil.disk_usage(part.mountpoint)
+                    disk_partitions.append({
+                        "device": part.device,
+                        "mountpoint": part.mountpoint,
+                        "fstype": part.fstype,
+                        "total_gb": round(usage.total / (1024**3), 2),
+                        "used_gb": round(usage.used / (1024**3), 2),
+                        "free_gb": round(usage.free / (1024**3), 2),
+                        "percent": usage.percent
+                    })
+                except PermissionError:
+                    continue
+
+        current_disk_io = psutil.disk_io_counters()
+        disk_rate = {"read_bytes_sec": 0, "write_bytes_sec": 0}
+        if current_disk_io and self.last_disk_io:
+            disk_rate["read_bytes_sec"] = round((current_disk_io.read_bytes - self.last_disk_io.read_bytes) / time_delta, 2)
+            disk_rate["write_bytes_sec"] = round((current_disk_io.write_bytes - self.last_disk_io.write_bytes) / time_delta, 2)
+        self.last_disk_io = current_disk_io
+
+        # Network Telemetry
+        net_interfaces = {}
+        for iface_name, addrs in psutil.net_if_addrs().items():
+            ip_list = []
+            for addr in addrs:
+                if addr.family == socket.AF_INET:
+                    ip_list.append(addr.address)
+            if ip_list:
+                net_interfaces[iface_name] = ip_list
+
+        current_net_io = psutil.net_io_counters()
+        net_rate = {"rx_bytes_sec": 0, "tx_bytes_sec": 0}
+        if current_net_io and self.last_net_io:
+            net_rate["rx_bytes_sec"] = round((current_net_io.bytes_recv - self.last_net_io.bytes_recv) / time_delta, 2)
+            net_rate["tx_bytes_sec"] = round((current_net_io.bytes_sent - self.last_net_io.bytes_sent) / time_delta, 2)
+        self.last_net_io = current_net_io
+
+        # Process Summary
+        processes_count = len(psutil.pids())
+        boot_time = psutil.boot_time()
+        uptime_seconds = round(now - boot_time, 2)
+
+        payload = {
+            "timestamp": datetime.now().isoformat(),
+            "hostname": self.hostname,
+            "os": {
+                "system": platform.system(),
+                "release": platform.release(),
+                "architecture": platform.machine(),
+                "python_version": platform.python_version(),
+                "uptime_sec": uptime_seconds
+            },
+            "cpu": {
+                "overall_percent": cpu_usage_percent,
+                "cores_percent": cpu_per_core,
+                "core_count": psutil.cpu_count(logical=True),
+                "physical_cores": psutil.cpu_count(logical=False),
+                "load_avg": {"1m": load_1, "5m": load_5, "15m": load_15},
+                "frequency": cpu_freq,
+                "temperatures": temperatures
+            },
+            "memory": memory_stats,
+            "swap": swap_stats,
+            "storage": {
+                "partitions": disk_partitions,
+                "io_rate": disk_rate
+            },
+            "network": {
+                "interfaces": net_interfaces,
+                "io_rate": net_rate
+            },
+            "processes": {
+                "total_count": processes_count
+            }
+        }
+        return payload
+
+    def on_connect(self, client, userdata, flags, rc, properties=None):
+        reason_code = rc.value if hasattr(rc, "value") else rc
+        if reason_code == 0:
+            print(f"⚡ Connected to MQTT Broker successfully.")
+            online_payload = json.dumps({
+                "status": "online",
+                "hostname": self.hostname,
+                "connected_at": datetime.now().isoformat(),
+                "probe": "Linux Desktop Monitor"
+            })
+            self.client.publish(self.status_topic, online_payload, qos=1, retain=True)
+            print(f"📡 Published status -> {self.status_topic}")
+
+            self.client.subscribe(self.control_topic)
+            print(f"📥 Subscribed control -> {self.control_topic}")
+        else:
+            print(f"❌ Connection failed with code {rc}")
+
+    def on_message(self, client, userdata, message):
+        try:
+            payload = json.loads(message.payload.decode('utf-8'))
+            print(f"📩 Control message received on [{message.topic}]: {payload}")
+            
+            command = payload.get("command") or payload.get("action")
+            if command == "refresh" or command == "ping":
+                self.publish_telemetry()
+            elif command == "set_interval":
+                new_interval = int(payload.get("value", self.interval))
+                self.interval = max(1, new_interval)
+                print(f"⏱️ Telemetry interval updated to {self.interval}s")
+        except Exception as e:
+            print(f"⚠️ Error parsing control payload: {e}")
+
+    def publish_telemetry(self):
+        telemetry_data = self.get_system_telemetry()
+        json_payload = json.dumps(telemetry_data, indent=2)
+        self.client.publish(self.telemetry_topic, json_payload, qos=1)
+        print(f"📊 [{datetime.now().strftime('%H:%M:%S')}] Telemetry published to '{self.telemetry_topic}' (CPU: {telemetry_data['cpu']['overall_percent']}%, RAM: {telemetry_data['memory']['percent']}%)")
+
+    def run(self, run_once=False):
+        host, port = self.discover_broker()
+        print(f"🚀 Initializing MQTT Client: {self.client_id}")
+
+        if hasattr(mqtt, "CallbackAPIVersion"):
+            self.client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=self.client_id)
+        else:
+            self.client = mqtt.Client(client_id=self.client_id)
+        
+        lwt_payload = json.dumps({
+            "status": "offline",
+            "hostname": self.hostname,
+            "disconnected_at": datetime.now().isoformat(),
+            "reason": "unexpected_disconnect"
+        })
+        self.client.will_set(self.status_topic, lwt_payload, qos=1, retain=True)
+
+        self.client.on_connect = self.on_connect
+        self.client.on_message = self.on_message
+
+        try:
+            self.client.connect(host, port, keepalive=60)
+            self.client.loop_start()
+
+            if run_once:
+                time.sleep(1.0)
+                self.publish_telemetry()
+                time.sleep(0.5)
+                self.client.loop_stop()
+                return
+
+            print(f"🔄 Reporting telemetry every {self.interval} seconds... (Press Ctrl+C to stop)")
+            while self.running:
+                self.publish_telemetry()
+                time.sleep(self.interval)
+
+        except KeyboardInterrupt:
+            print("\n🛑 Stopping Linux Desktop Monitor Probe...")
+        except Exception as e:
+            print(f"❌ Monitor probe error: {e}")
+        finally:
+            if self.client:
+                offline_payload = json.dumps({
+                    "status": "offline",
+                    "hostname": self.hostname,
+                    "disconnected_at": datetime.now().isoformat(),
+                    "reason": "graceful_shutdown"
+                })
+                self.client.publish(self.status_topic, offline_payload, qos=1, retain=True)
+                self.client.loop_stop()
+                self.client.disconnect()
+            print("👋 Probe shut down cleanly.")
+
+def main():
+    parser = argparse.ArgumentParser(description="APK BareMetal Linux Desktop Monitor Probe")
+    parser.add_argument("--broker", type=str, help="MQTT Broker hostname or IP")
+    parser.add_argument("--port", type=int, help="MQTT Broker TCP port")
+    parser.add_argument("--interval", type=int, default=DEFAULT_INTERVAL, help="Telemetry reporting interval in seconds")
+    parser.add_argument("--topic-base", type=str, default=DEFAULT_TOPIC_BASE, help="Base MQTT topic path")
+    parser.add_argument("--once", action="store_true", help="Publish telemetry once and exit")
+
+    args = parser.parse_args()
+
+    probe = LinuxDesktopMonitorProbe(
+        broker=args.broker,
+        port=args.port,
+        interval=args.interval,
+        topic_base=args.topic_base
+    )
+    probe.run(run_once=args.once)
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,80 @@
+{
+  "PTP_Domain": {
+    "type": "OcaBin",
+    "description": {
+      "En": "⏱️ Who is grandmaster, what domain, what offset — the clock topology as data."
+    },
+    "implements": "APK:BareMetal/backend/ComProtocols/apkaudio-ptp/src/monitor.rs",
+    "behavior": {
+      "overflow_ns": "auto"
+    },
+    "blocks": {
+      "Identity": {
+        "type": "OcaBlock",
+        "description": {
+          "En": "PTP Domain — identity and binding"
+        },
+        "layout_columns": 2,
+        "fields": {
+          "identity": {
+            "type": "_Label",
+            "domain": {
+              "units": null
+            },
+            "label": {
+              "En": "⏱️ PTP Domain"
+            },
+            "AES70": "OcaStringSensor"
+          },
+          "purpose": {
+            "type": "_Label",
+            "domain": {
+              "units": null
+            },
+            "label": {
+              "En": "Who is grandmaster, what domain, what offset — the clock topology as data."
+            },
+            "AES70": "OcaStringSensor"
+          },
+          "interface": {
+            "type": "_ValueBox",
+            "id": "PTP_Domain_iface",
+            "lbl": "IEEE 1588, ptp4l"
+          },
+          "topic": {
+            "type": "_ValueBox",
+            "id": "PTP_Domain_topic",
+            "lbl": "APK.audio/System/BareMetal/PI/{host}/discovery/ptp_domain"
+          }
+        }
+      },
+      "Telemetry": {
+        "type": "OcaTable",
+        "description": "PTP Domain — live telemetry",
+        "topic": "APK.audio/System/BareMetal/PI/{host}/discovery/ptp_domain",
+        "headers": [
+          "node",
+          "key",
+          "value",
+          "unit",
+          "quality",
+          "last_seen"
+        ],
+        "read_cvs": true,
+        "write_cvs": false,
+        "Add_Row": false,
+        "Delete_Row": false,
+        "Undo": false,
+        "height": 8,
+        "Sort": true,
+        "data": {},
+        "notes": "Who is grandmaster, what domain, what offset — the clock topology as data.",
+        "layout": {
+          "sticky": "ew",
+          "padx": 5,
+          "pady": 5
+        }
+      }
+    }
+  }
+}

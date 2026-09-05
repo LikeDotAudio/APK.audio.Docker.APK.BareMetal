@@ -1,0 +1,143 @@
+{
+  "$comment": [
+    "The roster the supervisor starts. DATA, not code: adding a bare-metal agent",
+    "is an entry here, and the supervisor learns nothing new to run it.",
+    "",
+    "`broker` is how each agent is told where the bus is, and the two shapes are",
+    "not interchangeable — the Rust binaries read the environment (clap `env =`),",
+    "the Python agents take flags. Passing the flag is what makes `--broker`",
+    "outrank mqtt_broker_discovery's candidate walk, which is why a remote bus",
+    "works at all: the walk starts at the loopback and would find a local",
+    "mosquitto first every time.",
+    "",
+    "`enabled` is the DEFAULT, and every entry can be overridden per box with",
+    "APK_AGENT_<ID>=on|off — the id upper-cased with `-` as `_`. A terminal",
+    "machine with no puck on it turns spacenavigator off without a second image.",
+    "",
+    "`restart` is `always`, `on-failure` or `never`. `never` plus `every_seconds`",
+    "is the periodic shape: run it, let it exit, run it again on the clock."
+  ],
+
+  "agents": [
+    {
+      "id": "orchestrator",
+      "title": "Protocol hunters + VISA — the thing that finds the bench",
+      "argv": ["apkaudio-orchestrator", "--bind", "127.0.0.1", "--port", "8000", "--no-build"],
+      "working_directory": "/app",
+      "broker": {"kind": "environment", "host": "MQTT_HOST", "port": "MQTT_PORT"},
+      "environment": {},
+      "enabled": true,
+      "restart": "always",
+      "why": [
+        "Bound to the loopback INSIDE the container and not published by compose.",
+        "Its HTTP surface includes POST /api/save, which writes files with no",
+        "authentication in front of it; on a terminal node the useful output is",
+        "the bus, so the port stays where only an operator on the box can reach it."
+      ]
+    },
+    {
+      "id": "heartbeat",
+      "title": "The bench metronome — phase-locked beats on their own topics",
+      "argv": ["apkaudio-heartbeat"],
+      "working_directory": "/app",
+      "broker": {"kind": "environment", "host": "APK_MQTT_HOST", "port": "APK_MQTT_PORT"},
+      "environment": {},
+      "enabled": false,
+      "restart": "always",
+      "why": [
+        "OFF by default, and this is the one entry where the default differs from",
+        "the APK.audio stack. The metronome is ONE clock for the whole bench: every",
+        "terminal machine beating its own would put N phase-locked publishers on",
+        "the same topics, and a subscriber cannot tell them apart. Turn it on with",
+        "APK_AGENT_HEARTBEAT=on for exactly one node, or leave it to the central",
+        "stack, which already runs it."
+      ]
+    },
+    {
+      "id": "komand",
+      "title": "GUI intent to vendor SCPI — the definition plane",
+      "argv": ["apkaudio-komand"],
+      "working_directory": "/app/komand",
+      "broker": {"kind": "environment", "host": "MQTT_HOST", "port": "MQTT_PORT"},
+      "environment": {"KOMAND_REPO_PATH": "/app/Instruments"},
+      "enabled": true,
+      "restart": "always",
+      "why": [
+        "cwd is /app/komand because the agent reads the config.ini of wherever it",
+        "was launched from. KOMAND_REPO_PATH is set rather than left to the",
+        "`<dir>/Instruments` walk, so the tree it resolves is stated, not found."
+      ]
+    },
+    {
+      "id": "mqtt-exchange",
+      "title": "MQTT hardware and manager exchange — bus to SQLite",
+      "argv": ["python3", "/app/BareMetal/Storage:MQTT/mqtt_agent.py"],
+      "working_directory": "/app/BareMetal/Storage:MQTT",
+      "broker": {"kind": "argv", "host": "--broker", "port": "--port"},
+      "environment": {},
+      "enabled": true,
+      "restart": "always",
+      "why": [
+        "The exchange database is NOT written beside this script. Its directory is",
+        "named Storage:MQTT and compose cannot mount a volume on a path holding a",
+        "colon, so APK_MQTT_DB (Dockerfile) puts mqtt_exchange.db on the state",
+        "volume at /var/lib/apkaudio, where it survives a rebuild. mqtt_agent.py",
+        "itself only bridges the bus; mqtt_db_manager.py is what opens that file."
+      ]
+    },
+    {
+      "id": "desktop-monitor",
+      "title": "Host telemetry — CPU, RAM, disks, network, temperatures, uptime",
+      "argv": ["python3", "/app/BareMetal/Monitor Probes/Linux Desktop Monitor/linux_desktop_monitor.py"],
+      "working_directory": "/app/BareMetal/Monitor Probes/Linux Desktop Monitor",
+      "broker": {"kind": "argv", "host": "--broker", "port": "--port"},
+      "environment": {},
+      "enabled": true,
+      "restart": "always",
+      "why": [
+        "This is the agent that makes a terminal machine visible AS a machine",
+        "rather than as a set of protocols. It reports the CONTAINER's view of the",
+        "host: under `network_mode: host` and with /proc mounted that is the host",
+        "itself, which is why compose runs this image on the host stack."
+      ]
+    },
+    {
+      "id": "spacenavigator",
+      "title": "3Dconnexion SpaceNavigator — six axes and two buttons on the bus",
+      "argv": ["python3", "/app/BareMetal/Monitor Probes/SpaceNavigator/spacenavigator_probe.py"],
+      "working_directory": "/app/BareMetal/Monitor Probes/SpaceNavigator",
+      "broker": {"kind": "argv", "host": "--broker", "port": "--port"},
+      "environment": {},
+      "enabled": false,
+      "restart": "on-failure",
+      "why": [
+        "OFF by default because it needs a physical puck on /dev/input, and a",
+        "restart loop against absent hardware is noise on every node that has",
+        "none. Turn it on with APK_AGENT_SPACENAVIGATOR=on and give the container",
+        "the device (see the `devices:` block in docker-compose.yml).",
+        "`on-failure` rather than `always`: a clean exit here means the probe",
+        "decided there is nothing to read, and restarting it does not change that."
+      ]
+    },
+    {
+      "id": "interfaces-report",
+      "title": "Every physical I/O path this box has — one frame per kind",
+      "argv": ["python3", "/app/BareMetal/Manager.py", "interfaces", "--out", "/var/lib/apkaudio/interfaces"],
+      "working_directory": "/app/BareMetal",
+      "broker": {"kind": "none"},
+      "environment": {},
+      "enabled": true,
+      "restart": "never",
+      "every_seconds": 3600,
+      "why": [
+        "The reporter's own docstring says nothing runs it and that the honest",
+        "options are a scheduler or deletion. This is the scheduler.",
+        "`--out` is passed rather than letting it resolve a repository root: there",
+        "is no repository in this image, and the default would put the report",
+        "three directories up from a file that moved.",
+        "It touches no broker at all, which is why `broker` is `none` — a periodic",
+        "job given a --broker flag it does not accept would fail on argv alone."
+      ]
+    }
+  ]
+}

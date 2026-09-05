@@ -1,0 +1,80 @@
+{
+  "APK_audio_Bridge": {
+    "type": "OcaBin",
+    "description": {
+      "En": "🌉 Publish host and fleet state into the shapes APK.audio already expects."
+    },
+    "implements": null,
+    "behavior": {
+      "overflow_ns": "auto"
+    },
+    "blocks": {
+      "Identity": {
+        "type": "OcaBlock",
+        "description": {
+          "En": "APK.audio Bridge — identity and binding"
+        },
+        "layout_columns": 2,
+        "fields": {
+          "identity": {
+            "type": "_Label",
+            "domain": {
+              "units": null
+            },
+            "label": {
+              "En": "🌉 APK.audio Bridge"
+            },
+            "AES70": "OcaStringSensor"
+          },
+          "purpose": {
+            "type": "_Label",
+            "domain": {
+              "units": null
+            },
+            "label": {
+              "En": "Publish host and fleet state into the shapes APK.audio already expects."
+            },
+            "AES70": "OcaStringSensor"
+          },
+          "interface": {
+            "type": "_ValueBox",
+            "id": "APK_audio_Bridge_iface",
+            "lbl": "MQTT `APK.audio/System/#`"
+          },
+          "topic": {
+            "type": "_ValueBox",
+            "id": "APK_audio_Bridge_topic",
+            "lbl": "APK.audio/System/BareMetal/PI/{host}/orchestrator_link/apkaudio_bridge"
+          }
+        }
+      },
+      "Telemetry": {
+        "type": "OcaTable",
+        "description": "APK.audio Bridge — live telemetry",
+        "topic": "APK.audio/System/BareMetal/PI/{host}/orchestrator_link/apkaudio_bridge",
+        "headers": [
+          "node",
+          "key",
+          "value",
+          "unit",
+          "quality",
+          "last_seen"
+        ],
+        "read_cvs": true,
+        "write_cvs": false,
+        "Add_Row": false,
+        "Delete_Row": false,
+        "Undo": false,
+        "height": 8,
+        "Sort": true,
+        "data": {},
+        "notes": "Publish host and fleet state into the shapes APK.audio already expects.",
+        "layout": {
+          "sticky": "ew",
+          "padx": 5,
+          "pady": 5
+        }
+      }
+    }
+  }
+}

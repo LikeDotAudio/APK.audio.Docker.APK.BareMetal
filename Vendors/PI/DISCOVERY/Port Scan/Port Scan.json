@@ -1,0 +1,80 @@
+{
+  "Port_Scan": {
+    "type": "OcaBin",
+    "description": {
+      "En": "🚪 Service fingerprinting for devices that advertise nothing at all."
+    },
+    "implements": null,
+    "behavior": {
+      "overflow_ns": "auto"
+    },
+    "blocks": {
+      "Identity": {
+        "type": "OcaBlock",
+        "description": {
+          "En": "Port Scan — identity and binding"
+        },
+        "layout_columns": 2,
+        "fields": {
+          "identity": {
+            "type": "_Label",
+            "domain": {
+              "units": null
+            },
+            "label": {
+              "En": "🚪 Port Scan"
+            },
+            "AES70": "OcaStringSensor"
+          },
+          "purpose": {
+            "type": "_Label",
+            "domain": {
+              "units": null
+            },
+            "label": {
+              "En": "Service fingerprinting for devices that advertise nothing at all."
+            },
+            "AES70": "OcaStringSensor"
+          },
+          "interface": {
+            "type": "_ValueBox",
+            "id": "Port_Scan_iface",
+            "lbl": "nmap, rate-limited"
+          },
+          "topic": {
+            "type": "_ValueBox",
+            "id": "Port_Scan_topic",
+            "lbl": "APK.audio/System/BareMetal/PI/{host}/discovery/port_scan"
+          }
+        }
+      },
+      "Telemetry": {
+        "type": "OcaTable",
+        "description": "Port Scan — live telemetry",
+        "topic": "APK.audio/System/BareMetal/PI/{host}/discovery/port_scan",
+        "headers": [
+          "node",
+          "key",
+          "value",
+          "unit",
+          "quality",
+          "last_seen"
+        ],
+        "read_cvs": true,
+        "write_cvs": false,
+        "Add_Row": false,
+        "Delete_Row": false,
+        "Undo": false,
+        "height": 8,
+        "Sort": true,
+        "data": {},
+        "notes": "Service fingerprinting for devices that advertise nothing at all.",
+        "layout": {
+          "sticky": "ew",
+          "padx": 5,
+          "pady": 5
+        }
+      }
+    }
+  }
+}

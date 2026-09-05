@@ -1,0 +1,79 @@
+{
+  "DISCOVERY": {
+    "type": "OcaBin",
+    "description": {
+      "En": "🔎 The Pi finds things. Every category here maps to a frame APK.audio already draws."
+    },
+    "behavior": {
+      "overflow_ns": "auto"
+    },
+    "blocks": {
+      "Identity": {
+        "type": "OcaBlock",
+        "description": {
+          "En": "DISCOVERY — identity and binding"
+        },
+        "layout_columns": 2,
+        "fields": {
+          "identity": {
+            "type": "_Label",
+            "domain": {
+              "units": null
+            },
+            "label": {
+              "En": "🔎 DISCOVERY"
+            },
+            "AES70": "OcaStringSensor"
+          },
+          "purpose": {
+            "type": "_Label",
+            "domain": {
+              "units": null
+            },
+            "label": {
+              "En": "The Pi finds things. Every category here maps to a frame APK.audio already draws."
+            },
+            "AES70": "OcaStringSensor"
+          },
+          "interface": {
+            "type": "_ValueBox",
+            "id": "DISCOVERY_iface",
+            "lbl": "Multicast + active scan"
+          },
+          "topic": {
+            "type": "_ValueBox",
+            "id": "DISCOVERY_topic",
+            "lbl": "APK.audio/System/BareMetal/PI/{host}/discovery"
+          }
+        }
+      },
+      "Telemetry": {
+        "type": "OcaTable",
+        "description": "DISCOVERY — live telemetry",
+        "topic": "APK.audio/System/BareMetal/PI/{host}/discovery",
+        "headers": [
+          "node",
+          "key",
+          "value",
+          "unit",
+          "quality",
+          "last_seen"
+        ],
+        "read_cvs": true,
+        "write_cvs": false,
+        "Add_Row": false,
+        "Delete_Row": false,
+        "Undo": false,
+        "height": 8,
+        "Sort": true,
+        "data": {},
+        "notes": "The Pi finds things. Every category here maps to a frame APK.audio already draws.",
+        "layout": {
+          "sticky": "ew",
+          "padx": 5,
+          "pady": 5
+        }
+      }
+    }
+  }
+}

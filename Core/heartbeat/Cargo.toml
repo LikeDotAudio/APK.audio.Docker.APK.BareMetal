@@ -1,0 +1,14 @@
+[package]
+name = "apkaudio-heartbeat"
+version = "0.1.0"
+edition = "2021"
+
+# The metronome of the bench. Every dependency here is already in the Core
+# workspace's Cargo.lock (the orchestrator uses all four), so this crate adds
+# no new download and builds offline like the rest of the backend.
+[dependencies]
+apkaudio-contracts = { path = "../../contracts/rust" }
+tokio = { version = "1.36", features = ["full"] }
+rumqttc = "0.24"
+serde_json = { version = "1.0", features = ["preserve_order"] }
+clap = { version = "4.5", features = ["derive", "env"] }

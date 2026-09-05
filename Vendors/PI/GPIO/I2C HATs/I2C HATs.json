@@ -1,0 +1,80 @@
+{
+  "I2C_HATs": {
+    "type": "OcaBin",
+    "description": {
+      "En": "🎩 Sensor and expander HATs sharing the header bus, with an address map per host."
+    },
+    "implements": null,
+    "behavior": {
+      "overflow_ns": "auto"
+    },
+    "blocks": {
+      "Identity": {
+        "type": "OcaBlock",
+        "description": {
+          "En": "I2C HATs — identity and binding"
+        },
+        "layout_columns": 2,
+        "fields": {
+          "identity": {
+            "type": "_Label",
+            "domain": {
+              "units": null
+            },
+            "label": {
+              "En": "🎩 I2C HATs"
+            },
+            "AES70": "OcaStringSensor"
+          },
+          "purpose": {
+            "type": "_Label",
+            "domain": {
+              "units": null
+            },
+            "label": {
+              "En": "Sensor and expander HATs sharing the header bus, with an address map per host."
+            },
+            "AES70": "OcaStringSensor"
+          },
+          "interface": {
+            "type": "_ValueBox",
+            "id": "I2C_HATs_iface",
+            "lbl": "I²C-1"
+          },
+          "topic": {
+            "type": "_ValueBox",
+            "id": "I2C_HATs_topic",
+            "lbl": "APK.audio/System/BareMetal/PI/{host}/gpio/i2c_hats"
+          }
+        }
+      },
+      "Telemetry": {
+        "type": "OcaTable",
+        "description": "I2C HATs — live telemetry",
+        "topic": "APK.audio/System/BareMetal/PI/{host}/gpio/i2c_hats",
+        "headers": [
+          "node",
+          "key",
+          "value",
+          "unit",
+          "quality",
+          "last_seen"
+        ],
+        "read_cvs": true,
+        "write_cvs": false,
+        "Add_Row": false,
+        "Delete_Row": false,
+        "Undo": false,
+        "height": 8,
+        "Sort": true,
+        "data": {},
+        "notes": "Sensor and expander HATs sharing the header bus, with an address map per host.",
+        "layout": {
+          "sticky": "ew",
+          "padx": 5,
+          "pady": 5
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,29 @@
+# APK:DOCKERS/APK:BareMetal — the overlay for a node with hardware plugged into it.
+#
+#     docker compose -f 'APK:DOCKERS/APK:BareMetal/docker-compose.yml' \
+#                    -f 'APK:DOCKERS/APK:BareMetal/docker-compose.hardware.yml' up -d
+#
+# Host networking gives the container the LAN. It does NOT give it /dev — a
+# device node has to be handed over one at a time, and a device named here that
+# is not plugged in makes the container refuse to start rather than start
+# without it. That is why this is an overlay and not part of the base: every
+# terminal machine wants the LAN, and each one has a different set of things
+# hanging off it.
+#
+# Edit the list to match the bench, and turn on the agents that read them.
+# The puck is off in the base stack precisely because most nodes have none.
+
+services:
+  baremetal:
+    environment:
+      - APK_AGENT_SPACENAVIGATOR=${APK_AGENT_SPACENAVIGATOR:-on}
+    devices:
+      # The SpaceNavigator. `by-id` rather than /dev/input/eventN: the number is
+      # assigned in plug order and moves between boots, so a container pinned to
+      # eventN starts one day and fails the next with nothing to say about why.
+      - "/dev/input/by-id/usb-3Dconnexion_SpaceNavigator-event-if00:/dev/input/event0"
+      # USB-serial instruments — RS232 through an adapter. Same argument for
+      # by-id: /dev/ttyUSB0 is whichever adapter enumerated first.
+      # - "/dev/serial/by-id/usb-FTDI_FT232R_USB_UART_A50285BI-if00-port0:/dev/ttyUSB0"
+      # Audio interfaces, if this node is doing anything with ALSA.
+      # - "/dev/snd:/dev/snd"

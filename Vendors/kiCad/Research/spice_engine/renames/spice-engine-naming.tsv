@@ -1,0 +1,81 @@
+# PLAN-44.03 step 2 — the spice_engine cluster.
+#
+# Every row is a token the naming glossary's abbreviation, noise-word,
+# single-letter or container-encoding rule flagged at HEAD. Scope is `local`
+# throughout: these are module-private names, and the files that share a token
+# were checked and are unrelated.
+#
+# FIVE ROWS DO NOT TAKE THE GLOSSARY'S SUGGESTED WORD, because that word is
+# already a binding in the same file and this tool is scope-blind. Each says so.
+#
+# What is NOT here: `lib_id`, `lib_symbols`, `LIB_SYMBOLS`, `net`, `net_name`
+# and their family. Those are KiCad s-expression node names and SPICE netlist
+# terms, not abbreviations — see the EXEMPTIONS entry in lint_naming.py.
+
+# ── convert.py ───────────────────────────────────────────────────────────────
+convert.py	SPICE_EXT	SPICE_EXTENSION	local
+convert.py	ext	extension	local
+convert.py	ref	reference	local
+
+# ── dxf_io.py ────────────────────────────────────────────────────────────────
+dxf_io.py	arg	argument	local
+
+# ── examples/av_matrix.py ────────────────────────────────────────────────────
+examples/av_matrix.py	CTRL_S1	CONTROL_S1	local
+examples/av_matrix.py	CTRL_S2	CONTROL_S2	local
+examples/av_matrix.py	el	element	local
+
+# ── kicad_io.py ──────────────────────────────────────────────────────────────
+kicad_io.py	ref	reference_designator	local	`reference` is already bound at :851 (properties.get("Reference")). This IS the refdes, so the longer name is also the truer one.
+kicad_io.py	props	property_rows	local	`properties` is already bound at :836. These are (name, text, offset) rows, not a property map.
+kicad_io.py	_props	_properties	local
+kicad_io.py	_sine_params	_sine_parameters	local
+kicad_io.py	_pulse_params	_pulse_parameters	local
+kicad_io.py	params	parameters	local
+kicad_io.py	COL_PITCH	COLUMN_PITCH	local
+kicad_io.py	proc	process	local
+kicad_io.py	spec	specification	local
+kicad_io.py	arg	argument	local
+
+# ── netlist_to_dxf.py ────────────────────────────────────────────────────────
+netlist_to_dxf.py	COL_W	COLUMN_WIDTH	local
+netlist_to_dxf.py	seg	segment	local
+
+# ── ngspice_run.py ───────────────────────────────────────────────────────────
+ngspice_run.py	ref	reference	local
+ngspice_run.py	res	result	local
+
+# ── signal_path.py ───────────────────────────────────────────────────────────
+signal_path.py	ref	reference	local
+signal_path.py	el	element	local
+signal_path.py	src	signal_source	local	`source` is already bound at :258/:277. This is a Source object in the smoke test.
+signal_path.py	dst	signal_sink	local	Paired with the row above; it is a Sink, and the pair should read as one.
+signal_path.py	as_dict	as_mapping	local
+signal_path.py	capture_map	captures_by_node	local
+
+# ── spice_io.py ──────────────────────────────────────────────────────────────
+spice_io.py	ref	reference	local
+spice_io.py	emit_ref	emit_reference	local
+spice_io.py	by_ref	by_reference	local
+spice_io.py	z_card_ref	z_card_reference	local
+spice_io.py	src_name	source_name	local
+spice_io.py	dst_name	destination_name	local
+spice_io.py	prev	previous	local
+spice_io.py	prev_no	previous_no	local
+spice_io.py	idx	marker_at	local	`index` is already bound at :330. This one is the position of a comment marker in a line, which is what the name should say.
+spice_io.py	attr	attribute	local
+spice_io.py	arg	argument	local
+spice_io.py	inner_map	by_pin	local
+
+# ── test_io_roundtrip.py ─────────────────────────────────────────────────────
+test_io_roundtrip.py	proc	process	local
+test_io_roundtrip.py	by_ref	by_reference	local
+test_io_roundtrip.py	ref	reference	local
+
+# ── test_spice_engine.py ─────────────────────────────────────────────────────
+test_spice_engine.py	in_data	inputs	local
+test_spice_engine.py	tmp	temporary	local
+
+# ── test_the_test.py ─────────────────────────────────────────────────────────
+test_the_test.py	ref	reference	local
+test_the_test.py	as_dict	as_mapping	local

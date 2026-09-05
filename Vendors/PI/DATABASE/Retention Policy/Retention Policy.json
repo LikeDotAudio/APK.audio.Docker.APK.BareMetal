@@ -1,0 +1,80 @@
+{
+  "Retention_Policy": {
+    "type": "OcaBin",
+    "description": {
+      "En": "🧹 What gets kept and for how long — the config already carries log_retention_days."
+    },
+    "implements": null,
+    "behavior": {
+      "overflow_ns": "auto"
+    },
+    "blocks": {
+      "Identity": {
+        "type": "OcaBlock",
+        "description": {
+          "En": "Retention Policy — identity and binding"
+        },
+        "layout_columns": 2,
+        "fields": {
+          "identity": {
+            "type": "_Label",
+            "domain": {
+              "units": null
+            },
+            "label": {
+              "En": "🧹 Retention Policy"
+            },
+            "AES70": "OcaStringSensor"
+          },
+          "purpose": {
+            "type": "_Label",
+            "domain": {
+              "units": null
+            },
+            "label": {
+              "En": "What gets kept and for how long — the config already carries log_retention_days."
+            },
+            "AES70": "OcaStringSensor"
+          },
+          "interface": {
+            "type": "_ValueBox",
+            "id": "Retention_Policy_iface",
+            "lbl": "Config-driven pruning"
+          },
+          "topic": {
+            "type": "_ValueBox",
+            "id": "Retention_Policy_topic",
+            "lbl": "APK.audio/System/BareMetal/PI/{host}/database/retention_policy"
+          }
+        }
+      },
+      "Telemetry": {
+        "type": "OcaTable",
+        "description": "Retention Policy — live telemetry",
+        "topic": "APK.audio/System/BareMetal/PI/{host}/database/retention_policy",
+        "headers": [
+          "node",
+          "key",
+          "value",
+          "unit",
+          "quality",
+          "last_seen"
+        ],
+        "read_cvs": true,
+        "write_cvs": false,
+        "Add_Row": false,
+        "Delete_Row": false,
+        "Undo": false,
+        "height": 8,
+        "Sort": true,
+        "data": {},
+        "notes": "What gets kept and for how long — the config already carries log_retention_days.",
+        "layout": {
+          "sticky": "ew",
+          "padx": 5,
+          "pady": 5
+        }
+      }
+    }
+  }
+}

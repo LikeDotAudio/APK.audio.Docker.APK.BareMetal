@@ -1,0 +1,184 @@
+{
+  "_contract": [
+    "Every fact the Discovered GUI knows about a protocol family, in one place.",
+    "Adding a device family is an entry here and nothing else -- no Rust, no rebuild",
+    "if the deployment carries an on-disk copy. This file is compiled in as the",
+    "default (include_str! in families.rs) and an on-disk copy at",
+    "<library_root>/discovered-families.json overrides it whole.",
+    "",
+    "The four facts USED to live in four separate places -- preferred_columns(),",
+    "family_of()'s matches! list, GROUPS and TOP_LEVEL_TABS -- and the split cost a",
+    "real outage: five network families had column orders here and were missing from",
+    "family_of()'s list, so their carefully ordered lists were unreachable and their",
+    "tables silently fell back to the VISA instrument columns. Nothing can be missing",
+    "from a second list now, because there is no second list: a family routes to",
+    "itself exactly when it has columns and is not the default or a prefix target."
+  ],
+
+  "default_family": "visa",
+  "default_group": "1_Lab_Instruments",
+
+  "_why_default_group": [
+    "Lab instruments are the DEFAULT rather than an explicit list, because VISA",
+    "categories come from the instrument knowledge base at scan time -- DMM,",
+    "Oscilloscope, Generator, Spectrum, Load, LCR, Power... Listing them would mean a",
+    "newly-recognised instrument type silently landing in the wrong group (or worse,",
+    "at the top level) until someone remembered to update this map. Everything",
+    "discovered over the network is named explicitly; whatever is left came off the",
+    "bench."
+  ],
+
+  "_why_groups": [
+    "Folders make tabs, so nesting a category inside a group folder nests its tab.",
+    "Without this every discovery lands in one flat row of ~18 tabs, which stops",
+    "being navigable about half way along.",
+    "",
+    "The `N_` prefix orders the groups; the numbers are deliberately sparse so a new",
+    "group can be slotted between two existing ones without renumbering (and",
+    "renumbering is not free -- the validator treats sibling prefix collisions as an",
+    "error, and folder names are identity here).",
+    "",
+    "NMOS sits in Audio_Over_IP rather than 'Other' because it is media-over-IP",
+    "infrastructure, not a peripheral: an IS-04 registry is what AES67 senders and",
+    "receivers register WITH. It also carries video, so if that group is ever",
+    "renamed, rename it to something like 'Media_Over_IP'."
+  ],
+
+  "_why_always_present": [
+    "A tab is a folder, and the browser reads the folder tree once at page load -- so",
+    "a category appearing for the FIRST time is the one change live rows cannot",
+    "deliver. Pre-creating these turns discovery into a pure row update: the tab is",
+    "already there, empty, and fills in without a reload.",
+    "",
+    "It also removes a sharp edge. `prune` deletes any category the mirror is not",
+    "currently holding, so a category that merely arrived late -- or whose agent could",
+    "not open a privileged socket this run -- used to have its tab destroyed. These",
+    "are never pruned.",
+    "",
+    "The instrument half is READ from the panel-template manifest rather than listed",
+    "here, for the same reason default_group is a default: a second copy of the",
+    "instrument-type list is a second thing to keep in sync, and the symptom of",
+    "forgetting is a tab that never appears.",
+    "",
+    "`cast_*` is deliberately absent: the category comes from the device's own TXT",
+    "record, so the set is open-ended and cannot be listed ahead of time."
+  ],
+
+  "prefixes": [
+    {
+      "prefix": "cast_",
+      "family": "chromecast",
+      "group": "10_Google and Apple",
+      "_why": "The four cast_* tabs are all Google Cast, so one family names the template and one authored console serves the lot."
+    }
+  ],
+
+  "families": {
+    "visa": {
+      "columns": ["port", "model", "manufacturer", "serial", "firmware", "resource", "status", "notes", "last_seen"]
+    },
+
+    "chromecast": {
+      "columns": ["friendly_name", "model", "vendor", "device_type", "capabilities", "status_text",
+                  "addresses", "port", "hostname", "protocol_version", "cast_id",
+                  "status", "last_seen"]
+    },
+
+    "midi": {
+      "columns": ["port", "name", "direction"],
+      "group": "4_Audio_Over_IP",
+      "always_present": true
+    },
+
+    "dnssd": {
+      "columns": ["instance", "service_type", "vendor", "hostname", "addresses", "port", "txt", "status", "last_seen"],
+      "group": "12_Other",
+      "always_present": true,
+      "_why_columns": "`vendor` sits next to the thing it explains throughout: it is derived from the OUI of a hardware address, and a manufacturer name three screens right of the address it decodes may as well not be there."
+    },
+
+    "ravenna": {
+      "columns": ["stream", "host", "format", "sample_rate", "channels", "destination",
+                  "rtp_port", "ptime_ms", "clock_domain", "direction", "refclk", "status", "last_seen"],
+      "group": "4_Audio_Over_IP",
+      "always_present": true,
+      "_why_columns": "What the stream IS, then where it goes, then how it is clocked."
+    },
+
+    "sap": {
+      "columns": ["stream", "source", "format", "sample_rate", "channels", "destination",
+                  "rtp_port", "ptime_ms", "clock_domain", "direction", "refclk",
+                  "announced_via", "msg_id", "status", "last_seen"],
+      "group": "4_Audio_Over_IP",
+      "always_present": true,
+      "_why_columns": "Mirrors RAVENNA's order -- same stream facts, different announcement path -- with the SAP-specific origin and msg id at the end."
+    },
+
+    "dante": {
+      "columns": ["device", "manufacturer", "vendor", "model", "mac", "discovery", "services",
+                  "addresses", "port", "hostname", "status", "last_seen"],
+      "group": "4_Audio_Over_IP",
+      "always_present": true
+    },
+
+    "dante_channels": {
+      "columns": ["channel", "device", "id", "sample_rate", "bit_depth",
+                  "latency_ms", "frames_per_packet", "flow_channels",
+                  "redundancy", "last_seen"],
+      "group": "4_Audio_Over_IP",
+      "always_present": true
+    },
+
+    "avb": {
+      "columns": ["entity_id", "mac", "oui", "vendor", "interface", "talker_sources", "listener_sinks",
+                  "talker_capabilities", "listener_capabilities", "gptp_grandmaster",
+                  "gptp_domain", "milan", "entity_model_id", "configuration_index",
+                  "valid_time_s", "status", "last_seen"],
+      "group": "4_Audio_Over_IP",
+      "always_present": true,
+      "_why_columns": "Identity, then what it can carry, then the clock it follows -- grandmaster mismatch is the usual reason an entity won't pass audio."
+    },
+
+    "ptp": {
+      "columns": ["clock_id", "vendor", "port", "variant", "subdomain", "domain", "role", "messages",
+                  "grandmaster", "gm_class", "gm_class_meaning", "gm_accuracy", "time_source",
+                  "steps_removed", "priority1", "priority2", "sync_interval_s", "two_step",
+                  "status", "last_seen"],
+      "top_level_tab": ["5_PTP", "PTP"],
+      "always_present": true,
+      "_why_columns": "grandmaster + gm_class answer 'is time healthy?', which is the question a PTP tab exists for. `messages` sits high on purpose: a port that only sends Pdelay_Req has no Announce data, so every quality column is blank. The message mix is what tells you that row is a peer-delay-only port rather than a parse failure.",
+      "_why_top_level": "PTP earns a top-level tab because it is not one more discovered device family -- it is the clock every AES67 and AVB stream is disciplined to. When audio drops out this is the first tab you open, and burying it inside Audio_Over_IP puts it at the same depth as the things it explains. The `5_` prefix sits it directly after `4_Audio_Over_IP`, which is where you look next."
+    },
+
+    "appletv": {
+      "columns": ["device", "model", "vendor", "model_id", "os_version", "airplay_version",
+                  "roles", "audio_codecs", "metadata", "features_raw", "addresses",
+                  "status", "last_seen"],
+      "group": "10_Google and Apple",
+      "always_present": true,
+      "_why_columns": "Identity, then what it can do, then where it lives."
+    },
+
+    "nmos": {
+      "columns": ["service", "role", "vendor", "api_versions", "api_proto", "api_auth",
+                  "priority", "host", "port", "addresses", "last_seen"],
+      "group": "4_Audio_Over_IP",
+      "always_present": true
+    },
+
+    "printers": {
+      "columns": ["printer", "manufacturer", "vendor", "model", "color", "duplex", "scan",
+                  "fax", "paper_max", "transports", "languages", "addresses",
+                  "admin_url", "uuid", "status", "last_seen"],
+      "group": "12_Other",
+      "always_present": true,
+      "_why_columns": "Identity, then capabilities (the questions people ask), then how to reach it. Raw TXT is deliberately not a column -- it is decoded. `manufacturer` comes from the IPP record and `vendor` from the MAC; they disagree often enough to be worth showing side by side."
+    },
+
+    "all_discovered": {
+      "group": "0_All_Discovered",
+      "always_present": true,
+      "_why_no_columns": "The connection map builds its own headers in build_connection_map_rows -- it is a union across every family rather than a family of its own, so it must NOT route to itself for columns."
+    }
+  }
+}

@@ -1,0 +1,80 @@
+{
+  "Rust_Core_Socket": {
+    "type": "OcaBin",
+    "description": {
+      "En": "🦀 Direct channel to the Rust orchestrator for latency-sensitive control that should not wait on a broker round trip."
+    },
+    "implements": "APK:BareMetal/backend/Core/orchestrator/src/main.rs",
+    "behavior": {
+      "overflow_ns": "auto"
+    },
+    "blocks": {
+      "Identity": {
+        "type": "OcaBlock",
+        "description": {
+          "En": "Rust Core Socket — identity and binding"
+        },
+        "layout_columns": 2,
+        "fields": {
+          "identity": {
+            "type": "_Label",
+            "domain": {
+              "units": null
+            },
+            "label": {
+              "En": "🦀 Rust Core Socket"
+            },
+            "AES70": "OcaStringSensor"
+          },
+          "purpose": {
+            "type": "_Label",
+            "domain": {
+              "units": null
+            },
+            "label": {
+              "En": "Direct channel to the Rust orchestrator for latency-sensitive control that should not wait on a broker round trip."
+            },
+            "AES70": "OcaStringSensor"
+          },
+          "interface": {
+            "type": "_ValueBox",
+            "id": "Rust_Core_Socket_iface",
+            "lbl": "Unix socket / TCP"
+          },
+          "topic": {
+            "type": "_ValueBox",
+            "id": "Rust_Core_Socket_topic",
+            "lbl": "APK.audio/System/BareMetal/PI/{host}/orchestrator_link/rust_core_socket"
+          }
+        }
+      },
+      "Telemetry": {
+        "type": "OcaTable",
+        "description": "Rust Core Socket — live telemetry",
+        "topic": "APK.audio/System/BareMetal/PI/{host}/orchestrator_link/rust_core_socket",
+        "headers": [
+          "node",
+          "key",
+          "value",
+          "unit",
+          "quality",
+          "last_seen"
+        ],
+        "read_cvs": true,
+        "write_cvs": false,
+        "Add_Row": false,
+        "Delete_Row": false,
+        "Undo": false,
+        "height": 8,
+        "Sort": true,
+        "data": {},
+        "notes": "Direct channel to the Rust orchestrator for latency-sensitive control that should not wait on a broker round trip.",
+        "layout": {
+          "sticky": "ew",
+          "padx": 5,
+          "pady": 5
+        }
+      }
+    }
+  }
+}

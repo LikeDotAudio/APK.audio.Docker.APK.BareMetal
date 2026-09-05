@@ -1,0 +1,80 @@
+{
+  "One_Wire_Sensors": {
+    "type": "OcaBin",
+    "description": {
+      "En": "🧵 Long-run temperature probe chains through the rack and machine room."
+    },
+    "implements": null,
+    "behavior": {
+      "overflow_ns": "auto"
+    },
+    "blocks": {
+      "Identity": {
+        "type": "OcaBlock",
+        "description": {
+          "En": "One Wire Sensors — identity and binding"
+        },
+        "layout_columns": 2,
+        "fields": {
+          "identity": {
+            "type": "_Label",
+            "domain": {
+              "units": null
+            },
+            "label": {
+              "En": "🧵 One Wire Sensors"
+            },
+            "AES70": "OcaStringSensor"
+          },
+          "purpose": {
+            "type": "_Label",
+            "domain": {
+              "units": null
+            },
+            "label": {
+              "En": "Long-run temperature probe chains through the rack and machine room."
+            },
+            "AES70": "OcaStringSensor"
+          },
+          "interface": {
+            "type": "_ValueBox",
+            "id": "One_Wire_Sensors_iface",
+            "lbl": "w1-gpio, DS18B20"
+          },
+          "topic": {
+            "type": "_ValueBox",
+            "id": "One_Wire_Sensors_topic",
+            "lbl": "APK.audio/System/BareMetal/PI/{host}/gpio/one_wire_sensors"
+          }
+        }
+      },
+      "Telemetry": {
+        "type": "OcaTable",
+        "description": "One Wire Sensors — live telemetry",
+        "topic": "APK.audio/System/BareMetal/PI/{host}/gpio/one_wire_sensors",
+        "headers": [
+          "node",
+          "key",
+          "value",
+          "unit",
+          "quality",
+          "last_seen"
+        ],
+        "read_cvs": true,
+        "write_cvs": false,
+        "Add_Row": false,
+        "Delete_Row": false,
+        "Undo": false,
+        "height": 8,
+        "Sort": true,
+        "data": {},
+        "notes": "Long-run temperature probe chains through the rack and machine room.",
+        "layout": {
+          "sticky": "ew",
+          "padx": 5,
+          "pady": 5
+        }
+      }
+    }
+  }
+}

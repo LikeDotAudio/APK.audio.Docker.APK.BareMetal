@@ -1,0 +1,80 @@
+{
+  "Relays_and_Contact_Closure": {
+    "type": "OcaBin",
+    "description": {
+      "En": "🔀 GPI/GPO for legacy tally, mute, and interlock circuits."
+    },
+    "implements": null,
+    "behavior": {
+      "overflow_ns": "auto"
+    },
+    "blocks": {
+      "Identity": {
+        "type": "OcaBlock",
+        "description": {
+          "En": "Relays and Contact Closure — identity and binding"
+        },
+        "layout_columns": 2,
+        "fields": {
+          "identity": {
+            "type": "_Label",
+            "domain": {
+              "units": null
+            },
+            "label": {
+              "En": "🔀 Relays and Contact Closure"
+            },
+            "AES70": "OcaStringSensor"
+          },
+          "purpose": {
+            "type": "_Label",
+            "domain": {
+              "units": null
+            },
+            "label": {
+              "En": "GPI/GPO for legacy tally, mute, and interlock circuits."
+            },
+            "AES70": "OcaStringSensor"
+          },
+          "interface": {
+            "type": "_ValueBox",
+            "id": "Relays_and_Contact_Closure_iface",
+            "lbl": "Opto-isolated boards"
+          },
+          "topic": {
+            "type": "_ValueBox",
+            "id": "Relays_and_Contact_Closure_topic",
+            "lbl": "APK.audio/System/BareMetal/PI/{host}/gpio/relays_and_contact_closure"
+          }
+        }
+      },
+      "Telemetry": {
+        "type": "OcaTable",
+        "description": "Relays and Contact Closure — live telemetry",
+        "topic": "APK.audio/System/BareMetal/PI/{host}/gpio/relays_and_contact_closure",
+        "headers": [
+          "node",
+          "key",
+          "value",
+          "unit",
+          "quality",
+          "last_seen"
+        ],
+        "read_cvs": true,
+        "write_cvs": false,
+        "Add_Row": false,
+        "Delete_Row": false,
+        "Undo": false,
+        "height": 8,
+        "Sort": true,
+        "data": {},
+        "notes": "GPI/GPO for legacy tally, mute, and interlock circuits.",
+        "layout": {
+          "sticky": "ew",
+          "padx": 5,
+          "pady": 5
+        }
+      }
+    }
+  }
+}

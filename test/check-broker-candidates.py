@@ -1,0 +1,106 @@
+#!/usr/bin/env python3
+"""The broker candidate list puts the loopback first, and public brokers last.
+
+WHAT THIS OWNS
+
+`APK:BareMetal/mqtt_broker_discovery.py` and the one behaviour that is the whole
+reason it exists: ordering. `find_working_broker()` returns the FIRST socket that
+answers, so the order of this list decides where a probe publishes. Three copies
+of the constant had already drifted when it was centralised, and one of them --
+rust.py's -- listed the loopback FOURTH of four, behind three public brokers. On
+any bench with an internet route that copy published this machine's host name,
+hardware inventory, disk and network telemetry to test.mosquitto.org while a
+mosquitto was listening on the same machine.
+
+That defect is one reordered list literal away from returning, and nothing was
+watching for it. This is the guard.
+
+WHAT IT MUST NOT DO
+
+Open a socket. Nothing here connects to anything -- the module is pure list
+construction and the assertions are about the list. A check that needs a broker
+is a check that gets skipped on the bench where it matters.
+
+WHY THE ENVIRONMENT IS SET HERE
+
+`public_brokers_allowed()` reads APK_ALLOW_PUBLIC_BROKERS from the real
+environment. Both states have to be asserted, so both are set explicitly rather
+than inherited -- a lane that passes only because the developer happens not to
+have the variable set is a lane that proves nothing.
+"""
+
+import os
+import sys
+from pathlib import Path
+
+# `Baremetal:Manager/` holds the shared list. It sat at the node root until
+# 2026-09-04, when the eight loose scripts here were consolidated into three
+# tools and the modules behind them moved into that folder.
+BM = Path(__file__).resolve().parent.parent / "Baremetal:Manager"
+sys.path.insert(0, str(BM))
+
+import mqtt_broker_discovery as disco  # noqa: E402
+
+failures = []
+
+
+def check(label, condition, detail=""):
+    if condition:
+        print(f"  ok    {label}")
+    else:
+        print(f"  FAIL  {label}{(' — ' + detail) if detail else ''}")
+        failures.append(label)
+
+
+def hosts(rows):
+    return [r[0] for r in rows]
+
+
+PUBLIC = {h for h, _, _ in disco.PUBLIC_MQTT_BROKERS}
+
+# --- default posture: no caller opt-in, no operator opt-in --------------------
+os.environ.pop(disco.ALLOW_PUBLIC_ENVIRONMENT, None)
+
+rows = disco.candidates()
+check("bare candidates() starts at the loopback", hosts(rows)[:1] == ["127.0.0.1"], str(hosts(rows)))
+check("bare candidates() reaches no public broker", not (set(hosts(rows)) & PUBLIC), str(hosts(rows)))
+
+rows = disco.candidates(configured=("10.0.0.9", 1883))
+check("a configured broker goes ahead of the loopback",
+      hosts(rows)[:2] == ["10.0.0.9", "127.0.0.1"], str(hosts(rows)))
+check("a configured broker adds no public entry", not (set(hosts(rows)) & PUBLIC), str(hosts(rows)))
+
+rows = disco.candidates(configured=("127.0.0.1", 1883))
+check("a configured broker that IS the loopback is not listed twice",
+      hosts(rows) == ["127.0.0.1"], str(hosts(rows)))
+
+# --- caller opts in, operator does not ---------------------------------------
+rows = disco.candidates(allow_public=True)
+check("allow_public alone reaches no public broker (operator did not opt in)",
+      not (set(hosts(rows)) & PUBLIC), str(hosts(rows)))
+
+# --- both opt in: public brokers appear, and they appear LAST -----------------
+os.environ[disco.ALLOW_PUBLIC_ENVIRONMENT] = "1"
+
+rows = disco.candidates(allow_public=True)
+h = hosts(rows)
+check("with both opt-ins the loopback is still first", h[:1] == ["127.0.0.1"], str(h))
+check("with both opt-ins every public broker is present", PUBLIC.issubset(set(h)), str(h))
+check("with both opt-ins the public brokers are the TAIL",
+      set(h[-len(PUBLIC):]) == PUBLIC, str(h))
+
+rows = disco.candidates(configured=("10.0.0.9", 1883), allow_public=True)
+h = hosts(rows)
+check("configured, then loopback, then public — in that order",
+      h[0] == "10.0.0.9" and h[1] == "127.0.0.1" and set(h[-len(PUBLIC):]) == PUBLIC, str(h))
+
+# --- the operator opt-in cannot override a caller that never asked -----------
+rows = disco.candidates()
+check("a caller that never passes allow_public is unreachable by the environment",
+      not (set(hosts(rows)) & PUBLIC), str(hosts(rows)))
+
+print()
+if failures:
+    print(f"broker candidates: {len(failures)} assertion(s) failed")
+    sys.exit(1)
+print("broker candidates: local first, public last, and only on two opt-ins")

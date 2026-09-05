@@ -1,0 +1,54 @@
+//! Locates the instrument knowledge base and stages it for `include_str!`.
+//!
+//! `knownDevices.json` lives outside this crate, and the number of `..` between
+//! the two differs per layout: in a checkout it is under
+//! `APK:DOCKERS/APK:audio:WebPortal/APK:Libraries/`, while the container image
+//! flattens the backend into `/src/APK_BareMetal/` and stages the file at
+//! `/src/APK:Libraries/`. A literal relative path in the source is therefore
+//! correct in at most one of them, and wrong at COMPILE time in the other.
+//!
+//! So the path is discovered instead of counted: walk up from this crate and
+//! take the first ancestor holding the file under either known prefix, then copy
+//! it to `OUT_DIR` where `known_devices.rs` includes it by a fixed name.
+//!
+//! A missing file is a hard build error naming every directory searched — the
+//! failure this replaces reported a path nobody had written.
+
+use std::path::PathBuf;
+
+/// Where the knowledge base sits relative to an ancestor directory.
+const SUFFIXES: [&str; 2] = [
+    "APK:Libraries/Instruments/_komand/knownDevices.json",
+    "APK:DOCKERS/APK:audio:WebPortal/APK:Libraries/Instruments/_komand/knownDevices.json",
+];
+
+fn main() {
+    let manifest = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap());
+    let out = PathBuf::from(std::env::var("OUT_DIR").unwrap()).join("knownDevices.json");
+
+    let mut searched = Vec::new();
+    let mut directory = Some(manifest.as_path());
+    while let Some(here) = directory {
+        for suffix in SUFFIXES {
+            let candidate = here.join(suffix);
+            if candidate.is_file() {
+                println!("cargo:rerun-if-changed={}", candidate.display());
+                std::fs::copy(&candidate, &out).unwrap_or_else(|e| {
+                    panic!("could not stage {}: {e}", candidate.display())
+                });
+                return;
+            }
+            searched.push(candidate);
+        }
+        directory = here.parent();
+    }
+
+    panic!(
+        "knownDevices.json not found. Searched:\n  {}",
+        searched
+            .iter()
+            .map(|p| p.display().to_string())
+            .collect::<Vec<_>>()
+            .join("\n  ")
+    );
+}

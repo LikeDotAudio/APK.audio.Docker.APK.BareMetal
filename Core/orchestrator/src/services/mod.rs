@@ -1,0 +1,10 @@
+//! Long-running background services spawned by `main`.
+//!
+//! WP-18 / PLAN-45.02: `orchestrator/src` was thirteen flat files with the
+//! daemons living inside `main.rs`. A service here owns its own MQTT client
+//! and its own task; `main` starts it and does not otherwise talk to it.
+
+pub mod bridges;
+pub mod spog_bridge;
+pub mod visa;
+pub mod visa_scan;

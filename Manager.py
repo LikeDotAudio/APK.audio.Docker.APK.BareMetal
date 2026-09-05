@@ -1,0 +1,246 @@
+#!/usr/bin/env python3
+"""The bare-metal node: what it is running, what its modules are doing, and
+what hardware it is sitting on.
+
+Owns: the one operator surface for a terminal node, and PID 1 of its container.
+Every answer comes from a module in `Baremetal:Manager/`; this file chooses
+which one is asked and prints what comes back.
+
+    Manager.py serve                supervise the roster, serve :8100  (PID 1)
+    Manager.py agents               the roster and what is running now
+    Manager.py protocols            every module, and what it is ACTUALLY doing
+    Manager.py protocols --json     the document the HTML is rendered from
+    Manager.py config               every crate's config.ini, and its claims
+    Manager.py config --show NAME   one crate's config.ini in full
+    Manager.py interfaces           walk /sys /proc /dev, write the frames
+    Manager.py where                every path this node resolves, and if it is there
+
+Must not: measure anything itself. There is no literal in this file that
+becomes a module's status, a crate's configuration or an interface's state.
+That rule is why `protocol_census.py` exists at all — `status = online` was
+published for sixteen crates that do not run, because the publisher was
+describing modules rather than asking them — and a dispatcher that computed one
+field of its own would be the next copy of that mistake.
+
+Must not: interpret an agent. `serve` supervises processes; what an agent MEANS
+belongs in the agent. A MODULE is not an agent — sixteen protocol crates are
+threads inside one process — which is why "is the orchestrator up" and "is
+AES70 doing anything" are asked of two different modules here.
+
+Non-obvious constraints:
+
+  · `Baremetal:Manager/` IS A DIRECTORY, NOT A PACKAGE. The colon is legal in a
+    path and illegal in an identifier, so `import Baremetal:Manager.x` can
+    never work. The directory goes on `sys.path` and the modules are imported
+    by their own names; that is the whole trick, and it is why no `__init__.py`
+    is here to suggest otherwise.
+
+  · `serve` IS THE CONTAINER ENTRYPOINT and everything else is a hand tool. The
+    subcommands are safe to run on a live node — the census opens a short
+    subscription, the reporter reads /sys — but only `serve` starts anything.
+
+  · THE STATUS SERVER CAN STOP AGENTS AND HAS NO AUTHENTICATION IN FRONT OF IT.
+    It binds the loopback (`APK_STATUS_BIND`); widening that hands every host on
+    the network the ability to silence this node's telemetry.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+
+MODULES_DIRECTORY = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                 "Baremetal:Manager")
+if MODULES_DIRECTORY not in sys.path:
+    sys.path.insert(0, MODULES_DIRECTORY)
+
+import node_paths
+
+
+def _census(args):
+    import protocol_census
+    return protocol_census.census(args.host, args.port, observe=args.observe)
+
+
+def run_serve(args) -> int:
+    """PID 1: read the roster, start the agents, answer at :8100."""
+    import agent_supervision
+    return agent_supervision.main()
+
+
+def run_agents(args) -> int:
+    roster_path = node_paths.ROSTER_PATH
+    if not os.path.exists(roster_path):
+        print(f"no roster at {roster_path}", file=sys.stderr)
+        return 2
+    with open(roster_path, encoding="utf-8") as handle:
+        roster = json.load(handle)
+    rows = roster.get("agents", [])
+    if args.json:
+        print(json.dumps(rows, indent=2))
+        return 0
+    print(f"{len(rows)} agent(s) in {roster_path}\n")
+    for entry in rows:
+        # `enabled` is the DEFAULT; APK_AGENT_<ID> overrides it per box, so the
+        # roster alone does not say what this node runs. Both are shown.
+        identifier = entry.get("id", "?")
+        override = os.environ.get("APK_AGENT_" + identifier.upper().replace("-", "_"))
+        state = "on" if entry.get("enabled") else "off"
+        if override:
+            state = f"{override} (override; roster says {state})"
+        period = entry.get("every_seconds")
+        shape = f"every {period}s" if period else entry.get("restart", "?")
+        print(f"  {identifier:18} {state:28} {shape}")
+        print(f"    {entry.get('title','')}")
+    return 0
+
+
+def run_protocols(args) -> int:
+    document = _census(args)
+    if args.json:
+        print(json.dumps(document, indent=2))
+        return 0
+    modules = document.get("modules", [])
+    source = document.get("sources", {}).get("tree", {})
+    print(f"{len(modules)} module(s) from {source.get('path')}")
+    print(f"bus {document.get('sources',{}).get('bus',{}).get('host','?')} "
+          f"reachable={document.get('sources',{}).get('bus',{}).get('reachable')}\n")
+    for module in modules:
+        print(f"  {module.get('verdict','?'):16} {module.get('folder','?'):24} "
+              f"{module.get('why','')}")
+    disagreements = document.get("disagreements", [])
+    if disagreements:
+        # Reported, never resolved here. Picking a winner between the sources is
+        # exactly the defect the census was written to expose.
+        print(f"\n{len(disagreements)} disagreement(s):")
+        for row in disagreements:
+            print(f"  {row.get('module','?'):24} {row.get('detail', row)}")
+    return 0
+
+
+def run_config(args) -> int:
+    """Every crate's `config.ini`, which is also every crate's PUBLIC claim.
+
+    `orchestrator/src/mqtt.rs` serialises each of these files onto the bus
+    retained, so a key added here becomes something this node asserts about
+    itself whether or not one line of that crate runs.
+    """
+    import configparser
+    pairs = node_paths.config_files()
+    if not pairs:
+        print(f"no crate config.ini under {node_paths.PROTOCOL_WORKSPACE}", file=sys.stderr)
+        return 1
+    if args.show:
+        folder = node_paths.crate_named(args.show)
+        if folder is None:
+            print(f"no crate named {args.show!r}; try `Manager.py config`", file=sys.stderr)
+            return 2
+        path = os.path.join(folder, "config.ini")
+        print(f"# {path}\n")
+        with open(path, encoding="utf-8") as handle:
+            sys.stdout.write(handle.read())
+        return 0
+    print(f"{len(pairs)} crate config.ini file(s) under {node_paths.PROTOCOL_WORKSPACE}\n")
+    for folder, path in pairs:
+        parser = configparser.ConfigParser()
+        try:
+            parser.read(path, encoding="utf-8")
+        except Exception as failure:
+            print(f"  {os.path.basename(folder):24} UNPARSEABLE -- {failure}")
+            continue
+        sections = parser.sections()
+        topic = ""
+        for section in sections:
+            if parser.has_option(section, "topic"):
+                topic = parser.get(section, "topic")
+                break
+        keys = sum(len(parser.options(section)) for section in sections)
+        print(f"  {os.path.basename(folder):24} {len(sections):2} section(s) "
+              f"{keys:3} key(s)  {topic}")
+    return 0
+
+
+def run_interfaces(args) -> int:
+    import interfaces_report
+    argv = []
+    if args.stdout:
+        argv.append("--stdout")
+    if args.out:
+        argv += ["--out", args.out]
+    return interfaces_report.main(argv) if hasattr(interfaces_report, "main") \
+        else _report_fallback(interfaces_report, argv)
+
+
+def _report_fallback(module, argv):
+    """`interfaces_report` drives itself from `sys.argv`. Rather than duplicate
+    its argument table here, hand it the arguments it expects."""
+    saved = sys.argv
+    try:
+        sys.argv = ["interfaces_report"] + argv
+        module.main() if hasattr(module, "main") else None
+        return 0
+    finally:
+        sys.argv = saved
+
+
+def run_where(args) -> int:
+    """Every path this node resolves, and whether it is actually there.
+
+    The answer to "it says it cannot find X" is the layout, not one name — the
+    2026-09-04 flattening moved 6,505 files and what broke reported nothing.
+    """
+    problems = 0
+    for label, path, present in node_paths.describe():
+        print(("  OK   " if present else "  MISS ") + f"{label:20} {path}")
+        problems += 0 if present else 1
+    crates = node_paths.crate_directories()
+    print(f"\n  {len(crates)} crate(s) with both config.ini and Cargo.toml")
+    if not crates:
+        print("  a walk that finds nothing is not a pass")
+        problems += 1
+    return 1 if problems else 0
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(
+        prog="Manager.py", description=__doc__.split("\n")[0],
+        formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = parser.add_subparsers(dest="command")
+
+    def bus(target):
+        target.add_argument("--host", default=os.environ.get("MQTT_HOST", "127.0.0.1"))
+        target.add_argument("--port", type=int,
+                            default=int(os.environ.get("MQTT_PORT", "1883")))
+        target.add_argument("--observe", type=float, default=3.0,
+                            help="settle time for retained messages, seconds")
+
+    sub.add_parser("serve", help="supervise the roster and serve :8100 (PID 1)")
+    agents = sub.add_parser("agents", help="the roster, and the per-box overrides")
+    agents.add_argument("--json", action="store_true")
+
+    protocols = sub.add_parser("protocols", help="what every module is actually doing")
+    protocols.add_argument("--json", action="store_true")
+    bus(protocols)
+
+    config = sub.add_parser("config", help="every crate's config.ini")
+    config.add_argument("--show", metavar="CRATE", help="print one crate's file in full")
+
+    interfaces = sub.add_parser("interfaces", help="walk the hardware, write the frames")
+    interfaces.add_argument("--stdout", action="store_true", help="print, write nothing")
+    interfaces.add_argument("--out", default=None, help="write the frames elsewhere")
+
+    sub.add_parser("where", help="every path this node resolves, and if it is there")
+
+    args = parser.parse_args(argv)
+    if args.command is None:
+        parser.print_help()
+        return 0
+    return {
+        "serve": run_serve, "agents": run_agents, "protocols": run_protocols,
+        "config": run_config, "interfaces": run_interfaces, "where": run_where,
+    }[args.command](args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
