@@ -164,60 +164,166 @@ is given. --local-only keeps the whole run on the bench.",
     }
 }
 
-/// `<repo>/APK:BareMetal/backend`, under whichever of its two names is on disk
-/// and on whichever side of the `APK:DOCKERS/` split it was filed.
+/// The node this run belongs to — the directory `Core/`, `contracts/` and every
+/// module crate are siblings under.
 ///
-/// The directory was `APK_BareMetal` and is `APK:BareMetal`; every path built
-/// from the old name silently resolved to nothing, and `publish_protocol_configs`
-/// returned before publishing anything at all — including the heartbeat — on a
-/// tree that had been renamed. A missing directory should not be a silent
-/// no-op, so the lookup tries both and the caller can still see it is absent.
+/// THIS WAS `backend_dir`, AND THE NAME WAS THE DEFECT. It resolved
+/// `<stack>/backend`, a level that dissolved on 2026-09-04 when 6,505 files rose
+/// one directory. Neither spelling it tried could reach the node anyway:
+/// `tree_in_root` crosses `APK:DOCKERS/` to a tree filed INSIDE a stack, and
+/// `APK:BareMetal` IS the stack, so both candidates joined the name to itself and
+/// the `unwrap_or_else` fallback answered on every bench. Every reader below it
+/// then failed the way this module's comments say readers here always fail —
+/// quietly, and in the boot log for a day:
 ///
-/// It goes through `tree_in_root` for the same reason every other tree does: the
-/// root is the repository, and this tree is a stack below it at
-/// `APK:DOCKERS/APK:BareMetal/`. The fallback keeps the container's own
-/// answer, where `root` is `/app` and there is no split to cross.
-pub fn backend_dir(root: &Path) -> PathBuf {
-    ["APK:BareMetal/backend", "APK_BareMetal/backend"]
-        .into_iter()
-        .find_map(|name| crate::tree_in_root(root, name))
-        .unwrap_or_else(|| root.join("APK:BareMetal").join("backend"))
+///     ℹ️  [BROKER] no mqtt crate under ComProtocols; using the loopback.
+///     🛑 [MQTT] /app/APK:BareMetal/backend/ComProtocols is not a directory
+///
+/// Zero protocol configs, zero statuses, and `select` reaching the loopback by
+/// accident rather than by decision — which is the one property PLAN-35.03
+/// exists to protect.
+///
+/// RESOLVED BY WHAT IT HOLDS, NOT BY WHERE IT SITS. Every earlier version named
+/// a path and hoped. This one accepts a candidate only when it actually carries
+/// a module folder — the same "holds any, not exists" rule
+/// `protocol_census.read_tree` applies, and the reason the census could read the
+/// tree on a bench where the publisher could not. A directory that kept the name
+/// and lost the crates therefore loses to one that has them.
+pub fn node_dir(root: &Path) -> PathBuf {
+    [
+        root.to_path_buf(),
+        root.join("APK:BareMetal"),
+        root.join("APK_BareMetal"),
+        root.join(crate::CONTAINER_SPLIT).join("APK:BareMetal"),
+        root.join(crate::CONTAINER_SPLIT).join("APK_BareMetal"),
+    ]
+    .into_iter()
+    .find(|candidate| holds_a_module(candidate))
+    .unwrap_or_else(|| root.join(crate::CONTAINER_SPLIT).join("APK:BareMetal"))
 }
 
-/// The protocol a `ComProtocols/` folder is for, or `None` if it is not a
-/// protocol crate at all.
+/// Whether `directory` carries at least one `<Kind><sep><token>/config.ini`.
+fn holds_a_module(directory: &Path) -> bool {
+    let Ok(entries) = fs::read_dir(directory) else {
+        return false;
+    };
+    entries.flatten().any(|entry| {
+        entry.file_name().to_str().and_then(protocol_token).is_some()
+            && entry.path().join("config.ini").is_file()
+    })
+}
+
+/// The vendor tree, whose crates are modules one level further down.
+///
+/// `Vendors/Google/Discovery:ChromeCast` is the single busiest module on this
+/// bus — 150 retained topics — and until 2026-09-05 neither the publisher nor
+/// the census could see it, because both walked exactly one level under the node
+/// and a vendor crate sits two. The census reported it, and `appletv` beside it,
+/// as `on-the-bus-not-in-the-tree`: a module publishing from a folder that was
+/// there all along.
+const VENDOR_TREE: &str = "Vendors";
+
+/// Every module folder this node carries, in a stable order.
+///
+/// TWO DEPTHS, NOT ONE. A module is a crate directory holding a `config.ini`
+/// whose name the taxonomy recognises; the node root holds most of them and
+/// `Vendors/<vendor>/` holds the rest. Sorted, and vendors after the root, so
+/// two benches serving the same commit publish the same list in the same order —
+/// `read_dir` order is a fact about a filesystem, not about this repository.
+pub fn module_dirs(root: &Path) -> Vec<PathBuf> {
+    fn modules_in(directory: &Path, out: &mut Vec<PathBuf>) {
+        let Ok(entries) = fs::read_dir(directory) else {
+            return;
+        };
+        let mut found: Vec<PathBuf> = entries
+            .flatten()
+            .map(|entry| entry.path())
+            .filter(|path| {
+                path.file_name()
+                    .and_then(|n| n.to_str())
+                    .and_then(protocol_token)
+                    .is_some()
+                    && path.join("config.ini").is_file()
+            })
+            .collect();
+        found.sort();
+        out.append(&mut found);
+    }
+
+    let node = node_dir(root);
+    let mut modules = Vec::new();
+    modules_in(&node, &mut modules);
+
+    let mut vendors: Vec<PathBuf> = fs::read_dir(node.join(VENDOR_TREE))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| path.is_dir())
+        .collect();
+    vendors.sort();
+    for vendor in vendors {
+        modules_in(&vendor, &mut modules);
+    }
+    modules
+}
+
+/// The kind prefixes a module folder may carry, and the taxonomy is CLOSED.
+///
+/// The same set `protocol_census.KIND_PREFIXES` holds. The two instruments are
+/// read against each other on every bench, so a prefix in one and not the other
+/// is a module that one of them can see and the other reports as missing — which
+/// is exactly how `Discover:printers` came to publish 18 topics from a folder
+/// the census said did not exist. A new kind is an edit in both files, or it is
+/// a folder that should not look like one.
+const KIND_PREFIXES: [&str; 6] = ["Protocol", "Discovery", "Audio", "CLOCK", "apkaudio", "oaCom"];
+
+/// The protocol a module folder is for, or `None` if it is not a module at all.
 ///
 /// THE PREFIX IS NOT THE IDENTITY, and matching it literally has now failed
-/// twice. The folders were `oaCom*`, then `apkaudio-*`, then `Protocol-*`
-/// (091bcc9f, 2026-09-02) -- and on the last rename every reader that tested
-/// `starts_with("apkaudio-")` went QUIET rather than loud:
-/// `publish_protocol_configs` published zero configs to a bus the shell reads
-/// its Listening column off, `/api/config` answered 404 for all 22 crates that
-/// have a config.ini, `endpoints_from_ini` silently fell back to the loopback,
-/// and the SQL capture read no ini. Nothing logged a path that had moved,
-/// because a loop that matches nothing looks exactly like a directory with
-/// nothing in it.
+/// three times. The folders were `oaCom*`, then `apkaudio-*`, then `Protocol-*`
+/// (091bcc9f, 2026-09-02), then `Audio:`/`CLOCK:`/`Discovery:` (2026-09-04) --
+/// and on each rename every reader that tested the old spelling went QUIET
+/// rather than loud: `publish_protocol_configs` published zero configs to a bus
+/// the shell reads its Listening column off, `/api/config` answered 404 for all
+/// 22 crates that have a config.ini, `endpoints_from_ini` silently fell back to
+/// the loopback, and the SQL capture read no ini. Nothing logged a path that had
+/// moved, because a loop that matches nothing looks exactly like a directory
+/// with nothing in it.
 ///
-/// So the token AFTER the first `-` is what identifies a crate here. It is the
-/// half that has never changed, it is what the panel sends and what the topic
-/// is addressed by, and it survives the next rename of the half in front of it.
+/// So the token AFTER the first separator is what identifies a crate here. It is
+/// the half that has never changed, it is what the panel sends and what the
+/// topic is addressed by, and it survives the next rename of the half in front
+/// of it.
+///
+/// BOTH SEPARATORS, AND THE FIRST ONE WINS. The 2026-09-04 flatten moved four
+/// prefixes onto `:` and left the rest on `-`, so a reader that knew only one of
+/// them saw half the tree. The FIRST separator, because `Protocol-AVB-Milan` is
+/// one module named `AVB-Milan` and not a module named `Milan` filed under a
+/// prefix of `Protocol-AVB`.
 pub fn protocol_token(dir_name: &str) -> Option<&str> {
-    let (prefix, proto) = dir_name.split_once('-')?;
+    let cut = dir_name.find(['-', ':'])?;
+    let (prefix, proto) = (&dir_name[..cut], &dir_name[cut + 1..]);
     if proto.is_empty() {
         return None;
     }
-    // Named rather than open-ended: an arbitrary `<word>-<word>` folder dropped
-    // in here is not a protocol crate, and guessing that it is would publish a
-    // config for something that has none.
-    matches!(prefix, "Protocol" | "apkaudio" | "oaCom").then_some(proto)
+    // Named rather than open-ended: an arbitrary `<word><sep><word>` folder
+    // dropped in here is not a module crate, and guessing that it is would
+    // publish a config for something that has none. Case-folded because the
+    // taxonomy itself is not consistently cased -- `CLOCK:PTP` beside
+    // `Audio:Dante` -- and a shift key is not a kind.
+    KIND_PREFIXES
+        .iter()
+        .any(|kind| kind.eq_ignore_ascii_case(prefix))
+        .then_some(proto)
 }
 
-/// The `ComProtocols/` crate folder for `proto`, whatever the folders happen to
-/// be called today.
+/// The module crate folder for `proto`, whatever the folders happen to be
+/// called today.
 ///
 /// Case-folded on both sides because the panel's token is lower case (`dnssd`,
-/// `smpte2138`) and several folders are not (`Protocol-Dante`,
-/// `Protocol-AVB-Milan`). Current spellings win over legacy ones, and that
+/// `smpte2138`) and several folders are not (`Audio:Dante`, `CLOCK:PTP`,
+/// `Discovery:ChromeCast`). Current spellings win over legacy ones, and that
 /// tie-break is DEFENSIVE RATHER THAN LOAD-BEARING as of PLAN-267.01:
 /// `apkaudio-MacLookup/` is gone from disk, but the mechanism that put it there
 /// can put it back. `apkaudio-maclookup`'s cache path is `env!(
@@ -228,15 +334,10 @@ pub fn protocol_token(dir_name: &str) -> Option<&str> {
 /// legacy directory here is therefore a live process's droppings, never the
 /// crate, and must never win the lookup.
 pub fn protocol_crate_dir(root: &Path, proto: &str) -> Option<PathBuf> {
-    let com_protocols = backend_dir(root).join("ComProtocols");
     let wanted = proto.to_lowercase();
 
     let mut legacy = None;
-    for entry in fs::read_dir(&com_protocols).ok()?.flatten() {
-        let path = entry.path();
-        if !path.is_dir() {
-            continue;
-        }
+    for path in module_dirs(root) {
         let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
             continue;
         };
@@ -246,7 +347,9 @@ pub fn protocol_crate_dir(root: &Path, proto: &str) -> Option<PathBuf> {
         if token.to_lowercase() != wanted {
             continue;
         }
-        if name.starts_with("Protocol-") {
+        // `apkaudio-` and `oaCom` are the two dead prefixes the taxonomy still
+        // accepts; everything else on it is current.
+        if !(name.starts_with("apkaudio-") || name.starts_with("oaCom")) {
             return Some(path);
         }
         legacy.get_or_insert(path);
@@ -268,7 +371,7 @@ pub fn endpoints_from_ini(root: &Path) -> (Endpoint, Option<Endpoint>) {
     let mut public = None;
 
     let Some(path) = protocol_crate_dir(root, "mqtt").map(|d| d.join("config.ini")) else {
-        println!("\u{2139}\u{fe0f}  [BROKER] no mqtt crate under ComProtocols; using the loopback.");
+        println!("\u{2139}\u{fe0f}  [BROKER] no mqtt module crate under {}; using the loopback.", node_dir(root).display());
         return (local, public);
     };
 
@@ -466,7 +569,7 @@ mod ini_reading_tests {
     use super::*;
 
     fn write_ini(dir: &Path, body: &str) {
-        let path = dir.join("APK:BareMetal/backend/ComProtocols/Protocol-mqtt");
+        let path = dir.join("APK:BareMetal/Protocol-mqtt");
         std::fs::create_dir_all(&path).unwrap();
         std::fs::write(path.join("config.ini"), body).unwrap();
     }
@@ -515,23 +618,18 @@ mod ini_reading_tests {
     #[test]
     fn every_protocol_crate_in_this_repository_resolves_by_its_token() {
         let root = repository_root();
-        let com_protocols = backend_dir(&root).join("ComProtocols");
+        let modules = module_dirs(&root);
         assert!(
-            com_protocols.is_dir(),
-            "{} is not a directory -- this test is asserting against the real tree",
-            com_protocols.display()
+            !modules.is_empty(),
+            "{} holds no module crate -- this test is asserting against the real tree",
+            node_dir(&root).display()
         );
 
         let mut found = 0usize;
-        for entry in fs::read_dir(&com_protocols).unwrap().flatten() {
-            if !entry.path().is_dir() {
-                continue;
-            }
-            let name = entry.file_name();
-            let name = name.to_str().unwrap();
-            let Some(token) = protocol_token(name) else {
-                continue;
-            };
+        for path in &modules {
+            let name = path.file_name().unwrap().to_str().unwrap();
+            let token = protocol_token(name)
+                .unwrap_or_else(|| panic!("{name} was walked as a module and carries no token"));
             found += 1;
             let resolved = protocol_crate_dir(&root, token)
                 .unwrap_or_else(|| panic!("{name} declares token `{token}` and did not resolve"));
@@ -548,7 +646,7 @@ mod ini_reading_tests {
     #[test]
     fn the_mqtt_crate_resolves_and_carries_the_ini_the_broker_reads() {
         let ini = protocol_crate_dir(&repository_root(), "mqtt")
-            .expect("no mqtt crate under ComProtocols")
+            .expect("no mqtt module crate at the node root")
             .join("config.ini");
         assert!(ini.is_file(), "{} is missing", ini.display());
     }
@@ -561,7 +659,7 @@ mod ini_reading_tests {
     #[test]
     fn the_root_is_the_repository_and_not_the_directory_this_was_started_in() {
         let working = std::env::current_dir().unwrap();
-        if backend_dir(&working).is_dir() {
+        if holds_a_module(&node_dir(&working)) {
             // Started from the repository root, so both answers agree and there
             // is nothing here to tell apart. Not a failure -- the launcher is
             // simply not the one this test is about.
@@ -570,9 +668,9 @@ mod ini_reading_tests {
         let root = repository_root();
         assert_ne!(root, working);
         assert!(
-            backend_dir(&root).is_dir(),
-            "{} is not a directory; the root did not survive the launch",
-            backend_dir(&root).display()
+            holds_a_module(&node_dir(&root)),
+            "{} holds no module crate; the root did not survive the launch",
+            node_dir(&root).display()
         );
     }
 
@@ -580,10 +678,12 @@ mod ini_reading_tests {
     #[test]
     fn a_current_folder_outranks_a_legacy_one_of_the_same_token() {
         let directory = scratch("both-spellings");
-        let com = directory.join("APK:BareMetal/backend/ComProtocols");
-        std::fs::create_dir_all(com.join("apkaudio-fake")).unwrap();
-        std::fs::create_dir_all(com.join("Protocol-fake")).unwrap();
-        assert_eq!(protocol_crate_dir(&directory, "fake"), Some(com.join("Protocol-fake")));
+        let node = directory.join("APK:BareMetal");
+        for folder in ["apkaudio-fake", "Protocol-fake"] {
+            std::fs::create_dir_all(node.join(folder)).unwrap();
+            std::fs::write(node.join(folder).join("config.ini"), "[fake]\n").unwrap();
+        }
+        assert_eq!(protocol_crate_dir(&directory, "fake"), Some(node.join("Protocol-fake")));
         let _ = std::fs::remove_dir_all(&directory);
     }
 
@@ -599,11 +699,74 @@ mod ini_reading_tests {
         assert_eq!(protocol_token("some-other-thing"), None);
     }
 
+    /// The 2026-09-04 flatten, which moved four kinds onto `:` and left the rest
+    /// on `-`. A reader that knew one separator saw half the tree, and the half
+    /// it could not see published 493 retained topics.
     #[test]
-    fn the_backend_directory_is_found_under_its_current_name() {
-        let directory = scratch("backend-dir");
-        std::fs::create_dir_all(directory.join("APK:BareMetal/backend")).unwrap();
-        assert_eq!(backend_dir(&directory), directory.join("APK:BareMetal/backend"));
+    fn a_colon_is_as_good_a_separator_as_a_hyphen() {
+        assert_eq!(protocol_token("Audio:AES70"), Some("AES70"));
+        assert_eq!(protocol_token("CLOCK:PTP"), Some("PTP"));
+        assert_eq!(protocol_token("Discovery:dnssd"), Some("dnssd"));
+        assert_eq!(protocol_token("Discovery:ChromeCast"), Some("ChromeCast"));
+        // The kind is case-folded; the token is not, because it is a topic.
+        assert_eq!(protocol_token("clock:PTP"), Some("PTP"));
+        // The taxonomy stays closed. `APK:audio:komand` is the definition plane
+        // and not a wire protocol, `Storage:MQTT` is a Python agent, and
+        // `Baremetal:Manager` is this node's supervisor -- none of them has a
+        // module's config.ini contract and none may be published as one.
+        assert_eq!(protocol_token("APK:audio:komand"), None);
+        assert_eq!(protocol_token("Storage:MQTT"), None);
+        assert_eq!(protocol_token("Baremetal:Manager"), None);
+        assert_eq!(protocol_token("Audio:"), None);
+    }
+
+    /// THE NODE IS THE DIRECTORY THAT HOLDS THE CRATES, and a directory that
+    /// kept the name and lost them is not it. Both halves are asserted here,
+    /// because the old `backend_dir` passed the first and there was no second:
+    /// it returned a path whose only qualification was its spelling, and that
+    /// path had been empty since the flatten.
+    #[test]
+    fn the_node_is_the_directory_that_holds_the_crates() {
+        let directory = scratch("node-dir");
+        let node = directory.join("APK:BareMetal");
+        std::fs::create_dir_all(node.join("Protocol-mqtt")).unwrap();
+        std::fs::write(node.join("Protocol-mqtt/config.ini"), "[mqtt]\n").unwrap();
+        assert_eq!(node_dir(&directory), node);
+
+        // The same tree one stack across, which is where a checkout keeps it.
+        let split = scratch("node-dir-split");
+        let across = split.join("APK:DOCKERS/APK:BareMetal/Protocol-mqtt");
+        std::fs::create_dir_all(&across).unwrap();
+        std::fs::write(across.join("config.ini"), "[mqtt]\n").unwrap();
+        assert_eq!(node_dir(&split), split.join("APK:DOCKERS/APK:BareMetal"));
+
+        // A folder with the right name and no crates in it loses to nothing --
+        // there is no better candidate -- but it must not read as populated.
+        let empty = scratch("node-dir-empty");
+        std::fs::create_dir_all(empty.join("APK:BareMetal/backend/ComProtocols")).unwrap();
+        assert!(!holds_a_module(&node_dir(&empty)));
+
+        for directory in [directory, split, empty] {
+            let _ = std::fs::remove_dir_all(&directory);
+        }
+    }
+
+    /// The vendor crates are one level further down, and until 2026-09-05
+    /// nothing that walked this tree went there: `chromecast` published 150
+    /// retained topics from a folder both the publisher and the census reported
+    /// as not existing.
+    #[test]
+    fn a_vendor_crate_is_a_module_too() {
+        let directory = scratch("vendor-depth");
+        let node = directory.join("APK:BareMetal");
+        std::fs::create_dir_all(node.join("Protocol-mqtt")).unwrap();
+        std::fs::write(node.join("Protocol-mqtt/config.ini"), "[mqtt]\n").unwrap();
+        let vendor = node.join("Vendors/Google/Discovery:ChromeCast");
+        std::fs::create_dir_all(&vendor).unwrap();
+        std::fs::write(vendor.join("config.ini"), "[chromecast]\n").unwrap();
+
+        assert_eq!(module_dirs(&directory), vec![node.join("Protocol-mqtt"), vendor.clone()]);
+        assert_eq!(protocol_crate_dir(&directory, "chromecast"), Some(vendor));
         let _ = std::fs::remove_dir_all(&directory);
     }
 }

@@ -104,7 +104,7 @@ members = [
     "Audio:Dante",
     "Audio:MILAN",
     "CLOCK:PTP",
-    "Discover:printers",
+    "Discovery:printers",
     "Discovery:dnssd",
     "Discovery:mdns",
     "Discovery:ravenna",

@@ -24,7 +24,7 @@ apkaudio-dnssd = { path = "../../Discovery:dnssd" }
 apkaudio-chromecast = { path = "../../Vendors/Google/Discovery:ChromeCast" }
 apkaudio-ravenna = { path = "../../Discovery:ravenna" }
 apkaudio-dante = { path = "../../Audio:Dante" }
-apkaudio-printers = { path = "../../Discover:printers" }
+apkaudio-printers = { path = "../../Discovery:printers" }
 apkaudio-appletv = { path = "../../Vendors/Apple/Discovery:AppleTV" }
 apkaudio-nmos = { path = "../../Protocol-nmos" }
 apkaudio-sap = { path = "../../Discovery:sap" }

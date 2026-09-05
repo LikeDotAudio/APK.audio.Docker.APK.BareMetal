@@ -35,12 +35,22 @@ Non-obvious constraints:
     disagreement is named. Resolving it by picking one would recreate the
     defect one layer up.
 
-  · TOKEN CASE IS LOAD-BEARING AND SPLIT. The publisher derives the token
-    from the FOLDER (`Protocol-AppleTV` -> `AppleTV`); the running agent
-    hardcodes its own (`appletv`). Four modules therefore publish their
-    status under one spelling and their devices under another, and a reader
-    keyed on either sees half the module. Tokens are grouped case-folded and
-    every spelling is kept, because the split is a finding, not noise.
+  · TOKEN CASE IS LOAD-BEARING. MQTT topics are case-sensitive, so `AppleTV`
+    and `appletv` are two unrelated addresses to every subscriber on the bus.
+    The publisher derived its token from the FOLDER (`Audio:AES70` ->
+    `AES70`) while the running agent hardcoded its own (`aes70`), and four
+    modules published their status under one spelling and their devices under
+    another; a reader keyed on either saw half the module. mqtt.rs takes the
+    spelling from the config.ini SECTION as of 2026-09-05, which is the name
+    the agent uses -- so the split is closed at its source and what remains
+    here is the measurement that would catch it coming back. Tokens are
+    grouped case-folded and every spelling is kept.
+
+  · A MODULE IS AT ONE OF TWO DEPTHS. Most sit directly under the node;
+    `Vendors/<vendor>/` holds the rest. Walking one level found 20 of 22 and
+    reported `chromecast` -- 150 retained topics, the busiest module on this
+    bus -- as a stranger with no folder behind it, for as long as both this
+    file and mqtt.rs stopped at the node root.
 
   · DEVICE TOPICS ARE NOT A FIXED DEPTH. `appletv` publishes
     `Device/<id>/<field>` and `chromecast` publishes
@@ -129,6 +139,10 @@ KIND_PREFIXES = {
 # here once; see the contract above for why they are not evidence.
 PUBLISHER_TOPICS = ("config", "status", "host")
 
+# Where the vendor crates are. `broker.rs::VENDOR_TREE` holds the same string,
+# and the two are read against each other on every bench.
+VENDOR_TREE = "Vendors"
+
 # How long to hold the subscription open. Retained messages are delivered at
 # once on SUBACK, so this is a settle time and not a sample window; it is long
 # enough that a slow broker is not read as an empty one.
@@ -201,29 +215,36 @@ def read_ini(path: str):
 
 
 def publisher_topic(folder_token: str, sections):
-    """The topic `orchestrator/src/mqtt.rs` DERIVED for this folder.
+    """The topic `orchestrator/src/mqtt.rs` DERIVES for this folder.
 
     Modelled line for line rather than guessed, because the derivation is the
-    finding. mqtt.rs does:
+    finding. Since 2026-09-05 mqtt.rs does:
 
-        let sect  = conf.section(Some(proto));            // proto is the FOLDER
-        let topic = sect.and_then(|s| s.get("topic"))
-                        .unwrap_or(default APK.audio/System/Protocols/<proto>);
+        let token = conf.sections().find(|s| s.eq_ignore_ascii_case(proto))?;
+        let topic = conf.section(token).get("topic")
+                        .unwrap_or(default APK.audio/System/Protocols/<token>);
 
-    `proto` comes from the folder name and the section is looked up BY THAT
-    NAME. Five crates name their section after themselves rather than after
-    their folder — `Protocol-AVB-Milan` holds `[avb]`, `Protocol-RS232` holds
-    `[mqtt]` — so the lookup misses, the `topic` key inside is never read, and
-    the default silently supplies a topic spelled like the FOLDER while the
-    running agent publishes under the name in the SECTION. Nothing errors: a
-    lookup that missed and a section with no `topic` key take the same branch.
-    Returns (topic, section_was_found).
+    THE FOLDER GIVES THE TOKEN AND THE SECTION GIVES ITS SPELLING. `Audio:AES70`
+    holds `[aes70]` and its agent publishes to `.../aes70`. The publisher used to
+    look the section up under the FOLDER's own casing, miss, and take the same
+    branch a section carrying no `topic` key takes -- so the default supplied
+    `.../AES70` beside the agent's own topics, and MQTT topics are case-sensitive.
+    Four modules were split in two that way and nothing errored.
+
+    A folder that NO section names is not published from defaults any more. Such
+    a file describes some other module -- `Audio:MILAN` carries `[avb]`, verbatim,
+    because it is a copy of `Audio:AVB` -- so its `enabled` flag is not this
+    module's, and inventing `.../MILAN` for it put a retained `status = online` on
+    the bus under a name nothing else used.
+
+    Returns (topic, section_name), with `section_name` None when the publisher
+    skips the folder. The topic is still returned in that case, because it is the
+    address a reader would look under and saying "nothing is there" needs a name.
     """
     for name, keys in sections:
-        if name == folder_token:
-            declared = keys.get("topic")
-            return (declared or "%s/%s" % (PROTOCOL_ROOT, folder_token)), True
-    return "%s/%s" % (PROTOCOL_ROOT, folder_token), False
+        if name.lower() == folder_token.lower():
+            return (keys.get("topic") or "%s/%s" % (PROTOCOL_ROOT, name)), name
+    return ("%s/%s" % (PROTOCOL_ROOT, folder_token)), None
 
 
 def read_tree():
@@ -263,8 +284,26 @@ def read_tree():
 
 
 def scan_root(root: str):
-    """The modules directly under `root`, and the crates its taxonomy misses."""
+    """Every module `root` carries, at BOTH depths, and the crates it misses.
+
+    The node holds most of them directly and `Vendors/<vendor>/` holds the rest.
+    Walking one level saw 20 of 22 and reported the two it could not see as
+    strangers on the bus -- `chromecast` among them, with 150 retained topics.
+    `broker.rs::module_dirs` walks the same two depths in the same order.
+    """
     modules, unclassified = [], []
+    directories = [root]
+    vendors = os.path.join(root, VENDOR_TREE)
+    if os.path.isdir(vendors):
+        directories += [os.path.join(vendors, v) for v in sorted(os.listdir(vendors))
+                        if os.path.isdir(os.path.join(vendors, v))]
+    for directory in directories:
+        scan_directory(directory, modules, unclassified)
+    return modules, unclassified
+
+
+def scan_directory(root: str, modules: list, unclassified: list):
+    """The modules directly under `root`, appended to the two lists given."""
     for name in sorted(os.listdir(root)):
         folder = os.path.join(root, name)
         if not os.path.isdir(folder):
@@ -292,13 +331,15 @@ def scan_root(root: str):
                 "title": None, "sectionToken": None, "sections": [],
                 "declared": {"configPath": None, "enabled": None,
                              "topic": "%s/%s" % (PROTOCOL_ROOT, folder_token),
-                             "topicDeclared": False, "sectionFound": False, "keys": {},
+                             "topicDeclared": False, "sectionFound": False,
+                             "published": False, "keys": {},
                              "note": "no config.ini; the config publisher skips this folder"},
             })
             continue
 
         title, sections = read_ini(ini_path)
-        topic, section_found = publisher_topic(folder_token, sections)
+        topic, publisher_section = publisher_topic(folder_token, sections)
+        section_found = publisher_section is not None
 
         # WHICH SECTION IS THE CRATE'S OWN, and it is not simply the first.
         # `Protocol-RS232/config.ini` opens with `[mqtt]` -- a broker overlay
@@ -316,7 +357,7 @@ def scan_root(root: str):
             if sections:
                 section_token, keys = sections[0][0], dict(sections[0][1])
         if section_found:
-            keys = dict(next(k for n, k in sections if n == folder_token))
+            keys = dict(next(k for n, k in sections if n == publisher_section))
 
         enabled = keys.get("enabled")
         modules.append({
@@ -334,10 +375,15 @@ def scan_root(root: str):
                 "topic": topic,
                 "topicDeclared": section_found and "topic" in keys,
                 "sectionFound": section_found,
+                # Whether the config publisher writes anything AT ALL about this
+                # folder. False is not a degraded True: mqtt.rs skips a folder no
+                # section names rather than publishing it from defaults, so
+                # `topic` below is an address to look under, not one anything
+                # wrote to.
+                "published": section_found,
                 "keys": keys,
             },
         })
-    return modules, unclassified
 
 
 # -- source 2: the bus ---------------------------------------------------------
@@ -572,7 +618,19 @@ def assess(module, grouped, bus_reachable, host_process):
         )
     else:
         module["verdict"] = "absent"
-        module["because"] = "no retained topic under %s" % module["declared"]["topic"]
+        if module["declared"].get("published", True):
+            module["because"] = "no retained topic under %s" % module["declared"]["topic"]
+        else:
+            # ABSENT FOR A DIFFERENT REASON, AND THE REASON IS THE FINDING. The
+            # module is not quiet -- it was never published about. Reporting it
+            # as "nothing under <topic>" would send a reader to look at a bus
+            # that was never asked to carry it.
+            path = module["declared"]["configPath"]
+            module["because"] = (
+                "the config publisher skips this folder: %s, so nothing describes it"
+                " and nothing is retained under %s either"
+                % ("%s names no section for it" % path if path else "it has no config.ini",
+                   module["declared"]["topic"]))
 
     # `hosted` is deliberately separate from the verdict. Every protocol crate
     # runs as a THREAD inside the orchestrator, so a stopped orchestrator makes
@@ -613,60 +671,61 @@ def find_disagreements(modules, grouped, tree_readable=True):
                 "contradictedBy": "[%s] is the folder token of a different module"
                                   " in the same tree" % section,
                 "detail": "mqtt.rs looks the section up by folder name, so nothing in"
-                          " this file is read at all: no enabled flag, no topic, no"
-                          " parameters. The module is published entirely from defaults,"
-                          " and every key in the file is dead.",
+                          " this file is read: no enabled flag, no topic, no parameters."
+                          " The folder is skipped rather than published from defaults --"
+                          " it published `status = online` under a name nothing else used"
+                          " until 2026-09-05 -- so this module has no bus presence at all"
+                          " and every key in the file is dead. Which of the two folders"
+                          " survives is a naming decision plus a deletion; see PLAN-340.01.",
             })
-        elif section and section != token:
-            carries_status, carries_traffic, all_spellings = set(), set(), set()
+        elif not module["declared"].get("published", True) and module["declared"].get("configPath"):
+            found.append({
+                "module": token, "kind": "folder-named-by-no-section",
+                "claim": "this folder's config.ini configures %s" % token,
+                "source": module["declared"]["configPath"],
+                "contradictedBy": "it holds [%s] and no [%s]"
+                                  % ("] [".join(module["sections"]) or "nothing", token),
+                "detail": "mqtt.rs looks the section up by folder name, so nothing in this"
+                          " file is read: no enabled flag, no topic, no parameters. The"
+                          " folder is skipped rather than published from defaults, so it"
+                          " has no bus presence at all and nothing said so until now.",
+            })
+        elif module["declared"].get("published"):
+            # THE SPLIT, MEASURED RATHER THAN MODELLED.
+            #
+            # This used to ask whether the folder token and the section token
+            # were the same STRING, because the publisher spelled the topic like
+            # the folder and the agent spelled it like the section -- so a
+            # difference of one shift key put the status at one address and the
+            # devices at another. mqtt.rs takes the spelling from the section as
+            # of 2026-09-05, so the two agree by construction and asking that
+            # question again would report four splits that no longer exist.
+            #
+            # What the fix cannot rule out is a crate that hardcodes a topic
+            # matching neither its folder nor its section, and that is what is
+            # asked instead: is the module's OWN traffic landing anywhere other
+            # than where the publisher writes about it. Measured on the bus, so
+            # it stays true whatever the derivation becomes next.
+            published_spelling = module["declared"]["topic"].rsplit("/", 1)[-1]
+            stray = set()
             for entry in entries.values():
                 for spelling, record in entry["spellings"].items():
-                    all_spellings.add(spelling)
-                    # `status` SPECIFICALLY, not any publisher topic. Several
-                    # spellings carry a stale `/config` left retained by an
-                    # earlier build or by ProtocolConfigDisplay, and counting
-                    # that as "this spelling carries the status" made the two
-                    # sets equal and hid the split it was written to find --
-                    # `avb` had traffic and a leftover config, so the check
-                    # agreed with itself and reported nothing.
-                    if "status" in record["publisherTopics"]:
-                        carries_status.add(spelling)
-                    if record["deviceTopicCount"] or record["agent"]:
-                        carries_traffic.add(spelling)
-            # Visible only once something has actually published on the far
-            # side. A module whose agent has found nothing yet is split just
-            # the same — the two topics are already wrong — so it is reported
-            # as latent rather than dropped, which is the difference between
-            # a census and a symptom list.
-            observed_split = bool(carries_traffic) and carries_traffic != carries_status
-            found.append({
-                "module": token,
-                "kind": "token-split" if observed_split else "token-split-latent",
-                "claim": "one module publishes under one topic",
-                "source": "%s: the folder is %s, its section is [%s]"
-                          % (module["declared"]["configPath"], module["folder"], section),
-                "contradictedBy": (
-                    "status under %s, traffic under %s"
-                    % (", ".join(sorted(carries_status)) or "nothing",
-                       ", ".join(sorted(carries_traffic)) or "nothing")
-                    if observed_split else
-                    # NOT "nothing has published yet" -- that was asserted
-                    # without being measured and was false for `ptp`, which had
-                    # twenty-eight topics under the one spelling both names
-                    # currently resolve to. Say what was seen instead.
-                    ("status and traffic are both under %s at the moment, so the two"
-                     " names have not separated yet; they will the moment the publisher"
-                     " and the agent disagree about which to use"
-                     % ", ".join(sorted(carries_status | carries_traffic))
-                     if (carries_status or carries_traffic) else
-                     "nothing is retained under either %s or %s" % (token, section))),
-                "detail": "mqtt.rs looks the section up by FOLDER name, so [%s] is never"
-                          " found, any topic key inside it is never read, and the default"
-                          " %s/%s is published — while the crate itself uses %s. MQTT"
-                          " topics are case-sensitive, so this is a split even when the"
-                          " two names differ only in case."
-                          % (section, PROTOCOL_ROOT, token, section),
-            })
+                    if (record["deviceTopicCount"] or record["agent"]) and spelling != published_spelling:
+                        stray.add(spelling)
+            if stray:
+                found.append({
+                    "module": token,
+                    "kind": "token-split",
+                    "claim": "one module publishes under one topic",
+                    "source": "%s: the publisher writes about %s"
+                              % (module["declared"]["configPath"], module["declared"]["topic"]),
+                    "contradictedBy": "the module itself publishes under %s"
+                                      % ", ".join(sorted(stray)),
+                    "detail": "MQTT topics are case-sensitive, so these are unrelated"
+                              " addresses. The publisher's `/config` and `/status` describe a"
+                              " topic no device is under, and a reader keyed on either sees"
+                              " half the module.",
+                })
 
         if claim == "online" and module["verdict"] == "announced-only":
             found.append({
@@ -729,14 +788,14 @@ def find_disagreements(modules, grouped, tree_readable=True):
             continue
         found.append({
             "module": sorted(entry["spellings"])[0], "kind": "on-the-bus-not-in-the-tree",
-            "claim": "every protocol module is a folder under ComProtocols",
-            "source": "this node's staged ComProtocols tree",
+            "claim": "every module on this bus is a folder this node carries",
+            "source": "this node's module tree, at both depths",
             "contradictedBy": "%d retained topic(s) under %s/%s with no folder behind it"
                               % (merged["deviceTopicCount"] + len(merged["agent"])
                                  + len(merged["otherTopics"]) + len(merged["publisherTopics"]),
                                  PROTOCOL_ROOT, sorted(entry["spellings"])[0]),
             "detail": "either a module was removed while its retained topics stayed,"
-                      " or something outside ComProtocols publishes here",
+                      " or something outside this node publishes here",
         })
     return found
 

@@ -43,7 +43,7 @@ fn an_explicit_address_is_used_as_given() {
 
 /// THE ROOT MUST HOLD WHAT THE ROOT IS FOR, and nothing else here was checking it.
 ///
-/// `compiled_repository_root` qualified its answer with `backend_dir` — a tree
+/// `compiled_repository_root` qualified its answer with the node directory — a tree
 /// in the SAME stack as this crate — so after `APK:DOCKERS/` was introduced it
 /// passed its own marker while naming a directory that carried none of the four
 /// trees below. The binary went on serving from it: `frontend_root` made an
@@ -65,7 +65,7 @@ fn the_resolved_root_carries_every_tree_this_process_serves() {
         super::library_root(&root),
         super::os_root(&root),
         super::softapps_root(&root),
-        super::broker::backend_dir(&root),
+        super::broker::node_dir(&root),
     ] {
         assert!(
             resolved.is_dir(),

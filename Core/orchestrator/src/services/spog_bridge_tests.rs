@@ -176,7 +176,7 @@ fn adding_a_strip_is_a_json_edit_and_not_rust() {
 /// copies `APK_BareMetal/` and nothing under `APK:Softapps/`, and this module
 /// is `#[cfg(test)]`, so a release compile never resolves this path.
 const OA_EQ_JS: &str = include_str!(
-    "../../../../../../../APK:audio:WebPortal/APK:Softapps/SAMPLE and PLAY/libControl/Effects/Equalizer/oaEq.js"
+    "../../../../../APK:audio:WebPortal/APK:Softapps/SAMPLE and PLAY/libControl/Effects/Equalizer/oaEq.js"
 );
 
 #[test]

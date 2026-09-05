@@ -1,4 +1,3 @@
-use std::fs;
 use std::path::Path;
 use std::time::Duration;
 use ini::Ini;
@@ -10,7 +9,7 @@ use serde_json::json;
 /// WHERE THAT BROKER CAME FROM IS NOT THIS FUNCTION'S BUSINESS ANY MORE.
 ///
 /// It used to be, and that was the defect (PLAN-35.03): this function opened
-/// its own connection out of `ComProtocols/Protocol-mqtt/config.ini` — which
+/// its own connection out of `Protocol-mqtt/config.ini` — which
 /// said `host = test.mosquitto.org` — and never consulted `args.mqtt_host`, so
 /// a run started with `MQTT_HOST=127.0.0.1`, explicitly, still published here.
 /// The fix at the time was a locality check bolted on at the point of publish,
@@ -49,19 +48,19 @@ pub fn publish_protocol_configs(
         return;
     }
 
-    let com_protocols = crate::broker::backend_dir(root).join("ComProtocols");
-    if !com_protocols.is_dir() {
-        // Said out loud rather than returned in silence, and the line has now
-        // named two different causes. The first was the `APK_BareMetal` ->
-        // `APK:BareMetal` rename, which `backend_dir` has tried both spellings
-        // for since. The second, which this line went on printing on every
-        // boot, was `root` itself: it came from `current_dir()`, the launcher
-        // starts the binary in the crate folder, and the path was therefore
-        // four levels deep inside it (PLAN-285.01). Zero of the 21 configs,
-        // zero statuses, on every run. A publisher that publishes nothing
-        // should never look the same as a publisher with nothing to say --
-        // which is the only reason either cause was ever findable.
-        println!("🛑 [MQTT] {} is not a directory; nothing to publish.", com_protocols.display());
+    // EVERY MODULE FOLDER THIS NODE CARRIES, at both depths, resolved by what a
+    // directory holds rather than by what it is called. See `broker::node_dir`
+    // for the year this took to be worth saying: the level this used to name
+    // (`<stack>/backend/ComProtocols`) dissolved on 2026-09-04 and the guard
+    // below printed its own failure on every boot for a day while nothing on the
+    // bench noticed, because a publisher that publishes nothing looks exactly
+    // like a bench with nothing to publish.
+    let modules = crate::broker::module_dirs(root);
+    if modules.is_empty() {
+        println!(
+            "🛑 [MQTT] {} holds no readable module crate (expected `<Kind><sep><token>/config.ini`); published nothing.",
+            crate::broker::node_dir(root).display()
+        );
         return;
     }
 
@@ -102,71 +101,75 @@ pub fn publish_protocol_configs(
     let host_name = machine_name();
 
     let mut published = Vec::new();
-    
-    if let Ok(entries) = fs::read_dir(&com_protocols) {
-        let mut entries: Vec<_> = entries.flatten().collect();
-        entries.sort_by_key(|e| e.file_name());
-        for entry in entries {
-            let path = entry.path();
-            if path.is_dir() {
-                if let Some(name) = path.file_name().and_then(|n| n.to_str()) {
-                    if let Some(proto) = crate::broker::protocol_token(name) {
-                        let ini_path = path.join("config.ini");
-                        if ini_path.is_file() {
-                            if let Ok(conf) = Ini::load_from_file(&ini_path) {
-                                let mut config_map = serde_json::Map::new();
-                                for (sec, prop) in conf.iter() {
-                                    let sec_name = sec.as_deref().unwrap_or("").to_string();
-                                    let mut prop_map = serde_json::Map::new();
-                                    for (k, v) in prop.iter() {
-                                        prop_map.insert(k.to_string(), json!(v));
-                                    }
-                                    config_map.insert(sec_name, json!(prop_map));
-                                }
-                                
-                                let sect = conf.section(Some(proto));
-                                let topic = sect.and_then(|s| s.get("topic")).unwrap_or(&format!("APK.audio/System/Protocols/{}", proto)).to_string();
-                                
-                                let rel_path = ini_path.strip_prefix(root).unwrap_or(&ini_path).to_string_lossy();
-                                
-                                let payload = json!({
-                                    "value": config_map,
-                                    "path": rel_path,
-                                    "source": "backend"
-                                });
-                                
-                                // Phase 0 item 4: stub crates must not claim health the
-                                // system does not have (contracts H1 'stub' status).
-                                // dnssd left the list 2026-07-18: real mdns-sd browse agent.
-                                // sap left it the same day: real multicast SAP/SDP listener.
-                                const STUB_PROTOCOLS: [&str; 4] =
-                                    ["nmos", "rest", "mdns", "websocket"];
-                                let status = if STUB_PROTOCOLS.contains(&proto) { "stub" } else { "online" };
-                                let _ = client.publish(format!("{}/config", topic), QoS::AtLeastOnce, true, payload.to_string());
-                                let _ = client.publish(format!("{}/status", topic), QoS::AtLeastOnce, true, status);
-                                if let Some(machine) = host_name.as_deref().filter(|_| disclose_host) {
-                                    let _ = client.publish(format!("{}/host", topic), QoS::AtLeastOnce, true, machine);
-                                }
 
-                                published.push((topic, status));
-                            }
-                        }
-                    }
-                }
+    for path in modules {
+        let Some(folder) = path.file_name().and_then(|n| n.to_str()) else {
+            continue;
+        };
+        let Some(proto) = crate::broker::protocol_token(folder) else {
+            continue;
+        };
+        let ini_path = path.join("config.ini");
+        let Ok(conf) = Ini::load_from_file(&ini_path) else {
+            println!("🛑 [MQTT] {} did not parse; nothing published for {folder}.", ini_path.display());
+            continue;
+        };
+
+        let mut config_map = serde_json::Map::new();
+        for (sec, prop) in conf.iter() {
+            let sec_name = sec.as_deref().unwrap_or("").to_string();
+            let mut prop_map = serde_json::Map::new();
+            for (k, v) in prop.iter() {
+                prop_map.insert(k.to_string(), json!(v));
             }
+            config_map.insert(sec_name, json!(prop_map));
         }
+
+        let Some((token, topic)) = module_topic(&conf, proto) else {
+            // NOT PUBLISHED FROM DEFAULTS, and that is the whole point. See
+            // `module_topic` for what a folder no section names actually is.
+            let held: Vec<&str> = conf.iter().filter_map(|(section, _)| section).collect();
+            println!(
+                "🛑 [MQTT] {} holds [{}] and no [{proto}]; nothing in it describes this folder, so nothing was published for it.",
+                ini_path.display(),
+                held.join("] [")
+            );
+            continue;
+        };
+
+        let rel_path = ini_path.strip_prefix(root).unwrap_or(&ini_path).to_string_lossy();
+
+        let payload = json!({
+            "value": config_map,
+            "path": rel_path,
+            "source": "backend"
+        });
+
+        // Phase 0 item 4: stub crates must not claim health the system does not
+        // have (contracts H1 'stub' status).
+        // dnssd left the list 2026-07-18: real mdns-sd browse agent.
+        // sap left it the same day: real multicast SAP/SDP listener.
+        const STUB_PROTOCOLS: [&str; 4] = ["nmos", "rest", "mdns", "websocket"];
+        let status = if STUB_PROTOCOLS.contains(&token.to_lowercase().as_str()) {
+            "stub"
+        } else {
+            "online"
+        };
+        let _ = client.publish(format!("{}/config", topic), QoS::AtLeastOnce, true, payload.to_string());
+        let _ = client.publish(format!("{}/status", topic), QoS::AtLeastOnce, true, status);
+        if let Some(machine) = host_name.as_deref().filter(|_| disclose_host) {
+            let _ = client.publish(format!("{}/host", topic), QoS::AtLeastOnce, true, machine);
+        }
+
+        published.push((topic, status));
     }
-    
+
     if published.is_empty() {
-        // The same rule as the `is_dir` guard above, one level in. The folder
-        // prefix moved on 2026-09-02 and this loop matched none of the 23
-        // crates -- it published nothing, said nothing, and looked identical to
-        // a bench with no protocol crates on it. A publisher that publishes
-        // nothing must never be silent about it.
-        println!(
-            "🛑 [MQTT] {} holds no readable protocol crate (expected `Protocol-<proto>/config.ini`); published nothing.",
-            com_protocols.display()
-        );
+        // The same rule as the guard above, one level in. A tree that holds
+        // module folders and publishes none of them means every config.ini in
+        // it named a section for some other module, which is a finding rather
+        // than a quiet zero.
+        println!("🛑 [MQTT] every module folder was skipped; published nothing.");
     } else {
         println!("📡 [MQTT] Published {} protocol configs (retained) to {}:{}:", published.len(), host, port);
         for (t, status) in published {
@@ -179,6 +182,41 @@ pub fn publish_protocol_configs(
     // deadline bounds a dead-broker hang.
     let _ = client.disconnect();
     let _ = drain.join();
+}
+
+/// The name a module publishes under, and the topic it hangs from — or `None`
+/// when this node must publish nothing about the folder at all.
+///
+/// THE FOLDER GIVES THE TOKEN AND THE SECTION GIVES ITS SPELLING. `Audio:AES70`
+/// holds `[aes70]` and the agent inside it publishes to `.../aes70`; `CLOCK:PTP`
+/// holds `[ptp]`. The lookup was `conf.section(Some(proto))` with `proto` taken
+/// from the folder, so it missed every crate whose folder is cased differently
+/// from its own name — and the miss was INVISIBLE, because a lookup that failed
+/// and a section carrying no `topic` key take the same branch. The default then
+/// supplied `APK.audio/System/Protocols/AES70` beside the agent's own
+/// `.../aes70`. MQTT topics are case-sensitive, so those are two unrelated
+/// addresses: the retained `/status` went to one and every device to the other,
+/// and a reader keyed on either saw half a module. `protocol_census` named four
+/// of these `token-split` on 2026-09-05 and this is the line that made them.
+///
+/// A FOLDER THAT NO SECTION NAMES IS SKIPPED, not published from defaults. Such
+/// a file is describing some other module — `Audio:MILAN/config.ini` carries
+/// `[avb]` verbatim, because the folder is a copy of `Audio:AVB` (PLAN-340.01) —
+/// so its `enabled` flag is not this module's, its parameters are not this
+/// module's, and defaulting put a retained `status = online` on the bus under a
+/// name nothing else used. Which of two duplicate folders survives is a naming
+/// decision plus a deletion, and it is not this function's to make quietly.
+fn module_topic<'a>(conf: &'a Ini, proto: &str) -> Option<(&'a str, String)> {
+    let token = conf
+        .iter()
+        .filter_map(|(section, _)| section)
+        .find(|section| section.eq_ignore_ascii_case(proto))?;
+    let topic = conf
+        .section(Some(token))
+        .and_then(|section| section.get("topic"))
+        .map(str::to_string)
+        .unwrap_or_else(|| format!("APK.audio/System/Protocols/{token}"));
+    Some((token, topic))
 }
 
 /// This machine's name, as the kernel holds it.
@@ -280,5 +318,69 @@ mod broker_locality_tests {
         // The safe direction to be wrong in: silence, not disclosure.
         assert!(!broker_is_local("mqtt.example.com"));
         assert!(!broker_is_local(""));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// THE DEFECT ITSELF. `Audio:AES70` gives the token `AES70` and the crate
+    /// inside it publishes to `.../aes70`; a lookup under the folder's own
+    /// casing missed and the default addressed a topic no device was ever under.
+    #[test]
+    fn the_spelling_comes_from_the_section_and_not_from_the_folder() {
+        let conf = Ini::load_from_str("[aes70]\nenabled = true\n").unwrap();
+        let (token, topic) = module_topic(&conf, "AES70").unwrap();
+        assert_eq!(token, "aes70");
+        assert_eq!(topic, "APK.audio/System/Protocols/aes70");
+    }
+
+    /// A declared `topic` still wins; the section only decides the default.
+    #[test]
+    fn a_declared_topic_is_read_now_that_the_section_is_found() {
+        let conf = Ini::load_from_str("[ptp]\ntopic = APK.audio/System/Protocols/ptp\n").unwrap();
+        assert_eq!(module_topic(&conf, "PTP").unwrap().1, "APK.audio/System/Protocols/ptp");
+    }
+
+    /// `Audio:MILAN/config.ini` holds `[avb]`, verbatim, because the folder is a
+    /// copy of `Audio:AVB`. Publishing it from defaults put a retained
+    /// `status = online` on the bus under a name nothing else used.
+    #[test]
+    fn a_folder_that_no_section_names_is_not_published_at_all() {
+        let conf = Ini::load_from_str("[avb]\nenabled = true\n").unwrap();
+        assert!(module_topic(&conf, "MILAN").is_none());
+    }
+
+    /// AGAINST THE REAL TREE, because every unit above agrees with itself about
+    /// where a section is. This asks the repository: for every module this node
+    /// would publish, is the address it publishes to spelled by a section that
+    /// file actually declares? A folder renamed out from under its own config
+    /// fails here, which is the day the four splits were made.
+    #[test]
+    fn every_published_topic_is_spelled_by_a_section_of_its_own_file() {
+        let root = crate::repository_root();
+        let modules = crate::broker::module_dirs(&root);
+        assert!(!modules.is_empty(), "no module crates under {}", root.display());
+
+        let mut published = 0usize;
+        for path in &modules {
+            let folder = path.file_name().unwrap().to_str().unwrap();
+            let proto = crate::broker::protocol_token(folder).unwrap();
+            let conf = Ini::load_from_file(path.join("config.ini")).unwrap();
+            let Some((token, topic)) = module_topic(&conf, proto) else {
+                continue; // skipped, and `publish_protocol_configs` says so out loud
+            };
+            published += 1;
+            assert!(
+                conf.iter().any(|(section, _)| section == Some(token)),
+                "{folder} publishes to {topic} under a name its config.ini does not declare"
+            );
+            assert!(
+                topic.ends_with(&format!("/{token}")),
+                "{folder} publishes to {topic}, which is not addressed by [{token}]"
+            );
+        }
+        assert!(published >= 18, "only {published} modules would be published");
     }
 }
