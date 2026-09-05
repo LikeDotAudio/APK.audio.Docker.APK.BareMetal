@@ -382,21 +382,21 @@ mod tests {
     /// the registry through the bridge.
     #[test]
     fn a_device_that_has_not_changed_says_nothing_again() {
-        let mut reg = Register::new();
+        let mut register = Register::new();
         let s = appletv();
-        assert!(reg.observe(&s, 1_000_000).unwrap().is_some());
-        assert!(reg.observe(&s, 1_030_000).unwrap().is_none());
-        assert!(reg.observe(&s, 9_999_000).unwrap().is_none());
-        assert_eq!(reg.len(), 1);
+        assert!(register.observe(&s, 1_000_000).unwrap().is_some());
+        assert!(register.observe(&s, 1_030_000).unwrap().is_none());
+        assert!(register.observe(&s, 9_999_000).unwrap().is_none());
+        assert_eq!(register.len(), 1);
     }
 
     /// A device that actually changes shape does get republished.
     #[test]
     fn a_device_that_changed_is_published_again() {
-        let mut reg = Register::new();
-        assert!(reg.observe(&appletv(), 1_000_000).unwrap().is_some());
+        let mut register = Register::new();
+        assert!(register.observe(&appletv(), 1_000_000).unwrap().is_some());
         let identified = appletv().status(DeviceRecordStatus::Identified);
-        assert!(reg.observe(&identified, 1_060_000).unwrap().is_some());
+        assert!(register.observe(&identified, 1_060_000).unwrap().is_some());
     }
 
     /// `firstSeen` does not move under re-announcement, and `lastSeen` does.
@@ -404,75 +404,75 @@ mod tests {
     /// the same number forever OR different numbers every browse.
     #[test]
     fn first_seen_holds_while_last_seen_moves() {
-        let mut reg = Register::new();
+        let mut register = Register::new();
         let s = appletv();
-        let first = reg.observe(&s, 1_000_000).unwrap().unwrap();
-        let doc: serde_json::Value = serde_json::from_str(&first.payload).unwrap();
-        assert_eq!(doc["firstSeen"], "1970-01-01T00:16:40.000Z");
-        assert_eq!(doc["lastSeen"], "1970-01-01T00:16:40.000Z");
+        let first = register.observe(&s, 1_000_000).unwrap().unwrap();
+        let document: serde_json::Value = serde_json::from_str(&first.payload).unwrap();
+        assert_eq!(document["firstSeen"], "1970-01-01T00:16:40.000Z");
+        assert_eq!(document["lastSeen"], "1970-01-01T00:16:40.000Z");
 
         // Something changed, so we publish — and firstSeen is still the arrival.
-        let later = reg.observe(&s.clone().status(DeviceRecordStatus::Identified), 5_000_000);
-        let doc: serde_json::Value = serde_json::from_str(&later.unwrap().unwrap().payload).unwrap();
-        assert_eq!(doc["firstSeen"], "1970-01-01T00:16:40.000Z");
-        assert_eq!(doc["lastSeen"], "1970-01-01T01:23:20.000Z");
+        let later = register.observe(&s.clone().status(DeviceRecordStatus::Identified), 5_000_000);
+        let document: serde_json::Value = serde_json::from_str(&later.unwrap().unwrap().payload).unwrap();
+        assert_eq!(document["firstSeen"], "1970-01-01T00:16:40.000Z");
+        assert_eq!(document["lastSeen"], "1970-01-01T01:23:20.000Z");
     }
 
     /// Retraction clears the topic, and only for a device we actually wrote.
     #[test]
     fn retraction_deletes_what_was_written_and_nothing_else() {
-        let mut reg = Register::new();
+        let mut register = Register::new();
         let s = appletv();
-        assert!(reg.retract(&s).unwrap().is_none(), "never published, nothing to delete");
-        reg.observe(&s, 1_000_000).unwrap();
-        let gone = reg.retract(&s).unwrap().unwrap();
+        assert!(register.retract(&s).unwrap().is_none(), "never published, nothing to delete");
+        register.observe(&s, 1_000_000).unwrap();
+        let gone = register.retract(&s).unwrap().unwrap();
         assert!(gone.is_retraction());
         assert_eq!(gone.topic, "APK.audio/Discovery/appletv/appletv:C02ABC123");
-        assert!(reg.is_empty());
+        assert!(register.is_empty());
     }
 
     /// A departure that carries only an id still clears the right topic —
     /// the register remembers what it wrote rather than re-deriving it.
     #[test]
     fn a_device_can_be_retracted_by_id_alone() {
-        let mut reg = Register::new();
-        reg.observe(&appletv(), 1_000_000).unwrap();
-        let gone = reg.retract_id("appletv:C02ABC123").unwrap();
+        let mut register = Register::new();
+        register.observe(&appletv(), 1_000_000).unwrap();
+        let gone = register.retract_id("appletv:C02ABC123").unwrap();
         assert!(gone.is_retraction());
         assert_eq!(gone.topic, "APK.audio/Discovery/appletv/appletv:C02ABC123");
-        assert!(reg.is_empty());
-        assert!(reg.retract_id("appletv:C02ABC123").is_none());
+        assert!(register.is_empty());
+        assert!(register.retract_id("appletv:C02ABC123").is_none());
     }
 
     /// A sweep clears everything it wrote, and nothing it did not.
     #[test]
     fn retract_all_clears_the_whole_register() {
-        let mut reg = Register::new();
-        reg.observe(&appletv(), 1_000_000).unwrap();
-        reg.observe(
+        let mut register = Register::new();
+        register.observe(&appletv(), 1_000_000).unwrap();
+        register.observe(
             &Sighting::new("appletv", "10.0.0.42").made_by("Apple", "HomePod"),
             1_000_000,
         )
         .unwrap();
-        assert_eq!(reg.len(), 2);
-        let cleared = reg.retract_all();
+        assert_eq!(register.len(), 2);
+        let cleared = register.retract_all();
         assert_eq!(cleared.len(), 2);
         assert!(cleared.iter().all(|p| p.is_retraction()));
-        assert!(reg.is_empty());
-        assert!(reg.retract_all().is_empty());
+        assert!(register.is_empty());
+        assert!(register.retract_all().is_empty());
     }
 
     /// A device that left and came back is a new spell, not a resumption —
     /// otherwise its `firstSeen` claims it was there across the gap.
     #[test]
     fn a_returning_device_gets_a_new_first_seen() {
-        let mut reg = Register::new();
+        let mut register = Register::new();
         let s = appletv();
-        reg.observe(&s, 1_000_000).unwrap();
-        reg.retract(&s).unwrap();
-        let back = reg.observe(&s, 8_000_000).unwrap().unwrap();
-        let doc: serde_json::Value = serde_json::from_str(&back.payload).unwrap();
-        assert_eq!(doc["firstSeen"], "1970-01-01T02:13:20.000Z");
+        register.observe(&s, 1_000_000).unwrap();
+        register.retract(&s).unwrap();
+        let back = register.observe(&s, 8_000_000).unwrap().unwrap();
+        let document: serde_json::Value = serde_json::from_str(&back.payload).unwrap();
+        assert_eq!(document["firstSeen"], "1970-01-01T02:13:20.000Z");
     }
 
     /// The document validates against the schema the bridge and the registry
@@ -480,16 +480,16 @@ mod tests {
     /// carried as empty strings.
     #[test]
     fn the_payload_is_a_legal_device_record() {
-        let mut reg = Register::new();
-        let out = reg.observe(&appletv(), 1_000_000).unwrap().unwrap();
-        let doc: serde_json::Value = serde_json::from_str(&out.payload).unwrap();
-        assert_eq!(doc["schemaVersion"], 1.0);
-        assert_eq!(doc["protocol"], "appletv");
-        assert_eq!(doc["deviceId"], "appletv:C02ABC123");
-        assert_eq!(doc["deviceClass"], "Media Player");
-        assert_eq!(doc["status"], "discovered");
-        assert!(doc.get("firmware").is_none(), "empty optional is omitted, not empty");
-        assert!(doc.get("notes").is_none());
+        let mut register = Register::new();
+        let out = register.observe(&appletv(), 1_000_000).unwrap().unwrap();
+        let document: serde_json::Value = serde_json::from_str(&out.payload).unwrap();
+        assert_eq!(document["schemaVersion"], 1.0);
+        assert_eq!(document["protocol"], "appletv");
+        assert_eq!(document["deviceId"], "appletv:C02ABC123");
+        assert_eq!(document["deviceClass"], "Media Player");
+        assert_eq!(document["status"], "discovered");
+        assert!(document.get("firmware").is_none(), "empty optional is omitted, not empty");
+        assert!(document.get("notes").is_none());
         // And it round-trips through the generated validator.
         let parsed: DeviceRecord = serde_json::from_str(&out.payload).unwrap();
         assert_eq!(&*parsed.device_id, "appletv:C02ABC123");
@@ -510,8 +510,8 @@ mod tests {
     /// having the device quietly vanish from the registry.
     #[test]
     fn an_illegal_protocol_is_an_error_not_a_dropped_device() {
-        let mut reg = Register::new();
+        let mut register = Register::new();
         let s = Sighting::new("not/a/protocol", "10.0.0.1");
-        assert!(reg.observe(&s, 1_000).is_err());
+        assert!(register.observe(&s, 1_000).is_err());
     }
 }
