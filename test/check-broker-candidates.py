@@ -94,6 +94,46 @@ h = hosts(rows)
 check("configured, then loopback, then public — in that order",
       h[0] == "10.0.0.9" and h[1] == "127.0.0.1" and set(h[-len(PUBLIC):]) == PUBLIC, str(h))
 
+# --- public_first: the third opt-in, and it can only REORDER ------------------
+# The ordering this whole file exists to prevent, offered back to one caller --
+# the Container Manager, whose audience is a page that cannot reach this bench
+# (report.py states the case). So the assertions here are not "public is last"
+# but "public cannot APPEAR": a flag that reorders a list it cannot add to is
+# safe in a way a flag that does both would not be, and that is the property
+# worth pinning.
+
+rows = disco.candidates(allow_public=True, public_first=True)
+h = hosts(rows)
+check("public_first puts the public brokers at the HEAD",
+      set(h[:len(PUBLIC)]) == PUBLIC, str(h))
+check("public_first still keeps the loopback in the list", "127.0.0.1" in h, str(h))
+
+rows = disco.candidates(configured=("10.0.0.9", 1883), allow_public=True, public_first=True)
+h = hosts(rows)
+check("public_first: public, then configured, then loopback",
+      set(h[:len(PUBLIC)]) == PUBLIC and h[len(PUBLIC):] == ["10.0.0.9", "127.0.0.1"], str(h))
+
+check("public_first says so in the posture line",
+      "PUBLIC FIRST" in disco.describe_posture(allow_public=True, public_first=True),
+      disco.describe_posture(allow_public=True, public_first=True))
+
+os.environ.pop(disco.ALLOW_PUBLIC_ENVIRONMENT, None)
+
+rows = disco.candidates(allow_public=True, public_first=True)
+check("public_first adds no public broker when the operator did not opt in",
+      not (set(hosts(rows)) & PUBLIC), str(hosts(rows)))
+
+rows = disco.candidates(public_first=True)
+check("public_first is unreachable by a caller that never passes allow_public",
+      not (set(hosts(rows)) & PUBLIC), str(hosts(rows)))
+
+os.environ[disco.ALLOW_PUBLIC_ENVIRONMENT] = "1"
+
+rows = disco.candidates(allow_public=True, public_first=False)
+check("public_first=False is the old order, unchanged",
+      hosts(rows)[:1] == ["127.0.0.1"] and set(hosts(rows)[-len(PUBLIC):]) == PUBLIC,
+      str(hosts(rows)))
+
 # --- include_loopback: only a caller with somewhere else to go may drop it ----
 # A container's 127.0.0.1 is the container. The flag exists so the containerised
 # manager stops spending an ECONNREFUSED per report on a socket that cannot
