@@ -378,16 +378,32 @@ def scan_directory(root: str, modules: list, unclassified: list):
 
 # -- source 2: the bus ---------------------------------------------------------
 
-def read_bus(host: str, port: int, observe: float = OBSERVE_SECONDS):
+def read_bus(host: str, port: int, observe: float = OBSERVE_SECONDS, watch=None):
     """Every retained topic under the protocol root, as {topic: payload}.
 
     Retained delivery is the whole mechanism: the broker replays the retained
     set on subscribe, so what comes back is the standing state of the tree and
     not a sample of live chatter. Live chatter arriving during the settle is
     kept too — it is the same evidence, more recent.
+
+    TWO WAYS IN, and the difference is who holds the connection. Given a
+    `bus_watch.BusWatch` this reads its map and returns AT ONCE: the
+    subscription is already open and has been since the node booted, so there
+    is nothing to settle and the answer is as current as the last delivery.
+    Given nothing it does what it always did — connect, settle, disconnect —
+    because this file must still run standalone against a bench with no
+    supervisor in the way, and that is stated in `main()`.
+
+    The standing path is strictly better evidence and it is still optional:
+    a watch that cannot reach the broker reports `reachable: false` through
+    the same key, so a caller cannot tell the two failures apart and does not
+    have to.
     """
+    if watch is not None:
+        return watch.bus_source(), watch.protocol_topics()
+
     document = {"broker": "%s:%d" % (host, port), "reachable": False,
-                "observedSeconds": observe, "topics": 0}
+                "mode": "settle", "observedSeconds": observe, "topics": 0}
     if not MQTT_AVAILABLE:
         document["error"] = "paho-mqtt is not installed in this image"
         return document, {}
@@ -790,10 +806,18 @@ def find_disagreements(modules, grouped, tree_readable=True):
     return found
 
 
-def census(broker_host: str, broker_port: int, host_process=None, observe: float = OBSERVE_SECONDS):
-    """The whole document: four sources, one module list, every disagreement."""
+def census(broker_host: str, broker_port: int, host_process=None,
+           observe: float = OBSERVE_SECONDS, watch=None, ledger=None):
+    """The whole document: four sources, one module list, every disagreement.
+
+    `watch` and `ledger` are both optional and neither changes a verdict. The
+    watch changes only where the bus evidence comes from; the ledger adds what
+    this node REMEMBERS — the dough that accumulated, the topics that have gone
+    away, and when each module last changed its mind. A census without them is
+    the same census, taken with a shorter memory.
+    """
     tree_source, modules = read_tree()
-    bus_source, seen = read_bus(broker_host, broker_port, observe)
+    bus_source, seen = read_bus(broker_host, broker_port, observe, watch)
     grouped = index_bus(seen)
 
     # Marked before assessment, because `bus_keys` consults it: a section that
@@ -824,7 +848,14 @@ def census(broker_host: str, broker_port: int, host_process=None, observe: float
     return {
         "schemaVersion": 1,
         "at": now_iso(),
-        "sources": {"tree": tree_source, "bus": bus_source, "host": host_process},
+        "sources": {"tree": tree_source, "bus": bus_source, "host": host_process,
+                    "ledger": ledger.report() if ledger is not None else None},
+        # WHAT HAS ACCUMULATED. Absent when there is no standing watch, rather
+        # than zeroed: a thickness of 0 and no thickness at all are different
+        # claims, and only one of them means the node has been quiet.
+        "dough": watch.dough() if watch is not None else None,
+        "departed": watch.dough()["departedTopics"] if watch is not None else [],
+        "flips": ledger.recent_flips() if ledger is not None else [],
         "vocabulary": VERDICTS,
         "counts": counts,
         "kinds": kinds,

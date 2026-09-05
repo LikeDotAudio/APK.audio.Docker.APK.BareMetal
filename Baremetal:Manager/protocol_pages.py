@@ -74,6 +74,17 @@ border-radius:10px;font-size:11px;letter-spacing:.5px}
 code{color:var(--accent);word-break:break-all}
 .empty{color:var(--dim);font-style:italic}
 .bar{display:flex;gap:14px;flex-wrap:wrap;margin:0 0 18px;color:var(--dim);font-size:12px}
+.dough{display:flex;gap:26px;flex-wrap:wrap;align-items:flex-end}
+.dough div{min-width:96px}
+.dough b{display:block;font-size:22px;color:var(--accent);font-weight:400;
+line-height:1.15}
+.dough span{color:var(--dim);font-size:11px;text-transform:uppercase;
+letter-spacing:1px}
+.rise{height:6px;border-radius:3px;background:var(--edge);margin:14px 0 0;
+overflow:hidden}
+.rise i{display:block;height:100%;background:var(--accent)}
+.flip td:first-child{color:var(--dim);white-space:nowrap;width:190px}
+.gone{color:var(--dim);font-size:12px}
 """
 
 
@@ -81,12 +92,29 @@ def esc(value) -> str:
     return html.escape("" if value is None else str(value), quote=True)
 
 
-def page(title: str, body: str) -> str:
+# How often the page re-asks, and THE PAGE ASKS FOREVER — this constant and the
+# `http-equiv` below are the whole of what makes this plane watchable rather
+# than sampled.
+#
+# A META TAG RATHER THAN A SCRIPT, which is what keeps the JavaScript-free rule
+# in the contract above true. It costs one line, it works in a browser with
+# scripting off, and it needs nothing installed on the bench. An EventSource or
+# a websocket would buy a smoother number and cost exactly the property this
+# page was built for.
+#
+# Matched to the supervisor's census beat: a page that polled faster would
+# re-render an identical document, and one that polled slower would sit on a
+# verdict the node had already changed its mind about.
+REFRESH_SECONDS = 10
+
+
+def page(title: str, body: str, refresh: int = REFRESH_SECONDS) -> str:
     return (
         "<!DOCTYPE html>\n<html lang=\"en\"><head><meta charset=\"utf-8\">"
         "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
+        "<meta http-equiv=\"refresh\" content=\"%d\">"
         "<title>%s</title><style>%s</style></head><body><main>%s</main></body></html>"
-        % (esc(title), STYLE, body)
+        % (refresh, esc(title), STYLE, body)
     )
 
 
@@ -113,8 +141,19 @@ def source_bar(document) -> str:
     else:
         items.append('<span>🌳 tree <span class="bad">%s</span></span>' % esc(tree.get("error")))
     if bus.get("reachable"):
-        items.append('<span>📡 bus <span class="ok">%s</span> · %d retained topics</span>'
-                     % (esc(bus.get("broker")), bus.get("topics", 0)))
+        # STANDING vs SETTLE is worth a word here, because it changes what the
+        # topic count means: standing is a subscription that has been open
+        # since boot, settle is a three-second sample taken for this request.
+        # `settled: false` is the third state and the only one that makes the
+        # verdicts below provisional — the retained set is still arriving.
+        held = "standing" if bus.get("mode") == "standing" else "sampled"
+        arriving = bus.get("mode") == "standing" and not bus.get("settled")
+        items.append('<span>📡 bus <span class="%s">%s</span> · %d retained topics'
+                     ' · %s%s</span>'
+                     % ("warn" if arriving else "ok", esc(bus.get("broker")),
+                        bus.get("topics", 0), held,
+                        ' <span class="warn">— still arriving, verdicts are'
+                        ' provisional</span>' if arriving else ""))
     else:
         items.append('<span>📡 bus <span class="bad">%s</span> — %s</span>'
                      % (esc(bus.get("broker")), esc(bus.get("error", "unreachable"))))
@@ -145,6 +184,154 @@ def disagreement_block(entries) -> str:
     return "".join(out)
 
 
+def number(value) -> str:
+    """Thousands separated. These are counters that get long, and a six-figure
+    message count read as one run of digits is a number nobody checks."""
+    try:
+        return "{:,}".format(int(value))
+    except (TypeError, ValueError):
+        return esc(value)
+
+
+def dough_block(document) -> str:
+    """WHAT HAS ACCUMULATED — the part of this page that only ever grows.
+
+    Absent, with a sentence, when there is no standing watch. A zeroed panel on
+    a node taking one-shot censuses would read as a quiet bus rather than as a
+    plane that is not accumulating at all, and those are the two things this
+    panel exists to tell apart.
+
+    `thickness` is an integral, not a count: it rises at whatever the bus is
+    running at, once a second, so its SLOPE is the message rate and its value
+    is how much traffic this node has stood in since the ledger began. It is
+    only ever read against its own earlier value, which is why the rate is
+    printed beside it and the units are not printed at all.
+    """
+    dough = document.get("dough")
+    if not dough:
+        return ('<section><h2>Accumulated</h2><p class="empty">No standing'
+                ' subscription on this node — the bus is sampled per request,'
+                ' so nothing accumulates between them and a topic that goes'
+                ' away leaves no trace.</p></section>')
+
+    rate = dough.get("ratePerMinute", 0.0)
+    peak = dough.get("peakRatePerMinute", 0.0) or 1.0
+    # The bar is the rate against this node's OWN peak, not against a constant:
+    # a bench doing 20 msg/min and one doing 20,000 are both worth a full bar
+    # when they are as busy as they have ever been.
+    fill = max(0.0, min(100.0, 100.0 * rate / peak))
+
+    return (
+        '<section><h2>Accumulated</h2>'
+        '<p class="why">The subscription is standing and has been since %s.'
+        ' Every one of these only goes up — thickness rises at the current'
+        ' message rate, so it climbs faster the busier the bus gets and holds'
+        ' its ground when the bus goes quiet.</p>'
+        '<div class="dough">'
+        '<div><b>%s</b><span>thickness</span></div>'
+        '<div><b>%s</b><span>msg / min</span></div>'
+        '<div><b>%s</b><span>grains ever seen</span></div>'
+        '<div><b class="%s">%s</b><span>standing now</span></div>'
+        '<div><b class="dim">%s</b><span>departed</span></div>'
+        '<div><b>%s</b><span>messages in</span></div>'
+        '<div><b>%s</b><span>published out</span></div>'
+        '<div><b>%s</b><span>own topics heard</span></div>'
+        '</div>'
+        '<div class="rise" title="current rate against this node&#39;s own peak'
+        ' of %s per minute"><i style="width:%.1f%%"></i></div>'
+        '%s</section>' % (
+            esc(dough.get("since")),
+            number(dough.get("thickness")), esc(rate),
+            number(dough.get("grains")),
+            "ok" if dough.get("connected") else "bad", number(dough.get("live")),
+            number(dough.get("departed")), number(dough.get("messages")),
+            number(dough.get("sends")), number(dough.get("ownTopics")),
+            esc(round(peak, 1)), fill,
+            ledger_line(document)))
+
+
+def ledger_line(document) -> str:
+    """Where the memory is written, and whether it is being written.
+
+    On the page rather than in the JSON alone because the failure this reports
+    is silent by construction: a read-only state volume costs the history and
+    nothing else, so the plane keeps serving and the flips quietly stop
+    accruing. The row count is the proof that it did not.
+    """
+    ledger = (document.get("sources") or {}).get("ledger")
+    if not ledger:
+        return '<p class="gone">No ledger — nothing is being remembered across restarts.</p>'
+    if not ledger.get("ready"):
+        return '<p class="gone"><span class="bad">Ledger unwritable</span> — %s</p>' \
+            % esc(ledger.get("lastError"))
+    errors = ('<span class="bad"> · %s write error(s)</span>' % number(ledger["errors"])
+              if ledger.get("errors") else "")
+    return ('<p class="gone">🗄️ <code>%s</code> — %s grains, %s flips, %s rate samples,'
+            ' %s raw bus rows · %s KB%s</p>' % (
+                esc(ledger.get("path")), number(ledger.get("census_grains")),
+                number(ledger.get("census_flips")), number(ledger.get("census_rate")),
+                number(ledger.get("mqtt_logs")) if ledger.get("mqtt_logs") is not None
+                else "no",
+                number(round((ledger.get("sizeBytes") or 0) / 1024)), errors))
+
+
+def flips_block(document) -> str:
+    """WHEN EACH MODULE CHANGED ITS MIND.
+
+    The one question a snapshot cannot answer and the reason the ledger exists:
+    `absent` on this page has always meant "no retained topic right now", and
+    that reads identically for a module that has never published and one that
+    published all morning and stopped. A flip row separates them by naming the
+    moment.
+    """
+    flips = document.get("flips") or []
+    if not flips:
+        return ('<section><h2>Changes of mind</h2><p class="empty">Nothing has'
+                ' changed verdict yet — either this ledger is new, or every'
+                ' module has been what it is since it was first seen.</p>'
+                '</section>')
+    rows = []
+    for flip in flips:
+        was = flip.get("from")
+        rows.append(
+            '<tr><td>%s</td><td>%s</td><td><span class="%s">%s</span> &rarr;'
+            ' <span class="%s">%s</span></td><td class="why">%s</td></tr>' % (
+                esc(flip.get("at")), esc(flip.get("module")),
+                VERDICT_COLOUR.get(was, "dim"), esc(was or "first seen"),
+                VERDICT_COLOUR.get(flip.get("to"), "dim"), esc(flip.get("to")),
+                esc(flip.get("because"))))
+    return ('<section><h2>Changes of mind (%d)</h2>'
+            '<p class="why">Read newest first. A verdict is only logged when it'
+            ' differs from what the ledger already held, so a restart adds'
+            ' nothing here — every row is a module that actually moved.</p>'
+            '<table class="flip"><tr><th>at</th><th>module</th><th>verdict</th>'
+            '<th>because</th></tr>%s</table></section>'
+            % (len(flips), "".join(rows)))
+
+
+def departed_block(document) -> str:
+    """Topics that were on the bus and are not any more.
+
+    A cleared retained topic is MQTT's only way of saying a thing is gone, and
+    without a standing subscription it is unobservable: the clear arrives once,
+    and a census that connects afterwards sees an absence identical to one that
+    was always there. These rows are that event, kept.
+    """
+    departed = document.get("departed") or []
+    if not departed:
+        return ""
+    rows = "".join(
+        '<tr><td>%s</td><td><code>%s</code></td><td class="why">last said %s</td></tr>'
+        % (esc(grain.get("departedAt")), esc(grain.get("topic")),
+           esc(grain.get("lastSeen"))) for grain in departed)
+    return ('<section><h2>Gone from the bus (%d)</h2>'
+            '<p class="why">A retained topic whose payload was cleared. Only a'
+            ' standing subscription can see this happen; a census that connects'
+            ' afterwards cannot tell it from a topic that never existed.</p>'
+            '<table class="flip"><tr><th>went</th><th>topic</th><th>before that</th>'
+            '</tr>%s</table></section>' % (len(departed), rows))
+
+
 def index(document, prefix: str = "/protocols") -> str:
     """One row per module, grouped by the kind its folder prefix declares."""
     counts = document.get("counts", {})
@@ -157,6 +344,8 @@ def index(document, prefix: str = "/protocols") -> str:
         '<p class="sub">%s &nbsp;·&nbsp; measured %s</p>' % (summary, esc(document.get("at"))),
         source_bar(document),
     ]
+
+    body.append(dough_block(document))
 
     disagreements = document.get("disagreements", [])
     body.append(
@@ -198,8 +387,17 @@ def index(document, prefix: str = "/protocols") -> str:
             "%s</table></section>" % (
                 KIND_GLYPH.get(kind, "📦"), esc(kind), len(by_kind[kind]), "".join(rows)))
 
+    # After the modules, because they are the history and the table is the
+    # present: a reader arrives asking what is running now and stays to ask
+    # since when.
+    body.append(flips_block(document))
+    body.append(departed_block(document))
+
     body.append('<p class="why">Same document as JSON: '
-                '<a href="%s.json">%s.json</a></p>' % (esc(prefix), esc(prefix)))
+                '<a href="%s.json">%s.json</a> &nbsp;·&nbsp; this page reloads'
+                ' itself every %d seconds and the census behind it is taken on'
+                ' the same beat whether or not anyone is reading.</p>'
+                % (esc(prefix), esc(prefix), REFRESH_SECONDS))
     return page("BareMetal protocols — status", "".join(body))
 
 
@@ -217,6 +415,12 @@ def detail(document, module, prefix: str = "/protocols") -> str:
         '<section><h2>Verdict</h2><p>%s</p>'
         '<p class="why">%s</p></section>' % (
             verdict_tag(module), esc(module.get("because"))),
+        # THIS MODULE'S history, filtered out of the node's, so the detail page
+        # answers "since when" about the thing it is a page for. Filtered here
+        # rather than queried per module: the ledger read is already done and
+        # forty rows is not a table worth a second round trip.
+        flips_block({"flips": [f for f in (document.get("flips") or [])
+                               if f.get("module") == module["token"]]}),
     ]
 
     # DECLARED — what the tree says. Kept in its own section, above the

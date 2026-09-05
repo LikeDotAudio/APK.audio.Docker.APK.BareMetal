@@ -41,6 +41,7 @@ Non-obvious constraints:
 """
 from __future__ import annotations
 
+import atexit
 import errno
 import json
 import os
@@ -71,6 +72,8 @@ import node_paths
 try:
     import protocol_census
     import protocol_pages
+    import bus_watch
+    import census_ledger
     CENSUS_AVAILABLE = True
     CENSUS_IMPORT_ERROR = None
 except ImportError as failure:
@@ -471,27 +474,77 @@ class Supervisor:
             self.stop(agent)
 
 
+# Where this node SAYS what it found. Not under the protocol root: publishing a
+# verdict of `live` beneath the topics the verdict is drawn from would make the
+# census evidence for itself. `bus_watch.CENSUS_ROOT` holds the one copy.
+CENSUS_ROOT = "APK.audio/System/Census"
+
+
 class ProtocolPlane:
-    """The census, taken on demand and held briefly.
+    """The census — standing, accumulating, and published back onto the bus.
 
-    CACHED BECAUSE THE MEASUREMENT COSTS SECONDS. `protocol_census.read_bus`
-    holds a subscription open for a settle time, and a page that paid that on
-    every request would make a browser refresh look like a hung node — and a
-    dashboard polling it would keep a connection to the broker permanently
-    open for no new information.
+    THE SUBSCRIPTION IS NEVER CLOSED. `bus_watch.BusWatch` connects once at boot
+    and holds it for the life of the node, so the bus half of a census costs a
+    dictionary copy rather than a three-second settle. That is what makes this
+    plane continuous instead of a snapshot: the page can be read as fast as
+    anyone cares to read it and every read is current.
 
-    NOT CACHED LONGER THAN THE HEARTBEAT INTERVAL, so what this serves can
-    never be more than one beat behind what the bus would say. `at` in the
-    document is the moment of MEASUREMENT, never the moment of the request,
-    so a reader can always see the age of what it is being shown.
+    THE CACHE THAT REMAINS IS FOR THE TREE, NOT THE BUS. Twenty directories,
+    twenty `config.ini` parses and a disagreement pass per request is real disk
+    work that changes only when somebody edits a file, so it is held for a
+    couple of seconds. `at` is still the moment of MEASUREMENT rather than of
+    the request, so the age of what is on screen is always on screen.
+
+    IT IS A PUBLISHER AS WELL AS A READER, and that is the point rather than a
+    side effect: every census is published under `CENSUS_ROOT`, the watch is
+    subscribed to `CENSUS_ROOT`, and the bus-to-SQLite agent is subscribed to
+    everything. So a verdict taken here goes out, comes back, and lands in
+    `mqtt_exchange.db` — the node reads its own voice and the record thickens
+    every time it speaks. `bus_watch` keeps those deliveries in a separate
+    table so the thickness rises and the VERDICTS do not.
     """
 
-    def __init__(self, supervisor, ttl_seconds: float = float(BEAT_INTERVAL_SECONDS)):
+    def __init__(self, supervisor, ttl_seconds: float = 2.0):
         self.supervisor = supervisor
         self.ttl_seconds = ttl_seconds
         self.document = None
         self.taken_at = 0.0
         self.lock = threading.Lock()
+
+        # The memory. Both are optional: a node whose state volume is read-only
+        # still supervises, still censuses and still serves — it just forgets
+        # when it restarts, and `sources.ledger` says so rather than pretending.
+        # The same name the heartbeat reports under, so a subscriber joining
+        # `System/Agents/baremetal-bench` and `System/Census/baremetal-bench`
+        # is joining one node rather than correlating two spellings by hand.
+        self.node = supervisor_agent_name()
+        self.ledger = census_ledger.CensusLedger()
+        self.verdicts = self.ledger.last_verdicts()
+
+        self.watch = bus_watch.BusWatch(BROKER_HOST, BROKER_PORT, ledger=self.ledger)
+        # Resume the dough where the last run left it, BEFORE starting: a
+        # thickness that resets to zero on every restart measures uptime, not
+        # accumulation, and the whole point of the number is that it only rises.
+        self.watch.thickness = self.ledger.resume_thickness()
+        self.standing = self.watch.start()
+
+        # THE LAST THING WRITTEN, so the dough survives the gap between the
+        # final rate sample and the stop. `atexit` rather than a signal handler
+        # because the supervisor already owns SIGTERM and answers it by letting
+        # `run()` return — which reaches here, and also covers the paths a
+        # signal handler would not: an unhandled exception out of main, and a
+        # `docker stop` that the shutdown loop completes normally.
+        atexit.register(self.flush)
+
+    def flush(self) -> None:
+        """Persist the accumulator on the way out. Never raises: this runs
+        during interpreter shutdown, where an exception is printed to a log
+        nobody is reading and the exit code is already decided."""
+        try:
+            dough = self.watch.dough()
+            self.ledger.flush_rate(dough["ratePerMinute"], dough["thickness"])
+        except Exception:                             # noqa: BLE001
+            pass
 
     def host_process(self):
         """The agent whose process hosts every protocol thread.
@@ -518,10 +571,111 @@ class ProtocolPlane:
                 (time.monotonic() - self.taken_at) < self.ttl_seconds
             if fresh and not force:
                 return self.document
-            self.document = protocol_census.census(
-                BROKER_HOST, BROKER_PORT, host_process=self.host_process())
+            document = protocol_census.census(
+                BROKER_HOST, BROKER_PORT, host_process=self.host_process(),
+                watch=self.watch if self.standing else None, ledger=self.ledger)
+            self.document = document
             self.taken_at = time.monotonic()
-            return self.document
+        # OUTSIDE the lock. Recording writes SQLite and publishing writes the
+        # socket; either one held here would make a slow disk or a slow broker
+        # into a stalled `/protocols` for every other reader.
+        self.record_flips(document)
+        return document
+
+    def record_flips(self, document) -> None:
+        """Log every module that changed its mind, and say so on the bus.
+
+        THE FIRST SIGHTING OF A MODULE IS A FLIP FROM `None`, and it is logged,
+        because "AES70 was first seen announced-only at 07:14" is the row that
+        makes the second one readable. What is NOT logged is a module whose
+        verdict matches what the ledger already had — which is why the last
+        verdicts are read back at boot: without that, every restart would write
+        a flip for all twenty modules and the history would be a list of
+        restarts wearing the costume of a list of changes.
+        """
+        # NOTHING IS LOGGED FROM AN UNSETTLED BUS. The retained set arrives
+        # over the first seconds of a connection, so a census taken inside that
+        # window sees `absent` for every module whose topics have not landed
+        # yet — and the next one sees them appear. Logged, that is 38 rows
+        # saying the bench changed its mind, written on every single restart.
+        if not (self.standing and self.watch.settled()):
+            return
+        for module in document["modules"]:
+            token = module["token"]
+            verdict = module["verdict"]
+            if self.verdicts.get(token) == verdict:
+                continue
+            was = self.verdicts.get(token)
+            self.verdicts[token] = verdict
+            self.ledger.record_flip(document["at"], token, was, verdict,
+                                    module.get("because", ""))
+            # An EVENT, so not retained: a retained flip would keep announcing
+            # a change that happened once, long after the state it moved to has
+            # been published as standing truth under `module/<token>`.
+            self.watch.publish("%s/%s/flip" % (CENSUS_ROOT, self.node),
+                               {"schemaVersion": 1, "at": document["at"],
+                                "node": self.node, "module": token,
+                                "from": was, "to": verdict,
+                                "because": module.get("because", "")},
+                               retain=False)
+
+    def publish(self, document) -> None:
+        """Put the census on the bus — the destination half of the plane.
+
+        Retained, because these are standing facts about this node and a reader
+        that connects after the census should get them at once rather than
+        waiting for the next one. One topic per module rather than a single
+        blob, so a subscriber can watch `…/module/AVB` alone; the summary
+        carries the counts and the dough.
+        """
+        if not self.standing:
+            return
+        root = "%s/%s" % (CENSUS_ROOT, self.node)
+        self.watch.publish("%s/summary" % root, {
+            "schemaVersion": 1, "at": document["at"], "node": self.node,
+            "counts": document["counts"], "kinds": document["kinds"],
+            "disagreements": len(document["disagreements"]),
+            "modules": len(document["modules"]),
+            "broker": document["sources"]["bus"].get("broker"),
+            "tree": document["sources"]["tree"].get("path"),
+            "dough": document.get("dough"),
+        })
+        for module in document["modules"]:
+            self.watch.publish("%s/module/%s" % (root, module["token"]), {
+                "schemaVersion": 1, "at": document["at"], "node": self.node,
+                "module": module["token"], "kind": module["kind"],
+                "verdict": module["verdict"], "because": module.get("because", ""),
+                "evidence": module.get("evidence"),
+                "disagreements": len(module.get("disagreements", [])),
+            })
+        self.watch.publish("%s/disagreements" % root, {
+            "schemaVersion": 1, "at": document["at"], "node": self.node,
+            "count": len(document["disagreements"]),
+            "entries": document["disagreements"],
+        })
+
+    def run_forever(self) -> None:
+        """The census loop — the thing that makes this never end.
+
+        Taken on a beat whether or not anybody is looking, because the history
+        and the dough are the reasons: a flip that happened while no browser
+        was open is still a flip, and a plane that only measures when asked has
+        a memory full of the times somebody happened to ask.
+        """
+        # Wait for the retained set before the FIRST census. Bounded, because a
+        # broker that never comes up must not stop the loop from running: after
+        # the grace the census is taken anyway and reports `settled: false`,
+        # which is the honest answer and is visible on the page.
+        deadline = time.monotonic() + 30.0
+        while self.standing and not self.watch.settled() and time.monotonic() < deadline:
+            time.sleep(0.5)
+
+        while True:
+            try:
+                self.publish(self.read(force=True))
+            except Exception as failure:              # noqa: BLE001
+                self.supervisor.log("census", "census failed: %s" % failure)
+            time.sleep(BEAT_INTERVAL_SECONDS)
 
 
 class StatusRoutes(BaseHTTPRequestHandler):
@@ -640,6 +794,15 @@ def serve_status(supervisor: Supervisor) -> None:
     if CENSUS_AVAILABLE:
         supervisor.log("supervisor",
                        f"protocols on http://{STATUS_BIND}:{STATUS_PORT}/protocols")
+        plane = StatusRoutes.plane
+        supervisor.log("census", "bus watch %s · ledger %s" % (
+            "standing on %s:%d" % (BROKER_HOST, BROKER_PORT) if plane.standing
+            else "UNAVAILABLE (%s)" % (plane.watch.last_error or "no client"),
+            plane.ledger.path if plane.ledger.ready
+            else "UNWRITABLE (%s)" % plane.ledger.last_error))
+        # The loop runs whether or not anyone opens the page — see run_forever.
+        threading.Thread(target=plane.run_forever, daemon=True,
+                         name="census").start()
     else:
         # Said out loud at boot rather than discovered at the address. A plane
         # that is quietly absent looks exactly like a node with no protocols.
