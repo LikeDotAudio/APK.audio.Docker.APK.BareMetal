@@ -30,6 +30,9 @@
 
 pub mod connection;
 pub mod query;
+pub mod registry_agent;
+
+pub use registry_agent::run_registry_agent;
 
 /// Implementation state. Read paths and connection management are real; the
 /// Query WebSocket subscription is not, so this is deliberately not the word

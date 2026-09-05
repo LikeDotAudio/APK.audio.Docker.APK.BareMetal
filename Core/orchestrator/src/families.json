@@ -160,10 +160,13 @@
     },
 
     "nmos": {
-      "columns": ["service", "role", "vendor", "api_versions", "api_proto", "api_auth",
-                  "priority", "host", "port", "addresses", "last_seen"],
-      "group": "4_Audio_Over_IP",
-      "always_present": true
+      "columns": ["service", "role", "senders", "receivers", "vendor", "api_versions",
+                  "api_proto", "api_auth", "priority", "host", "port", "addresses",
+                  "last_seen"],
+      "top_level_tab": ["0_NMOS", "NMOS"],
+      "always_present": true,
+      "_why_columns": "`senders` and `receivers` sit directly after `role` because that is the question this tab is now asked: an mDNS row answers 'there is an API here', and a registry row answers 'there are things on it'. Both kinds of row are in one table on purpose -- the API and what it holds are the same finding at two depths -- so the endpoint counts are blank on a row that came off mDNS and filled in on one that came out of IS-04.",
+      "_why_top_level": "NMOS is where every element on the DataBus is republished as a Device with a Sender and a Receiver -- see `Server:Discovery:NMOS/bridge/`. That makes this tab the bench's device catalogue rather than one more Audio-over-IP protocol beside Dante and RAVENNA, and burying it in that group put the catalogue one click deeper than the things it catalogues. `0_NMOS` sorts it directly after `0_All_Discovered`, which is the other whole-bench view and the tab a reader arrives from."
     },
 
     "printers": {

@@ -96,10 +96,20 @@ pub fn spawn_all(mqtt_host: String, mqtt_port: u16, root: PathBuf) {
         apkaudio_appletv::run_control_agent(&atv_ctl_host, atv_ctl_port);
     });
 
-    // NMOS
+    // NMOS — mDNS, which finds the APIs
     let (nmos_host, nmos_port) = (mqtt_host.clone(), mqtt_port);
     std::thread::spawn(move || {
         apkaudio_nmos::run_browse_agent(&nmos_host, nmos_port);
+    });
+
+    // NMOS — IS-04, which finds what is registered INSIDE those APIs. The two
+    // are one finding at two depths and publish into the same table; `role`
+    // separates them. Without this thread the DataBus bridge's devices exist
+    // only to a controller on the NMOS network and never reach the panel that
+    // is named after them.
+    let (nmosr_host, nmosr_port) = (mqtt_host.clone(), mqtt_port);
+    std::thread::spawn(move || {
+        apkaudio_nmos_control::run_registry_agent(&nmosr_host, nmosr_port);
     });
 
     // DNS-SD

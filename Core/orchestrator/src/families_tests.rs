@@ -80,7 +80,7 @@ fn the_shipped_file_says_what_the_hand_written_tables_said() {
     assert_eq!(registry.family_of("cast_Speaker"), "chromecast");
 
     assert_eq!(registry.group_for("all_discovered"), "0_All_Discovered");
-    for category in ["ravenna", "sap", "midi", "dante", "dante_channels", "avb", "nmos"] {
+    for category in ["ravenna", "sap", "midi", "dante", "dante_channels", "avb"] {
         assert_eq!(registry.group_for(category), "4_Audio_Over_IP", "{category} left Audio_Over_IP");
     }
     assert_eq!(registry.group_for("appletv"), "10_Google and Apple");
@@ -91,6 +91,10 @@ fn the_shipped_file_says_what_the_hand_written_tables_said() {
     assert_eq!(registry.group_for("SomeNewInstrumentType"), "1_Lab_Instruments");
 
     assert_eq!(registry.top_level_tab("ptp"), Some(("5_PTP", "PTP")));
+    // Promoted out of Audio_Over_IP on 2026-09-05: this tab is the bench's
+    // device catalogue, not one more protocol beside Dante. `0_NMOS` puts it
+    // next to `0_All_Discovered`, the other whole-bench view.
+    assert_eq!(registry.top_level_tab("nmos"), Some(("0_NMOS", "NMOS")));
     assert_eq!(registry.top_level_tab("DMM"), None);
     assert_eq!(registry.top_level_tab("ravenna"), None);
 

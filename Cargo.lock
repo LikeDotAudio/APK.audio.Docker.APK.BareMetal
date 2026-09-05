@@ -190,6 +190,8 @@ dependencies = [
 name = "apkaudio-nmos-control"
 version = "0.1.0"
 dependencies = [
+ "apkaudio-contracts",
+ "rumqttc 0.24.0",
  "serde_json",
  "ureq",
 ]

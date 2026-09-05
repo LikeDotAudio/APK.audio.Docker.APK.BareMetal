@@ -17,3 +17,10 @@ edition.workspace = true
 # serialization plus Content-Type is two more places to get it subtly wrong.
 ureq = { version = "2.12", features = ["json"] }
 serde_json = "1"
+
+# The agent half — `registry_agent.rs` reads the Query API and publishes what it
+# holds onto the DataBus, which is what puts a registered Device on the NMOS
+# panel. The crate stays a controller: rumqttc is a PUBLISHER here and nothing
+# in `connection.rs` is reached from it.
+rumqttc = "0.24"
+apkaudio-contracts = { path = "../contracts/rust" }

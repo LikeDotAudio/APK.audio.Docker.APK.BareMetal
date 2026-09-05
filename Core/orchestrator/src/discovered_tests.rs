@@ -915,3 +915,32 @@ fn the_hunters_table_is_not_published_under_the_undeclared_root() {
     // map: no category name can contain a NUL.
     assert!(HUNTERS_DIGEST_KEY.contains('\0'));
 }
+
+/// A promoted category must not leave a second tab behind.
+///
+/// `prune` is a no-op by design, so nothing else clears the folder a category
+/// used to live in — and `nmos` had one under `4_Audio_Over_IP/` on the bench
+/// where it was promoted. Both tabs then draw the same live topic, which reads
+/// as two devices tables that disagree only in where they sit.
+#[test]
+fn promoting_a_category_removes_the_folder_it_was_grouped_in() {
+    let root = std::env::temp_dir().join(format!("apkaudio-promote-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let discovered = root.join("FrontEnd/Gui_Frames/0_discovered");
+    let stale = discovered.join("4_Audio_Over_IP/nmos");
+    std::fs::create_dir_all(&stale).expect("a leftover grouped folder");
+    std::fs::write(stale.join("nmos.json"), "{}").expect("with a panel in it");
+
+    write_panels(&root, &Collected::new(), &Agents::new(), false).expect("panels written");
+
+    let promoted = discovered.join("0_NMOS/NMOS.json");
+    let survived = stale.exists();
+    let sibling_kept = discovered.join("4_Audio_Over_IP").exists();
+    let promoted_exists = promoted.exists();
+    let _ = std::fs::remove_dir_all(&root);
+
+    assert!(promoted_exists, "the promoted tab was not written");
+    assert!(!survived, "the grouped folder is still there and the tab is drawn twice");
+    // The GROUP survives — Dante and RAVENNA still live in it.
+    assert!(sibling_kept, "the whole group folder was removed, not just the category");
+}

@@ -27,6 +27,7 @@ apkaudio-dante = { path = "../../Audio:Dante" }
 apkaudio-printers = { path = "../../Discovery:printers" }
 apkaudio-appletv = { path = "../../Vendors/Apple/Discovery:AppleTV" }
 apkaudio-nmos = { path = "../../Protocol-nmos" }
+apkaudio-nmos-control = { path = "../../Protocol-nmos-control" }
 apkaudio-sap = { path = "../../Discovery:sap" }
 apkaudio-ptp = { path = "../../CLOCK:PTP" }
 apkaudio-avb-milan = { path = "../../Audio:MILAN" }

@@ -820,6 +820,38 @@ fn top_level_tab(category: &str) -> Option<(&'static str, &'static str)> {
     families::top_level_tab(category)
 }
 
+/// Delete the folder a promoted category used to live in.
+///
+/// `prune` is deliberately a no-op — panels are retained so a tab that stops
+/// being discovered does not vanish — so promoting a category to a top-level
+/// tab leaves its old grouped folder standing and the tab appears TWICE, once
+/// at the strip and once inside the group it came from. `nmos` did, under
+/// `4_Audio_Over_IP/`, on the bench where the promotion was made.
+///
+/// Nothing else can clear it. The moment `families.json` stops naming a group
+/// for a category, the group it came from is written down nowhere, so a later
+/// pass has no way to look it up. What IS still true is the shape: a directory
+/// named exactly after a category that is no longer grouped, sitting inside a
+/// group folder, is that category's leftover and nothing else. Case matters and
+/// is doing work here — `1_Lab_Instruments/PTP` is a VISA instrument type, and
+/// the promoted protocol category is `ptp`.
+fn clear_grouped_leftover(root: &Path, category: &str) {
+    let Ok(entries) = std::fs::read_dir(out_dir(root)) else { return };
+    for entry in entries.flatten() {
+        let stale = entry.path().join(category);
+        if !entry.path().is_dir() || !stale.is_dir() {
+            continue;
+        }
+        match std::fs::remove_dir_all(&stale) {
+            Ok(()) => println!(
+                "[discovered-gui] {category} is a top-level tab now — removed {}",
+                stale.display()
+            ),
+            Err(e) => println!("⚠️  [DISCOVERED-GUI] {} stayed behind: {e}", stale.display()),
+        }
+    }
+}
+
 /// Which group folder a category's tab belongs in.
 fn group_for(category: &str) -> &'static str {
     families::group_for(category)
@@ -1320,7 +1352,10 @@ pub fn write_panels(
         let category = category.as_str();
         let blocks = collected.get(category).unwrap_or(&empty);
         let (folder, doc_name, cat_dir) = match top_level_tab(category) {
-            Some((folder, doc_name)) => (folder, doc_name.to_string(), out_dir(root).join(folder)),
+            Some((folder, doc_name)) => {
+                clear_grouped_leftover(root, category);
+                (folder, doc_name.to_string(), out_dir(root).join(folder))
+            }
             None => {
                 let folder = group_for(category);
                 (folder, category.to_string(), out_dir(root).join(folder).join(category))
