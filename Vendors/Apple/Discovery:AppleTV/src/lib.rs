@@ -63,6 +63,7 @@ pub use control::run_control_agent;
 use mdns_sd::{ServiceDaemon, ServiceEvent};
 use std::collections::{BTreeSet, HashMap};
 use std::time::Duration;
+use apkaudio_contracts::device_publish::{Register, Sighting};
 use apkaudio_contracts::presence;
 use apkaudio_contracts::topics::sanitize_segment;
 
@@ -162,6 +163,35 @@ pub fn decode_metadata(md: &str) -> String {
 }
 
 
+/// Unix milliseconds. `now_secs` is what the retained `online_since` field
+/// wants; a DeviceRecord stamp is ISO with milliseconds, so it wants this.
+fn now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
+}
+
+/// What kind of thing the roles say this is.
+///
+/// Read downstream by `element.rs::KEYWORDS`, which infers direction from
+/// class words for anything it cannot measure on the bus — so "Speaker" here
+/// is what earns an AirPlay receiver an NMOS Receiver rather than nothing.
+/// An Apple TV that also does HomeKit is still a player; audio-only AirPlay
+/// with no video role is a speaker.
+fn apple_device_class(roles: &BTreeSet<String>) -> String {
+    let has = |r: &str| roles.iter().any(|x| x == r);
+    if has("airplay") {
+        "Media Player".to_string()
+    } else if has("airplay-audio") {
+        "Speaker".to_string()
+    } else if has("homekit") || has("homekit-hap") {
+        "Home Accessory".to_string()
+    } else {
+        "AirPlay Device".to_string()
+    }
+}
+
 fn now_secs() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -241,6 +271,13 @@ pub fn run_browse_agent(mqtt_host: &str, mqtt_port: u16) {
     // one of those used to rewrite all fifteen attributes and print a line.
     let mut published: HashMap<String, String> = HashMap::new();
     let mut arrived = presence::Presence::new();
+    // The same device, said in the one document the NMOS bridge reads. The
+    // fifteen retained fields above are what the Discovered table draws from
+    // and they stay; `Server:Discovery:NMOS/bridge` subscribes to
+    // `APK.audio/Discovery/+/+` and cannot see them, because `element.rs`
+    // classifies `System/Protocols/…` as an agent root on purpose. So this is
+    // an addition, not a replacement: two readers, two shapes, one browse.
+    let mut discovered = Register::new();
 
     while let Ok((role, event)) = rx.recv() {
         let ServiceEvent::ServiceResolved(info) = event else {
@@ -384,6 +421,59 @@ pub fn run_browse_agent(mqtt_host: &str, mqtt_port: u16) {
                 value.into_bytes(),
             );
         }
+        // And the same sighting as a DeviceRecord, for the registry side.
+        //
+        // IDENTITY IS THE MAC, THEN THE HOSTNAME — never the friendly name and
+        // never the IP. The comment above this block spends a paragraph on why
+        // the name is not stable while a device is being discovered; the IP is
+        // not stable either, because it is whatever DHCP said this week. The
+        // MAC is hardware and the hostname is what this agent already keys its
+        // whole join on, so `deviceId` moves only when the device does.
+        let mac = {
+            let addrs: Vec<String> = d.addresses.iter().cloned().collect();
+            vendors.mac_of_any(addrs.iter().map(String::as_str)).map(|m| m.to_string())
+        };
+        let mut sighting = Sighting::new("appletv", &host)
+            .class(&apple_device_class(&d.roles))
+            .made_by(
+                &vendors
+                    .vendor_of_any(d.addresses.iter().map(String::as_str))
+                    .unwrap_or_else(|| "Apple".to_string()),
+                &decode_model(&model_id),
+            )
+            .status(apkaudio_contracts::device_record::DeviceRecordStatus::Identified);
+        if let Some(mac) = mac.as_deref() {
+            sighting = sighting.serial(mac);
+        }
+        if !model_id.is_empty() {
+            sighting = sighting.raw_idn(&model_id);
+        }
+        let os = get("ov");
+        if !os.is_empty() {
+            sighting = sighting.firmware(&os);
+        }
+        // The addresses are the one fact the document would otherwise lose:
+        // `address` carries the hostname for the stability reason above, so
+        // where it actually answers goes here rather than nowhere.
+        if !d.addresses.is_empty() {
+            sighting = sighting.notes(&format!(
+                "reachable at {}",
+                d.addresses.iter().cloned().collect::<Vec<_>>().join(", ")
+            ));
+        }
+        match discovered.observe(&sighting, now_ms()) {
+            Ok(Some(publication)) => {
+                let _ = mqtt_client.publish(
+                    publication.topic,
+                    rumqttc::QoS::AtLeastOnce,
+                    true,
+                    publication.payload.into_bytes(),
+                );
+            }
+            Ok(None) => {}
+            Err(e) => eprintln!("   ⚠️  [APPLETV] {name} not published as a DeviceRecord: {e}"),
+        }
+
         // Only when it is news. The roles accumulate as the five services
         // resolve, so the first few announcements ARE news and print; the
         // hundreds after them are the same device saying the same thing.

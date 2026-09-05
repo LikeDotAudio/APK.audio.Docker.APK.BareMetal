@@ -1,4 +1,4 @@
-# `tokens/` — the brand's visual constants, stated once
+# `tokens/` — constants more than one directory must agree on, stated once
 
 `brand.json` is the only place `#f4902c` is defined. Before 2026-08-30 it was written
 out **1,039 times across 409 files in five top-level directories** and declared nowhere:
@@ -21,8 +21,9 @@ honest is below.
 ## What may go in here
 
 Values that **more than one top-level directory** must agree on exactly, and that a
-human would otherwise retype. Today that is the accent and the three colours derived
-from it.
+human would otherwise retype. Today that is two things: the accent with the three
+colours derived from it (`brand.json`), and the three colours a STATE can be with
+every word this bench says them with (`state.json`).
 
 What may **not**: anything one app can decide alone. A layout, a spacing scale, a font
 stack that only the shell uses — those belong to the app that owns them. This folder
@@ -37,6 +38,16 @@ adding.
 | TypeScript | `import { ACCENT } from '@apkaudio/contracts'` — or the JSON directly by relative path, which is what a Soft App with no dependency on this package does |
 | Rust | `apkaudio_contracts::tokens::ACCENT` — `include_str!`d, so a malformed edit fails the build |
 | Python | `json.load(open('APK:BareMetal/contracts/tokens/brand.json'))` |
+
+`state.json` has a fourth reader and it is the awkward one: **three browsers that
+cannot import anything.** The widget engine loads plain JSX with no bundler, the OS
+shell loads plain JS, and SCAN's Web_Front has no dependency on this package. Each
+carries a copy of the thirteen words and the three hexes, and `check.sh statewords`
+fails when any of them disagrees with the token — the same arrangement `check.sh
+brand` holds the accent under, for the same reason. That check also **censuses** the
+tracked JSON for status words the token does not name; those draw amber, which is
+the honest default, but they are reported so a sixth vocabulary is a decision rather
+than a fall-through.
 
 ## What holds it
 

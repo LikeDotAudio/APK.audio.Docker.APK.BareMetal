@@ -65,6 +65,13 @@ pub mod baremetal_io;
 pub mod control_value;
 
 pub mod device_record;
+/// A sighting, said as the one document the registry reads — the retained
+/// `Discovery/{protocol}/{deviceId}` write that thirteen hunters each needed
+/// and none had. Here rather than in an agent for the same reason `identity`
+/// is: two agents deriving different ids for one device is the bug that
+/// module already fixed once.
+pub mod device_publish;
+
 
 /// What an agent says about a device it can see NOW — the `-1` sentinel on
 /// `last_online`, the `online_since` stamp beside it, and the register that

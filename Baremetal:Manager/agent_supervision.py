@@ -3,13 +3,13 @@
 
 Owns: reading `agents.json`, telling every agent where the bus is, starting it,
 restarting it with backoff, running the periodic ones on their clock, and
-answering for this node at four addresses:
+answering for this node at five addresses:
 
     GET  /status              this process and its seven agents
     GET  /agents              the roster alone
-    GET  /protocols           every protocol and discovery module, and the
-                              disagreements between the sources describing them
-    GET  /protocols/<module>  one module, all four sources, unreconciled
+    GET  /protocols           every protocol and discovery module, and where
+    GET  /protocols/<module>  their sources disagree — one module, or all
+    GET  /x-nmos/node/v1.3/   the roster as an IS-04 node: a Device per agent
     POST /agents/<id>/{start,stop,restart}
 
 Add `.json` to either protocol path for the document the HTML is rendered from.
@@ -68,6 +68,9 @@ except ImportError:  # The supervisor still supervises; it just says nothing.
 # different sentences and only one of them is ever true here.
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import node_paths
+# Stdlib only and no census behind it, so this one is not optional: the IS-04
+# surface is a rendering of `Supervisor.report()` and nothing else.
+import nmos_node
 
 try:
     import protocol_census
@@ -692,11 +695,12 @@ class ProtocolPlane:
 
 
 class StatusRoutes(BaseHTTPRequestHandler):
-    """`/api`, `/status`, `/agents`, `/protocols[/<token>][.json]`, and
-    `POST /agents/<id>/{start,stop,restart}`."""
+    """`/api`, `/status`, `/agents`, `/protocols[/<token>][.json]`,
+    `/x-nmos/node/v1.3/…`, and `POST /agents/<id>/{start,stop,restart}`."""
 
     supervisor = None
     plane = None
+    nmos = None
 
     # ── THE ROUTE TABLE, AS DATA ──────────────────────────────────────────────
     #
@@ -730,6 +734,14 @@ class StatusRoutes(BaseHTTPRequestHandler):
          "what": "one module in full — its sources, verdict and disagreements"},
         {"method": "GET", "path": "/protocols/<module>.json",
          "what": "that module as JSON"},
+        {"method": "GET", "path": "/x-nmos/node/v1.3/",
+         "what": "the AMWA IS-04 collections. sources, flows, senders and "
+                 "receivers are empty and nmos_node.py says why"},
+        {"method": "GET", "path": "/x-nmos/node/v1.3/self",
+         "what": "this node as an IS-04 v1.3 Node resource"},
+        {"method": "GET", "path": "/x-nmos/node/v1.3/devices",
+         "what": "one IS-04 Device per agent, served here and registered "
+                 "nowhere; add /<id> for one of them"},
         {"method": "GET", "path": "/api",
          "what": "this table"},
         {"method": "POST", "path": "/agents/<id>/start",
@@ -744,11 +756,14 @@ class StatusRoutes(BaseHTTPRequestHandler):
     def log_message(self, pattern, *arguments):
         return  # The supervisor's own log is the record; this one is noise.
 
-    def reply(self, code: int, document: dict) -> None:
+    def reply(self, code: int, document, headers: tuple = ()) -> None:
+        """A JSON document. `headers` is for the IS-04 surface — see do_GET."""
         body = json.dumps(document, indent=2).encode("utf8")
         self.send_response(code)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body)))
+        for name, value in headers:
+            self.send_header(name, value)
         self.end_headers()
         self.wfile.write(body)
 
@@ -805,9 +820,22 @@ class StatusRoutes(BaseHTTPRequestHandler):
         if path == "/agents":
             return self.reply(200, {"agents": [a.report() for a in self.supervisor.agents]})
         if path == "/api":
+            # `supervisor.node` does not exist — the attribute of that name is
+            # ProtocolPlane's — so this route raised on every call and answered
+            # nothing at all, which is how a route table nobody could read
+            # stayed wrong. The node's name comes from the report, once.
             return self.reply(200, {"component": "APK.audio BareMetal node supervisor",
-                                    "node": self.supervisor.node,
+                                    "node": self.supervisor.report()["node"],
                                     "routes": [dict(row) for row in self.ROUTES]})
+
+        # The IS-04 node. Read-only, and CORS-open where the rest of this
+        # server is not: a browser controller is the ordinary reader of a Node
+        # API and it is served from another origin. Nothing that MUTATES this
+        # node gains that header — the POSTs below stay same-origin.
+        if path == "/x-nmos" or path.startswith("/x-nmos/"):
+            status, document = nmos_node.route(path, self.nmos.snapshot())
+            return self.reply(status, document,
+                              (("Access-Control-Allow-Origin", "*"),))
 
         as_json = path.endswith(".json")
         if as_json:
@@ -850,12 +878,22 @@ def serve_status(supervisor: Supervisor) -> None:
     """Run the status server in a thread, or say why it is not running."""
     StatusRoutes.supervisor = supervisor
     StatusRoutes.plane = ProtocolPlane(supervisor) if CENSUS_AVAILABLE else None
+    # The address an IS-04 client is told to come back to. A wildcard bind is
+    # not an address — a node that advertised `href: http://0.0.0.0:8100/`
+    # would be handing every controller a URL that resolves nowhere — so the
+    # host name stands in for it, and the ordinary loopback bind names itself.
+    advertised = socket.gethostname() if STATUS_BIND in ("0.0.0.0", "::", "") \
+        else STATUS_BIND
+    StatusRoutes.nmos = nmos_node.NodeView(supervisor, advertised, STATUS_PORT)
     try:
         server = ThreadingHTTPServer((STATUS_BIND, STATUS_PORT), StatusRoutes)
     except OSError as failure:
         supervisor.log("supervisor", f"status server not listening: {failure}")
         return
     supervisor.log("supervisor", f"status on http://{STATUS_BIND}:{STATUS_PORT}/status")
+    supervisor.log("supervisor",
+                   f"IS-04 node on http://{STATUS_BIND}:{STATUS_PORT}"
+                   f"{nmos_node.BASE_PATH}/self — served, not registered")
     if CENSUS_AVAILABLE:
         supervisor.log("supervisor",
                        f"protocols on http://{STATUS_BIND}:{STATUS_PORT}/protocols")
