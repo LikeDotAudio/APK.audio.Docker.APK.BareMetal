@@ -18,39 +18,29 @@ of `Protocol-mdns` to `Discovery-mdns` is a taxonomy this file READS.
 Non-obvious constraints:
 
   · THE THREE TOPICS THE PUBLISHER WRITES ARE NOT EVIDENCE. `orchestrator/
-    src/mqtt.rs` walks ComProtocols and publishes `<topic>/config`,
-    `<topic>/status` and `<topic>/host`, retained, for every folder holding a
-    `config.ini` — whether or not one line of that crate ever runs. Those are
-    the publisher talking ABOUT a module; they say nothing about the module.
-    So they are excluded from the traffic count, and what is left — a device,
-    an agent state, anything the crate itself wrote — is the only positive
-    evidence that a module is alive. This distinction is the whole file.
+    src/mqtt.rs` walks this tree and publishes `<topic>/config`, `/status` and
+    `/host`, retained, for every module folder — whether or not one line of
+    that crate ever runs. They are the publisher talking ABOUT a module and
+    are excluded from the traffic count; what is left -- a device, an agent
+    state -- is the only positive evidence a module is alive.
 
   · `<topic>/status` IS A HARDCODED LITERAL AT SOURCE and is recorded as a
-    claim, never adopted as a verdict. mqtt.rs carries a four-name
-    STUB_PROTOCOLS list and publishes "stub" for those and "online" for the
-    rest, so `aes70/status = online` is published for a crate whose own
-    config.ini says it "links no MQTT client and subscribes to nothing".
-    Where the claim and the traffic disagree, both are reported and the
-    disagreement is named. Resolving it by picking one would recreate the
-    defect one layer up.
+    claim, never adopted as a verdict. mqtt.rs publishes "stub" for a
+    four-name list and "online" for the rest, so `aes70/status = online` goes
+    up for a crate whose own config.ini says it "links no MQTT client".
+    Where claim and traffic disagree both are reported; resolving it by
+    picking one would recreate the defect one layer up.
 
-  · TOKEN CASE IS LOAD-BEARING. MQTT topics are case-sensitive, so `AppleTV`
-    and `appletv` are two unrelated addresses to every subscriber on the bus.
-    The publisher derived its token from the FOLDER (`Audio:AES70` ->
-    `AES70`) while the running agent hardcoded its own (`aes70`), and four
-    modules published their status under one spelling and their devices under
-    another; a reader keyed on either saw half the module. mqtt.rs takes the
-    spelling from the config.ini SECTION as of 2026-09-05, which is the name
-    the agent uses -- so the split is closed at its source and what remains
-    here is the measurement that would catch it coming back. Tokens are
-    grouped case-folded and every spelling is kept.
+  · TOKEN CASE IS LOAD-BEARING. `AppleTV` and `appletv` are two unrelated
+    addresses to every subscriber on the bus. The publisher took its token
+    from the FOLDER while the agent hardcoded its own, and four modules put
+    their status under one spelling and their devices under another; mqtt.rs
+    takes the spelling from the config.ini SECTION as of 2026-09-05. Tokens
+    are grouped case-folded and every spelling kept, to catch it coming back.
 
-  · A MODULE IS AT ONE OF TWO DEPTHS. Most sit directly under the node;
-    `Vendors/<vendor>/` holds the rest. Walking one level found 20 of 22 and
-    reported `chromecast` -- 150 retained topics, the busiest module on this
-    bus -- as a stranger with no folder behind it, for as long as both this
-    file and mqtt.rs stopped at the node root.
+  · A MODULE IS AT ONE OF TWO DEPTHS. Most sit under the node and
+    `Vendors/<vendor>/` holds the rest. One level found 20 of 22 and called
+    `chromecast` -- 150 topics, the busiest here -- a folderless stranger.
 
   · DEVICE TOPICS ARE NOT A FIXED DEPTH. `appletv` publishes
     `Device/<id>/<field>` and `chromecast` publishes
