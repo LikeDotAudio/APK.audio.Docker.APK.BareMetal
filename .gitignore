@@ -31,4 +31,11 @@ __pycache__/
 # nothing asserts them, and a run rewrites whatever is there. The files already
 # tracked under it predate this rule; untracking them is a deliberate act, not a
 # side effect of adding it. PLAN-142.03.
-Vendors/kiCad/Research/spice_engine/out/
+# THE ENGINE MOVED, AND A PATH-KEYED IGNORE DOES NOT FOLLOW IT.
+# `Vendors/kiCad/Research/spice_engine/` became `Simulation:SPICE/` on
+# 2026-09-05 (PLAN-336.01) and this line silently stopped matching: three
+# generated .dxf/.json artifacts went from ignored to untracked-and-visible,
+# where the next broad `git add -A` on this shared checkout would have
+# committed them. A rename voids every rule keyed on the old path, and
+# nothing reports it -- the rule does not fail, it just stops applying.
+Simulation:SPICE/out/
