@@ -64,13 +64,21 @@ def public_brokers_allowed():
     return os.environ.get(ALLOW_PUBLIC_ENVIRONMENT, "").strip().lower() in ("1", "true", "yes", "on")
 
 
-def candidates(configured=None, allow_public=False):
+def candidates(configured=None, allow_public=False, include_loopback=True):
     """The broker candidate list, local first.
 
     `configured` is an optional (host, port) from a config.ini — it goes ahead of
     the loopback, because a shop that named its own broker meant it. It is
     dropped when it IS the loopback, so the list never tests the same socket
     twice under two labels.
+
+    `include_loopback=False` is the one exception to "local first, always", and
+    only a caller INSIDE A CONTAINER may ask for it: 127.0.0.1 there is the
+    container, not the bench, so the loopback is a socket that cannot ever
+    answer and every publish spends a connection refusal on it. It is ignored
+    unless `configured` names somewhere else to go — a container nobody told
+    where the broker is keeps the loopback, because then the refusal is the
+    true report of that, and the list is never empty.
 
     Public brokers are appended only when the caller allows them and the
     operator opted in. A caller that never passes `allow_public` can never
@@ -81,6 +89,8 @@ def candidates(configured=None, allow_public=False):
         host, port = configured[0], int(configured[1])
         if (host, port) != (LOOPBACK_BROKER[0], LOOPBACK_BROKER[1]):
             found.insert(0, (host, port, "Configured Broker"))
+            if not include_loopback:
+                found.remove(LOOPBACK_BROKER)
 
     if allow_public and public_brokers_allowed():
         found += PUBLIC_MQTT_BROKERS

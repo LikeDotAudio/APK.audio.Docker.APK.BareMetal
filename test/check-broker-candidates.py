@@ -94,6 +94,31 @@ h = hosts(rows)
 check("configured, then loopback, then public — in that order",
       h[0] == "10.0.0.9" and h[1] == "127.0.0.1" and set(h[-len(PUBLIC):]) == PUBLIC, str(h))
 
+# --- include_loopback: only a caller with somewhere else to go may drop it ----
+# A container's 127.0.0.1 is the container. The flag exists so the containerised
+# manager stops spending an ECONNREFUSED per report on a socket that cannot
+# answer -- and it is ignored without a configured broker, so the list is never
+# empty and a container nobody configured still fails where a reader can see it.
+os.environ.pop(disco.ALLOW_PUBLIC_ENVIRONMENT, None)
+
+rows = disco.candidates(configured=("10.0.0.9", 1883), include_loopback=False)
+check("include_loopback=False drops the loopback when a configured broker replaces it",
+      hosts(rows) == ["10.0.0.9"], str(hosts(rows)))
+
+rows = disco.candidates(include_loopback=False)
+check("include_loopback=False alone never empties the list",
+      hosts(rows) == ["127.0.0.1"], str(hosts(rows)))
+
+rows = disco.candidates(configured=("127.0.0.1", 1883), include_loopback=False)
+check("a configured broker that IS the loopback survives include_loopback=False",
+      hosts(rows) == ["127.0.0.1"], str(hosts(rows)))
+
+rows = disco.candidates(configured=("10.0.0.9", 1883), include_loopback=False, allow_public=True)
+check("include_loopback=False opens no public broker on its own",
+      not (set(hosts(rows)) & PUBLIC), str(hosts(rows)))
+
+os.environ[disco.ALLOW_PUBLIC_ENVIRONMENT] = "1"
+
 # --- the operator opt-in cannot override a caller that never asked -----------
 rows = disco.candidates()
 check("a caller that never passes allow_public is unreachable by the environment",
