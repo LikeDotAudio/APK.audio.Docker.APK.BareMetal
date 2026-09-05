@@ -49,6 +49,8 @@ pub mod control;
 pub use control::run_control_agent;
 
 use mdns_sd::{ServiceDaemon, ServiceEvent};
+use apkaudio_contracts::device_publish::{Register, Sighting};
+use apkaudio_contracts::device_record::DeviceRecordStatus;
 use apkaudio_contracts::presence;
 use apkaudio_contracts::topics::sanitize_segment;
 
@@ -232,6 +234,16 @@ pub fn run_browse_agent(mqtt_host: &str, mqtt_port: u16) {
     let mut published: std::collections::HashMap<String, String> =
         std::collections::HashMap::new();
     let mut arrived = presence::Presence::new();
+    // The same devices as one document each, on the topic the NMOS bridge
+    // reads. Additive to the fifteen retained fields above, which the
+    // Discovered table draws and `element.rs` deliberately will not register:
+    // `System/Protocols/…` is an agent root there, whatever hangs below it.
+    let mut discovered = Register::new();
+    // The last sighting per mDNS instance, so a removal — which carries no TXT
+    // record and therefore cannot rebuild one — can still name the device it
+    // has to retract.
+    let mut sightings: std::collections::HashMap<String, Sighting> =
+        std::collections::HashMap::new();
 
     while let Ok(event) = receiver.recv() {
         match event {
@@ -313,6 +325,53 @@ pub fn run_browse_agent(mqtt_host: &str, mqtt_port: u16) {
                     );
                 }
 
+                // And the same device as a DeviceRecord.
+                //
+                // IDENTITY IS THE CAST `id`, WHICH IS THE DEVICE'S OWN UUID —
+                // not the friendly name, which a person renames, and not the
+                // address, which DHCP moves. The category above is derived and
+                // this agent already knows it can be wrong (see `categorise`),
+                // so it must not reach identity either: recategorising a
+                // speaker must move one row, not mint a second device.
+                let instance =
+                    sanitize_segment(info.get_fullname().trim_end_matches(CAST_SERVICE));
+                let mut sighting = Sighting::new(
+                    "chromecast",
+                    addresses.first().map(String::as_str).unwrap_or(&instance),
+                )
+                .class(category)
+                .made_by(
+                    &vendors
+                        .vendor_of_any(addresses.iter().map(String::as_str))
+                        .unwrap_or_else(|| "Google".to_string()),
+                    if model.is_empty() { "Unknown" } else { &model },
+                )
+                .notes(&friendly)
+                .status(DeviceRecordStatus::Identified);
+                let cast_id = get("id");
+                if !cast_id.is_empty() {
+                    sighting = sighting.serial(&cast_id);
+                }
+                let version = get("ve");
+                if !version.is_empty() {
+                    sighting = sighting.firmware(&version);
+                }
+                match discovered.observe(&sighting, now_secs as i64 * 1_000) {
+                    Ok(Some(publication)) => {
+                        let _ = mqtt_client.publish(
+                            publication.topic,
+                            rumqttc::QoS::AtLeastOnce,
+                            true,
+                            publication.payload.into_bytes(),
+                        );
+                    }
+                    Ok(None) => {}
+                    Err(e) => {
+                        eprintln!("   ⚠️  [CAST] {friendly} not published as a DeviceRecord: {e}")
+                    }
+                }
+                sightings.insert(instance, sighting);
+
                 // Only when it is news — a speaker re-announcing is not an
                 // event, and this bench has six of them doing it all day.
                 if wrote > 0 {
@@ -338,6 +397,26 @@ pub fn run_browse_agent(mqtt_host: &str, mqtt_port: u16) {
                 // and starts a NEW spell rather than resuming the old one.
                 published.retain(|topic, _| !topic.contains(&format!("/{instance}/")));
                 arrived.forget(&instance);
+                // And clear the device's DeviceRecord. The stored sighting is
+                // the only way back to its `deviceId` from here — the removal
+                // event carries no TXT record, so the Cast `id` that identity
+                // was derived from is not in this message.
+                if let Some(gone) = sightings.remove(&instance) {
+                    match discovered.retract(&gone) {
+                        Ok(Some(publication)) => {
+                            let _ = mqtt_client.publish(
+                                publication.topic,
+                                rumqttc::QoS::AtLeastOnce,
+                                true,
+                                Vec::new(),
+                            );
+                        }
+                        Ok(None) => {}
+                        Err(e) => eprintln!(
+                            "   ⚠️  [CAST] DeviceRecord for {instance} not retracted: {e}"
+                        ),
+                    }
+                }
             }
             _ => {}
         }

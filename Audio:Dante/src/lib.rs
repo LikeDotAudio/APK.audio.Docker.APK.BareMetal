@@ -44,6 +44,8 @@ pub mod sap;
 
 use mdns_sd::{ServiceDaemon, ServiceEvent};
 use std::time::Duration;
+use apkaudio_contracts::device_publish::{Register, Sighting};
+use apkaudio_contracts::device_record::DeviceRecordStatus;
 use apkaudio_contracts::presence;
 use apkaudio_contracts::topics::sanitize_segment;
 
@@ -185,6 +187,12 @@ pub fn run_browse_agent(mqtt_host: &str, mqtt_port: u16) {
     let mut arrived = presence::Presence::new();
     let mut identity_seen: std::collections::HashMap<String, (String, String)> =
         std::collections::HashMap::new();
+    // The devices as one document each, for the registry. DEVICES ONLY — the
+    // per-channel topics below stay where they are. A channel is a flow, not a
+    // device, which `split_instance` already spends a paragraph on: sixteen
+    // NMOS Devices for one sixteen-channel interface is exactly the row
+    // explosion that function exists to have stopped.
+    let mut discovered = Register::new();
 
     while let Ok((stype, event)) = rx.recv() {
         if let ServiceEvent::ServiceResolved(info) = event {
@@ -231,6 +239,9 @@ pub fn run_browse_agent(mqtt_host: &str, mqtt_port: u16) {
             if !model_now.is_empty() { known.1 = model_now; }
             let manufacturer = if known.0.is_empty() { "Unknown".to_string() } else { known.0.clone() };
             let model = if known.1.is_empty() { "Unknown".to_string() } else { known.1.clone() };
+            // `values` below takes these by move; the DeviceRecord needs them too.
+            let identity = (manufacturer.clone(), model.clone());
+            let service_list = services.clone();
             let channel_count = channels_seen.get(&device).map(|c| c.len()).unwrap_or(0);
 
             // Channel advertisement: publish its own parameters UNDER the device,
@@ -300,6 +311,39 @@ pub fn run_browse_agent(mqtt_host: &str, mqtt_port: u16) {
                 presence::ONLINE_NOW.to_string(),
                 arrived.since(&prefix, now_secs()).to_string(),
             ];
+            // The same device as a DeviceRecord.
+            //
+            // IDENTITY IS THE DANTE DEVICE NAME, which is the join key this
+            // whole loop is built on — `arc`, `cmc`, `dbc` and every channel
+            // advertisement fold into it. It is what a Dante controller shows
+            // and what an operator renames deliberately; the addresses are
+            // DHCP's business and must not decide identity.
+            let sighting = {
+                let mut sighting = Sighting::new("dante", &device)
+                    .class("Audio Interface")
+                    .made_by(&identity.0, &identity.1)
+                    .notes(&format!(
+                        "{channel_count} channel(s) @ {host}; services: {service_list}"
+                    ))
+                    .status(DeviceRecordStatus::Identified);
+                if let Some(mac) = vendors.mac_of_any(addresses.iter().map(String::as_str)) {
+                    sighting = sighting.serial(&mac.to_string());
+                }
+                sighting
+            };
+            match discovered.observe(&sighting, now_secs() as i64 * 1_000) {
+                Ok(Some(publication)) => {
+                    let _ = mqtt_client.publish(
+                        publication.topic,
+                        rumqttc::QoS::AtLeastOnce,
+                        true,
+                        publication.payload.into_bytes(),
+                    );
+                }
+                Ok(None) => {}
+                Err(e) => eprintln!("   ⚠️  [DANTE] {device} not published as a DeviceRecord: {e}"),
+            }
+
             let mut wrote = 0usize;
             for (key, value) in DEVICE_KEYS.iter().zip(values) {
                 let topic = format!("{prefix}/{key}");

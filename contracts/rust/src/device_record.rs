@@ -6,8 +6,8 @@ use serde::{Deserialize, Serialize};
 
 pub use crate::gen::device_record::{
     DeviceRecord, DeviceRecordDeviceId, DeviceRecordExtra, DeviceRecordExtraMidi,
-    DeviceRecordExtraVisa, DeviceRecordFirstSeen, DeviceRecordLastSeen, DeviceRecordProtocol,
-    DeviceRecordStatus,
+    DeviceRecordExtraMidiDirection, DeviceRecordExtraVisa, DeviceRecordFirstSeen,
+    DeviceRecordLastSeen, DeviceRecordProtocol, DeviceRecordStatus,
 };
 
 type ConvErr = crate::gen::device_record::error::ConversionError;

@@ -39,6 +39,8 @@
 use mdns_sd::{ServiceDaemon, ServiceEvent};
 use std::collections::{BTreeSet, HashMap};
 use std::time::Duration;
+use apkaudio_contracts::device_publish::{Register, Sighting};
+use apkaudio_contracts::device_record::DeviceRecordStatus;
 use apkaudio_contracts::presence;
 use apkaudio_contracts::topics::sanitize_segment;
 
@@ -201,6 +203,11 @@ pub fn run_browse_agent(mqtt_host: &str, mqtt_port: u16) {
     // powered; every one of those used to rewrite all eighteen attributes.
     let mut published: HashMap<String, String> = HashMap::new();
     let mut arrived = presence::Presence::new();
+    // The same printers as one document each, on the topic the NMOS bridge
+    // reads. The eighteen retained attributes above stay: they are what the
+    // Discovered table draws, and they live under `System/Protocols/…`, which
+    // `element.rs` classifies as an agent root and will not register.
+    let mut discovered = Register::new();
 
     while let Ok((transport, event)) = rx.recv() {
         let ServiceEvent::ServiceResolved(info) = event else {
@@ -260,6 +267,43 @@ pub fn run_browse_agent(mqtt_host: &str, mqtt_port: u16) {
             let ty = get("ty");
             if ty.is_empty() { p.name.clone() } else { ty }
         };
+
+        // The same printer as a DeviceRecord.
+        //
+        // IDENTITY IS THE BONJOUR UUID, which is also what this agent already
+        // joins its seven service types on — one printer, one row, however
+        // many transports it answers. The class is flat "Printer": it is what
+        // `element.rs::KEYWORDS` reads to infer direction, and a printer takes
+        // work in whether or not it can also scan.
+        let sighting = {
+            let addrs: Vec<String> = p.addresses.iter().cloned().collect();
+            let mut sighting = Sighting::new(
+                "printer",
+                addrs.first().map(String::as_str).unwrap_or(&uuid),
+            )
+            .class("Printer")
+            .made_by(&manufacturer, &model)
+            .serial(&uuid)
+            .notes(&friendly)
+            .status(DeviceRecordStatus::Identified);
+            let pdl = get("pdl");
+            if !pdl.is_empty() {
+                sighting = sighting.raw_idn(&pdl);
+            }
+            sighting
+        };
+        match discovered.observe(&sighting, now_secs() as i64 * 1_000) {
+            Ok(Some(publication)) => {
+                let _ = mqtt_client.publish(
+                    publication.topic,
+                    rumqttc::QoS::AtLeastOnce,
+                    true,
+                    publication.payload.into_bytes(),
+                );
+            }
+            Ok(None) => {}
+            Err(e) => eprintln!("   ⚠️  [PRINTERS] {friendly} not published as a DeviceRecord: {e}"),
+        }
 
         let values = [
             friendly.clone(),

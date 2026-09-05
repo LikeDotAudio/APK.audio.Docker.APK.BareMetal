@@ -15,11 +15,52 @@
 //! retained at that moment.
 
 use mdns_sd::{ServiceDaemon, ServiceEvent};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::time::Duration;
 use apkaudio_contracts::agent_state::AgentReport;
+use apkaudio_contracts::device_publish::{Register, Sighting};
+use apkaudio_contracts::device_record::DeviceRecordStatus;
 use apkaudio_contracts::presence;
 use apkaudio_contracts::topics::{sanitize_segment, TopicError};
+
+/// One machine on the network, as every service it advertises adds up to it.
+///
+/// The join key is the hostname, for the reason in `run_browse_agent`: a
+/// device is a box, and a service is one thing the box is offering.
+#[derive(Default, Clone)]
+struct DnssdHost {
+    /// Service types seen on this host — `_ipp._tcp`, `_ssh._tcp`. This is the
+    /// only description DNS-SD gives, so it is what `deviceClass` is built
+    /// from.
+    service_types: BTreeSet<String>,
+    addresses: BTreeSet<String>,
+    /// Prefixes of the per-service retained topics this host owns, so a
+    /// removal can tell whether the host has any services left.
+    services: BTreeSet<String>,
+}
+
+/// What a set of advertised service types says the machine is.
+///
+/// Read downstream by `element.rs::KEYWORDS` to infer direction, so the words
+/// matter: a host offering `_ipp` is a printer and takes work in. Anything
+/// unrecognised stays "Network Host" rather than being promoted to a guess —
+/// a DNS-SD responder is not evidence of what a box is FOR.
+fn dnssd_device_class(service_types: &BTreeSet<String>) -> String {
+    let has = |needle: &str| service_types.iter().any(|t| t.contains(needle));
+    if has("_ipp") || has("_printer") || has("_pdl-datastream") {
+        "Printer".to_string()
+    } else if has("_airplay") || has("_raop") {
+        "Media Player".to_string()
+    } else if has("_googlecast") {
+        "Media Player".to_string()
+    } else if has("_rtsp") || has("_ravenna") || has("_netaudio") {
+        "Audio Interface".to_string()
+    } else if has("_workstation") || has("_ssh") || has("_smb") || has("_afpovertcp") {
+        "Workstation".to_string()
+    } else {
+        "Network Host".to_string()
+    }
+}
 
 /// Strip the trailing `.local.` domain from a DNS-SD name before it becomes a
 /// topic level. The domain is constant across every record published here, so
@@ -182,6 +223,19 @@ pub fn run_browse_agent(mqtt_host: &str, mqtt_port: u16) {
     // back with a new one rather than resuming the old spell.
     let mut arrived = presence::Presence::new();
 
+    // The DeviceRecord side, and it is joined BY HOST rather than by service.
+    //
+    // This agent browses services, and one machine advertises eight of them —
+    // `_http`, `_ssh`, `_workstation`, `_device-info` and whatever else it is
+    // running. A record per service would put eight rows in a plant
+    // controller's device list for one Mac, which is the duplicate-row defect
+    // the Apple hunter already has a paragraph about, at eight times the
+    // scale. So the retained attribute topics above stay per service, because
+    // that is what the Discovered table draws; the document below is per host,
+    // because that is what a device is.
+    let mut discovered = Register::new();
+    let mut hosts: HashMap<String, DnssdHost> = HashMap::new();
+
     while let Ok(event) = found_rx.recv() {
         match event {
             ServiceEvent::ServiceResolved(info) => {
@@ -239,6 +293,35 @@ pub fn run_browse_agent(mqtt_host: &str, mqtt_port: u16) {
                         value.into_bytes(),
                     );
                 }
+                // Fold this service into what is known about its HOST, and
+                // publish the host as one document. See `hosts` above.
+                let hostname = info.host.trim_end_matches('.').to_string();
+                if !hostname.is_empty() {
+                    let entry = hosts.entry(hostname.clone()).or_default();
+                    entry
+                        .service_types
+                        .insert(info.ty_domain.trim_end_matches('.').to_string());
+                    entry.addresses.extend(addresses.iter().cloned());
+                    entry.services.insert(prefix.clone());
+                    let host_view = entry.clone();
+
+                    let sighting = dnssd_sighting(&hostname, &host_view, &vendors);
+                    match discovered.observe(&sighting, now_secs as i64 * 1_000) {
+                        Ok(Some(publication)) => {
+                            let _ = mqtt_client.publish(
+                                publication.topic,
+                                rumqttc::QoS::AtLeastOnce,
+                                true,
+                                publication.payload.into_bytes(),
+                            );
+                        }
+                        Ok(None) => {}
+                        Err(e) => eprintln!(
+                            "   ⚠️  [DNSSD] {hostname} not published as a DeviceRecord: {e}"
+                        ),
+                    }
+                }
+
                 // Announced only when it is news. A service saying the same
                 // thing again is not an event worth a line.
                 if wrote > 0 {
@@ -259,6 +342,37 @@ pub fn run_browse_agent(mqtt_host: &str, mqtt_port: u16) {
                 // rather than mistaken for unchanged.
                 published.retain(|topic, _| !topic.starts_with(&prefix));
                 arrived.forget(&prefix);
+                // A host is retracted only when its LAST service goes. One
+                // machine dropping `_ssh` while still answering `_ipp` has not
+                // left the network, and retracting it there would take a live
+                // printer out of the registry because it stopped offering a
+                // shell.
+                let emptied: Vec<String> = hosts
+                    .iter_mut()
+                    .filter_map(|(hostname, entry)| {
+                        entry.services.remove(&prefix);
+                        entry.services.is_empty().then(|| hostname.clone())
+                    })
+                    .collect();
+                for hostname in emptied {
+                    if let Some(gone) = hosts.remove(&hostname) {
+                        let sighting = dnssd_sighting(&hostname, &gone, &vendors);
+                        match discovered.retract(&sighting) {
+                            Ok(Some(publication)) => {
+                                let _ = mqtt_client.publish(
+                                    publication.topic,
+                                    rumqttc::QoS::AtLeastOnce,
+                                    true,
+                                    Vec::new(),
+                                );
+                            }
+                            Ok(None) => {}
+                            Err(e) => eprintln!(
+                                "   ⚠️  [DNSSD] DeviceRecord for {hostname} not retracted: {e}"
+                            ),
+                        }
+                    }
+                }
                 for key in DEVICE_KEYS {
                     let _ = mqtt_client.publish(
                         format!("{prefix}/{key}"),
@@ -309,4 +423,43 @@ mod tests {
         assert_eq!(strip_local_domain("local.local."), "local");
         assert_eq!(strip_local_domain("locallocal."), "");
     }
+}
+
+/// One host, as a DeviceRecord sighting.
+///
+/// IDENTITY IS THE MAC, THEN THE HOSTNAME. Not the address: DNS-SD hosts move
+/// between addresses and this agent sees both families for the same box, so an
+/// address-keyed id would split one machine in two. The addresses still reach
+/// the document through `notes`, which is where a reader looks for where the
+/// thing actually is rather than what it is.
+fn dnssd_sighting(
+    hostname: &str,
+    host: &DnssdHost,
+    vendors: &apkaudio_maclookup::MacVendors,
+) -> Sighting {
+    let addresses: Vec<String> = host.addresses.iter().cloned().collect();
+    let mut sighting = Sighting::new("dnssd", hostname)
+        .class(&dnssd_device_class(&host.service_types))
+        .made_by(
+            &vendors
+                .vendor_of_any(addresses.iter().map(String::as_str))
+                .unwrap_or_else(|| "-".to_string()),
+            hostname,
+        )
+        .status(DeviceRecordStatus::Identified);
+    if let Some(mac) = vendors.mac_of_any(addresses.iter().map(String::as_str)) {
+        sighting = sighting.serial(&mac.to_string());
+    }
+    // The service list is the only real description DNS-SD offers, and it is
+    // the evidence behind `deviceClass`. Carried so a reader can disagree with
+    // the classification above rather than having to trust it.
+    if !host.service_types.is_empty() {
+        sighting = sighting.raw_idn(
+            &host.service_types.iter().cloned().collect::<Vec<_>>().join(" "),
+        );
+    }
+    if !addresses.is_empty() {
+        sighting = sighting.notes(&format!("reachable at {}", addresses.join(", ")));
+    }
+    sighting
 }

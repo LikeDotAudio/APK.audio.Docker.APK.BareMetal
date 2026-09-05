@@ -233,9 +233,33 @@ def render_frame(name, summary, blocks):
     }
 
 
+# WHEN THIS REPORT WAS TRUE. One stamp for the whole pass, taken at import
+# rather than per table, because this script is a one-shot CLI and the tables
+# describe a single sweep of one machine — a per-table `time.time()` would date
+# the USB tree a few milliseconds after the network tree and imply a sequence
+# that is not a fact about the bench.
+#
+# IT IS HERE BECAUSE THE FRAMES WERE UNDATED, AND A SNAPSHOT THAT CANNOT SAY
+# HOW OLD IT IS GETS READ AS NOW. Nothing schedules this reporter (see the
+# module docstring), so `APK:OS/Interfaces/<node>/` is a hand-run snapshot that
+# can be days old — and on 2026-09-05 the committed USB tree was drawing three
+# devices that had been unplugged, every row still marked `_row_state: online`,
+# with no field anywhere in the file a reader could have checked.
+#
+# `OcaTable.jsx` has read `snapshot_at` since 2026-08-07: past
+# `SNAPSHOT_TRUSTED_S` it draws the rows `unknown` instead of green and its
+# tooltip says how old they are. Its own comment says an absent stamp is
+# treated as stale — which is the right default and is not the same as being
+# able to say WHEN. That is what this supplies.
+REPORT_STAMP = int(time.time())
+
+
 def render_table(summary, topic, rows, headers=None):
     """An OcaTable. Headers are derived from the rows so a column can never
-    be declared and then never filled — the report says what it found."""
+    be declared and then never filled — the report says what it found.
+
+    Carries `snapshot_at` because these rows are a claim about a moment. See
+    the constant above for why the whole report shares one."""
     if headers is None:
         headers = []
         for row in rows:
@@ -248,6 +272,7 @@ def render_table(summary, topic, rows, headers=None):
         'topic': f'{TOPIC_ROOT}/{topic}',
         'headers': headers,
         'data': rows,
+        'snapshot_at': REPORT_STAMP,
     }
 
 

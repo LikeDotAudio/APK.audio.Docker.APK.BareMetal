@@ -35,10 +35,12 @@
 pub mod sdp;
 
 use mdns_sd::{ServiceDaemon, ServiceEvent};
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::io::{Read, Write};
 use std::net::{TcpStream, ToSocketAddrs};
 use std::time::Duration;
+use apkaudio_contracts::device_publish::{Register, Sighting};
+use apkaudio_contracts::device_record::DeviceRecordStatus;
 use apkaudio_contracts::presence;
 use apkaudio_contracts::topics::sanitize_segment;
 
@@ -183,6 +185,16 @@ pub fn run_browse_agent(mqtt_host: &str, mqtt_port: u16) {
     let mut fields: HashMap<String, String> = HashMap::new();
     let mut arrived = presence::Presence::new();
 
+    // The DeviceRecord side, and it is per HOST rather than per stream.
+    //
+    // A RAVENNA session is a FLOW — the SDP above is a description of audio
+    // moving, not of a box. The thing a controller should see in its device
+    // list is the interface announcing those sessions, and one interface
+    // announces many. The retained topics above already file streams under
+    // their host for exactly this reason; the document follows that shape.
+    let mut discovered = Register::new();
+    let mut hosts: HashMap<String, RavennaHost> = HashMap::new();
+
     while let Ok(event) = rx.recv() {
         match event {
             ServiceEvent::ServiceResolved(info) => {
@@ -252,6 +264,34 @@ pub fn run_browse_agent(mqtt_host: &str, mqtt_port: u16) {
                         value.into_bytes(),
                     );
                 }
+                // Fold this session into what is known about its host, and
+                // publish the host as one document. See `hosts` above.
+                {
+                    let entry = hosts.entry(host_seg.clone()).or_insert_with(|| RavennaHost {
+                        hostname: host.clone(),
+                        address: ip.clone(),
+                        streams: BTreeSet::new(),
+                    });
+                    entry.address = ip.clone();
+                    entry.streams.insert(stream_seg.clone());
+                    let view = entry.clone();
+                    let sighting = ravenna_sighting(&view);
+                    match discovered.observe(&sighting, now_secs as i64 * 1_000) {
+                        Ok(Some(publication)) => {
+                            let _ = mqtt_client.publish(
+                                publication.topic,
+                                rumqttc::QoS::AtLeastOnce,
+                                true,
+                                publication.payload.into_bytes(),
+                            );
+                        }
+                        Ok(None) => {}
+                        Err(e) => eprintln!(
+                            "   ⚠️  [RAVENNA] {host} not published as a DeviceRecord: {e}"
+                        ),
+                    }
+                }
+
                 // Only when it is news — a session re-announcing is not one.
                 if wrote > 0 {
                     println!(
@@ -274,6 +314,32 @@ pub fn run_browse_agent(mqtt_host: &str, mqtt_port: u16) {
                 // that never passed the audio check is not ours to act on.
                 if let Some(host_seg) = published.remove(&stream_seg) {
                     println!("   👋 [RAVENNA] removed {session}");
+                    // The host leaves the registry only when its LAST session
+                    // goes. An interface that drops one of four streams is
+                    // still on the network, and retracting it here would take
+                    // a live device out of a controller's list because one
+                    // flow stopped.
+                    if let Some(entry) = hosts.get_mut(&host_seg) {
+                        entry.streams.remove(&stream_seg);
+                        if entry.streams.is_empty() {
+                            if let Some(gone) = hosts.remove(&host_seg) {
+                                match discovered.retract(&ravenna_sighting(&gone)) {
+                                    Ok(Some(publication)) => {
+                                        let _ = mqtt_client.publish(
+                                            publication.topic,
+                                            rumqttc::QoS::AtLeastOnce,
+                                            true,
+                                            Vec::new(),
+                                        );
+                                    }
+                                    Ok(None) => {}
+                                    Err(e) => eprintln!(
+                                        "   ⚠️  [RAVENNA] DeviceRecord not retracted: {e}"
+                                    ),
+                                }
+                            }
+                        }
+                    }
                     let prefix = format!(
                         "APK.audio/System/Protocols/ravenna/Device/{host_seg}/{stream_seg}"
                     );
@@ -318,4 +384,35 @@ mod tests {
         assert_eq!(sanitize_segment("a/b+c#d"), "a_b_c_d");
         assert_eq!(sanitize_segment("host.local."), "host_local");
     }
+}
+
+/// One RAVENNA interface, as the sessions it announces add up to it.
+#[derive(Clone)]
+struct RavennaHost {
+    hostname: String,
+    address: String,
+    /// Sanitised session names currently announced by this host. The host is
+    /// retracted when this empties — see the removal arm.
+    streams: BTreeSet<String>,
+}
+
+/// The interface behind a set of sessions, as a DeviceRecord sighting.
+///
+/// IDENTITY IS THE HOSTNAME, not the address: RAVENNA interfaces are commonly
+/// dual-homed for the ST 2022-7 red/blue pair, so keying on an address would
+/// make one interface into two devices — and the SDP `destination` is a
+/// multicast group, which is not the device at all. The class is "Audio
+/// Interface", which `element.rs::KEYWORDS` maps to source+destination: a
+/// RAVENNA node both sends and receives, and the per-stream `direction` field
+/// above is where the per-flow answer already lives.
+fn ravenna_sighting(host: &RavennaHost) -> Sighting {
+    Sighting::new("ravenna", &host.hostname)
+        .class("Audio Interface")
+        .made_by("-", &host.hostname)
+        .notes(&format!(
+            "{} session(s) at {}",
+            host.streams.len(),
+            host.address
+        ))
+        .status(DeviceRecordStatus::Identified)
 }

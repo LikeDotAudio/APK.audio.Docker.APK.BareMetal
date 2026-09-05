@@ -63,6 +63,8 @@ use std::collections::HashMap;
 use std::time::{Duration, Instant};
 use apkaudio_contracts::agent_counters::Sampler;
 use apkaudio_contracts::agent_state::AgentReport;
+use apkaudio_contracts::device_publish::{Register, Sighting};
+use apkaudio_contracts::device_record::DeviceRecordStatus;
 use apkaudio_contracts::presence;
 use apkaudio_contracts::topics::{sanitize_segment, TopicError};
 
@@ -232,6 +234,10 @@ pub fn run_listen_agent(mqtt_host: &str, mqtt_port: u16) {
     let vendors = apkaudio_maclookup::MacVendors::start();
 
     let mut known: HashMap<u64, Known> = HashMap::new();
+    // The entities as one document each, on the topic the NMOS bridge reads.
+    // The twenty retained attributes stay: they live under
+    // `System/Protocols/…`, which `element.rs` treats as an agent root.
+    let mut discovered = Register::new();
     let mut buffer = [0u8; 2048];
 
     // Two monotonic counts, DECLARED at zero so the first sample carries both
@@ -256,7 +262,7 @@ pub fn run_listen_agent(mqtt_host: &str, mqtt_port: u16) {
                 let iface = by_index.get(&if_index).map(String::as_str).unwrap_or("?");
                 if let Ok(entity) = adp::parse_frame(&buffer[..len]) {
                     counters.inc("entitiesSeen");
-                    handle_entity(&entity, iface, &mqtt_client, &mut known, &vendors);
+                    handle_entity(&entity, iface, &mqtt_client, &mut known, &mut discovered, &vendors);
                 }
             }
             Ok(None) => {} // Read timeout: fall through to the expiry sweep.
@@ -265,7 +271,7 @@ pub fn run_listen_agent(mqtt_host: &str, mqtt_port: u16) {
                 return;
             }
         }
-        expire(&mqtt_client, &mut known);
+        expire(&mqtt_client, &mut known, &mut discovered);
 
         if last_counters.elapsed() >= COUNTERS_INTERVAL {
             last_counters = Instant::now();
@@ -331,6 +337,7 @@ fn handle_entity(
     iface: &str,
     mqtt_client: &rumqttc::Client,
     known: &mut HashMap<u64, Known>,
+    discovered: &mut Register,
     vendors: &apkaudio_maclookup::MacVendors,
 ) {
     match entity.message_type {
@@ -339,6 +346,7 @@ fn handle_entity(
             if let Some(k) = known.remove(&entity.entity_id) {
                 println!("   👋 [AVB] entity departing: {}", adp::format_id(entity.entity_id));
                 clear(mqtt_client, &k.entity_segment);
+                retract_record(mqtt_client, discovered, entity.entity_id);
             }
             return;
         }
@@ -416,6 +424,47 @@ fn handle_entity(
     // not changed publishes nothing at all, and the explorer stops reprinting
     // the same tree. The FIRST announcement still writes all twenty, because
     // an empty map matches nothing.
+    // The same entity as a DeviceRecord.
+    //
+    // IDENTITY IS THE ENTITY ID — an EUI-64 the device burns in, which is as
+    // stable as identity gets on this bench and is why `adp::format_id` is
+    // already the join key for everything above. The class says "Audio
+    // Interface" because an AVB entity is usually both talker and listener,
+    // and that is the word `element.rs::KEYWORDS` maps to source+destination;
+    // an entity that is only one of the two says so in `notes` rather than
+    // having the class narrowed on its behalf, since ADP reports the
+    // capability and the bridge is the layer that reads it.
+    let sighting = Sighting::new("avb", &adp::format_mac(&entity.source_mac))
+        .class("Audio Interface")
+        .made_by(
+            &vendors
+                .vendor(&adp::format_mac(&entity.source_mac))
+                .unwrap_or_else(|| "-".to_string()),
+            &adp::format_id(entity.entity_model_id),
+        )
+        .serial(&adp::format_id(entity.entity_id))
+        .raw_idn(&adp::format_id(entity.entity_model_id))
+        .notes(&format!(
+            "{} talker source(s), {} listener sink(s) on {iface}",
+            entity.talker_stream_sources, entity.listener_stream_sinks
+        ))
+        .status(DeviceRecordStatus::Identified);
+    match discovered.observe(&sighting, now_secs as i64 * 1_000) {
+        Ok(Some(publication)) => {
+            let _ = mqtt_client.publish(
+                publication.topic,
+                rumqttc::QoS::AtLeastOnce,
+                true,
+                publication.payload.into_bytes(),
+            );
+        }
+        Ok(None) => {}
+        Err(e) => eprintln!(
+            "   ⚠️  [AVB] {} not published as a DeviceRecord: {e}",
+            adp::format_id(entity.entity_id)
+        ),
+    }
+
     let mut published = previous
         .map(|k| k.published.clone())
         .unwrap_or_else(|| HashMap::with_capacity(ENTITY_KEYS.len()));
@@ -450,7 +499,11 @@ fn handle_entity(
 /// `ENTITY_DEPARTING` only arrives on a clean shutdown. A pulled cable produces
 /// silence, and `valid_time` is the entity's own statement of how long its last
 /// announcement should be trusted — so it, not a fixed constant, sets expiry.
-fn expire(mqtt_client: &rumqttc::Client, known: &mut HashMap<u64, Known>) {
+fn expire(
+    mqtt_client: &rumqttc::Client,
+    known: &mut HashMap<u64, Known>,
+    discovered: &mut Register,
+) {
     let now = Instant::now();
     let stale: Vec<u64> = known
         .iter()
@@ -461,6 +514,7 @@ fn expire(mqtt_client: &rumqttc::Client, known: &mut HashMap<u64, Known>) {
         if let Some(k) = known.remove(&id) {
             println!("   ⌛ [AVB] {} stopped announcing — clearing", adp::format_id(id));
             clear(mqtt_client, &k.entity_segment);
+            retract_record(mqtt_client, discovered, id);
         }
     }
 }
@@ -498,5 +552,22 @@ mod tests {
     #[test]
     fn key_count_matches_published_value_count() {
         assert_eq!(ENTITY_KEYS.len(), 20);
+    }
+}
+
+/// Clear an entity's DeviceRecord when it departs or lapses.
+///
+/// By id, because an id is all a departure carries: `ENTITY_DEPARTING` has no
+/// capabilities, no model and no interface, so there is no sighting to rebuild
+/// — and none is needed. The register remembers the topic it wrote.
+fn retract_record(mqtt_client: &rumqttc::Client, discovered: &mut Register, entity_id: u64) {
+    let device_id = format!("avb:{}", adp::format_id(entity_id));
+    if let Some(publication) = discovered.retract_id(&device_id) {
+        let _ = mqtt_client.publish(
+            publication.topic,
+            rumqttc::QoS::AtLeastOnce,
+            true,
+            Vec::new(),
+        );
     }
 }

@@ -234,8 +234,15 @@ impl Publication {
 #[derive(Default)]
 pub struct Register {
     arrived: Presence,
-    /// deviceId → fingerprint of the last document published for it.
-    published: BTreeMap<String, String>,
+    /// deviceId → (its topic, fingerprint of the last document published).
+    ///
+    /// The topic is REMEMBERED rather than rebuilt, because a retraction often
+    /// has less to work with than the announcement did: an AVB entity
+    /// departing carries an id and nothing else, and a VISA sweep clearing
+    /// last scan's rows has no sighting at all. Storing it means every
+    /// retraction path names the exact topic that was written, instead of
+    /// reconstructing a sighting well enough to re-derive it.
+    published: BTreeMap<String, (String, String)>,
 }
 
 impl Register {
@@ -262,10 +269,10 @@ impl Register {
         let record = sighting.record_seen_since(first_ms, now_ms)?;
 
         let print = fingerprint(&record);
-        if self.published.get(&device_id).is_some_and(|prev| *prev == print) {
+        if self.published.get(&device_id).is_some_and(|(_, prev)| *prev == print) {
             return Ok(None);
         }
-        self.published.insert(device_id, print);
+        self.published.insert(device_id, (topic.clone(), print));
 
         let payload = serde_json::to_string(&record).map_err(|e| e.to_string())?;
         Ok(Some(Publication { topic, payload }))
@@ -278,13 +285,32 @@ impl Register {
     /// arrival stamp is forgotten either way: a device that comes back starts a
     /// new spell rather than claiming it was up across the gap.
     pub fn retract(&mut self, sighting: &Sighting) -> Result<Option<Publication>, String> {
-        let device_id = sighting.device_id();
-        self.arrived.forget(&device_id);
-        if self.published.remove(&device_id).is_none() {
-            return Ok(None);
-        }
-        let topic = sighting.topic().map_err(|e| e.to_string())?;
-        Ok(Some(Publication { topic, payload: String::new() }))
+        Ok(self.retract_id(&sighting.device_id()))
+    }
+
+    /// The same, for a caller that has the id but cannot rebuild the sighting.
+    ///
+    /// This is the honest shape for a departure: ADP's `ENTITY_DEPARTING`
+    /// carries an entity id and no capabilities, and a VISA sweep clearing the
+    /// previous scan has only what it wrote last time. Infallible, because the
+    /// topic was validated when it was published — a device on the register is
+    /// a device whose topic is already known good.
+    pub fn retract_id(&mut self, device_id: &str) -> Option<Publication> {
+        self.arrived.forget(device_id);
+        let (topic, _) = self.published.remove(device_id)?;
+        Some(Publication { topic, payload: String::new() })
+    }
+
+    /// Clear every document this agent has published.
+    ///
+    /// For a hunter whose discovery is a SWEEP rather than a subscription: the
+    /// VISA scan deletes the previous pass's retained tree before it starts,
+    /// because an instrument that moved category would otherwise linger in
+    /// both. Its DeviceRecords have to go the same way and at the same moment,
+    /// or the registry keeps a row the Discovered table has already dropped.
+    pub fn retract_all(&mut self) -> Vec<Publication> {
+        let ids: Vec<String> = self.published.keys().cloned().collect();
+        ids.iter().filter_map(|id| self.retract_id(id)).collect()
     }
 
     /// How many devices this agent currently has documents on the broker for.
@@ -296,7 +322,7 @@ impl Register {
         self.published.is_empty()
     }
 
-    /// Every device this agent has published, for a shutdown sweep.
+    /// Every device this agent has published, for a reconciliation sweep.
     pub fn device_ids(&self) -> Vec<String> {
         self.published.keys().cloned().collect()
     }
@@ -403,6 +429,37 @@ mod tests {
         assert!(gone.is_retraction());
         assert_eq!(gone.topic, "APK.audio/Discovery/appletv/appletv:C02ABC123");
         assert!(reg.is_empty());
+    }
+
+    /// A departure that carries only an id still clears the right topic —
+    /// the register remembers what it wrote rather than re-deriving it.
+    #[test]
+    fn a_device_can_be_retracted_by_id_alone() {
+        let mut reg = Register::new();
+        reg.observe(&appletv(), 1_000_000).unwrap();
+        let gone = reg.retract_id("appletv:C02ABC123").unwrap();
+        assert!(gone.is_retraction());
+        assert_eq!(gone.topic, "APK.audio/Discovery/appletv/appletv:C02ABC123");
+        assert!(reg.is_empty());
+        assert!(reg.retract_id("appletv:C02ABC123").is_none());
+    }
+
+    /// A sweep clears everything it wrote, and nothing it did not.
+    #[test]
+    fn retract_all_clears_the_whole_register() {
+        let mut reg = Register::new();
+        reg.observe(&appletv(), 1_000_000).unwrap();
+        reg.observe(
+            &Sighting::new("appletv", "10.0.0.42").made_by("Apple", "HomePod"),
+            1_000_000,
+        )
+        .unwrap();
+        assert_eq!(reg.len(), 2);
+        let cleared = reg.retract_all();
+        assert_eq!(cleared.len(), 2);
+        assert!(cleared.iter().all(|p| p.is_retraction()));
+        assert!(reg.is_empty());
+        assert!(reg.retract_all().is_empty());
     }
 
     /// A device that left and came back is a new spell, not a resumption —

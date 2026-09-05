@@ -152,6 +152,10 @@ pub(crate) fn spawn(root: PathBuf, mqtt_host: String, mqtt_port: u16, no_scan: b
         // heartbeat, the panels built from the retained tree, and the rescan
         // trigger. The instruments are the ones the last scan found.
         let mut skip_scan = args_no_scan;
+        // The DeviceRecord side of the scan, outside the loop so it survives a
+        // rescan: it is the record of what this agent has on the broker, and a
+        // per-pass register would forget the documents it still has to clear.
+        let mut discovered = apkaudio_contracts::device_publish::Register::new();
         loop {
 
         if skip_scan {
@@ -215,6 +219,20 @@ pub(crate) fn spawn(root: PathBuf, mqtt_host: String, mqtt_port: u16, no_scan: b
                     }
                 }
                 println!("   🧹 [VISA AGENT] cleared retained topics for {} previous device(s)", old_prefixes.len());
+            }
+            // The DeviceRecords go with them, in the same breath and for the
+            // same reason: an instrument that changed category — or that has
+            // been unplugged since the last pass — must not be left in the
+            // registry after its row has gone from the Discovered tab. The
+            // sweep below republishes everything still there, so this is a
+            // clear-and-rewrite rather than a gap.
+            for publication in discovered.retract_all() {
+                let _ = mqtt_client.publish(
+                    publication.topic,
+                    rumqttc::QoS::AtLeastOnce,
+                    true,
+                    Vec::<u8>::new(),
+                );
             }
         }
 
@@ -348,6 +366,62 @@ pub(crate) fn spawn(root: PathBuf, mqtt_host: String, mqtt_port: u16, no_scan: b
                             let _ = mqtt_client.publish(format!("{}/{}", topic_prefix, k), rumqttc::QoS::AtLeastOnce, true, value.into_bytes());
                         }
                         
+                        // The same instrument as a DeviceRecord.
+                        //
+                        // IDENTITY IS THE SERIAL WHEN THE SERIAL IS REAL, and
+                        // the VISA resource string otherwise — the same rule
+                        // `serial_is_usable` above already applies, and for the
+                        // same reason: this bench has four HP 34401A DMMs that
+                        // all report serial "0", so trusting the field blindly
+                        // would merge four instruments into one row. `Dev{n}`
+                        // is deliberately NOT identity — it is scan order, so
+                        // it moves when an instrument is unplugged and the
+                        // registry would rename every device after it.
+                        {
+                            let field = |k: &str| {
+                                merged.get(k).and_then(|v| v.as_str()).unwrap_or("").trim().to_string()
+                            };
+                            let mut sighting = apkaudio_contracts::device_publish::Sighting::new(
+                                "visa", &dev,
+                            )
+                            .class(&device_type)
+                            .made_by(&field("manufacturer"), &model)
+                            .firmware(&field("firmware"))
+                            .raw_idn(&field("raw_idn"))
+                            .notes(&field("notes"))
+                            .status(if is_online {
+                                apkaudio_contracts::device_record::DeviceRecordStatus::Identified
+                            } else {
+                                apkaudio_contracts::device_record::DeviceRecordStatus::Unresponsive
+                            })
+                            .extra(apkaudio_contracts::device_record::DeviceRecordExtra {
+                                midi: None,
+                                visa: Some(apkaudio_contracts::device_record::DeviceRecordExtraVisa {
+                                    resource: dev.clone(),
+                                }),
+                            });
+                            if serial_is_usable {
+                                sighting = sighting.serial(&serial);
+                            }
+                            let now_ms = std::time::SystemTime::now()
+                                .duration_since(std::time::UNIX_EPOCH)
+                                .map(|d| d.as_millis() as i64)
+                                .unwrap_or(0);
+                            match discovered.observe(&sighting, now_ms) {
+                                Ok(Some(publication)) => {
+                                    let _ = mqtt_client.publish(
+                                        publication.topic,
+                                        rumqttc::QoS::AtLeastOnce,
+                                        true,
+                                        publication.payload.into_bytes(),
+                                    );
+                                }
+                                Ok(None) => {}
+                                Err(e) => scan_log(&mqtt_client, "warn",
+                                    format!("{model} at {dev} not published as a DeviceRecord: {e}")),
+                            }
+                        }
+
                         let _ = mqtt_client.publish(format!("{}/Write", topic_prefix), rumqttc::QoS::AtLeastOnce, true, "");
                         let _ = mqtt_client.publish(format!("{}/Read", topic_prefix), rumqttc::QoS::AtLeastOnce, true, "");
                         

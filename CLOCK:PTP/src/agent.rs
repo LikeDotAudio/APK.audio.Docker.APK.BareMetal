@@ -17,6 +17,8 @@ use crate::monitor::{ClockTable, Observation, Transports};
 use std::time::{Duration, Instant};
 use apkaudio_contracts::agent_counters::Sampler;
 use apkaudio_contracts::agent_state::AgentReport;
+use apkaudio_contracts::device_publish::{Register, Sighting};
+use apkaudio_contracts::device_record::DeviceRecordStatus;
 use apkaudio_contracts::presence;
 use apkaudio_contracts::topics::{sanitize_segment, TopicError};
 
@@ -153,6 +155,10 @@ pub fn run_listen_agent(mqtt_host: &str, mqtt_port: u16) {
     // than the total: `Sampler` counters are monotonic and take increments.
     let mut reported = Totals::default();
     let mut published: std::collections::HashMap<String, String> = Default::default();
+    // The clocks as one document each, on the topic the NMOS bridge reads.
+    // The twenty-two retained attributes stay where they are: they live under
+    // `System/Protocols/…`, which `element.rs` treats as an agent root.
+    let mut discovered = Register::new();
     // Start the clock in the past so the first flush lands at FIRST_FLUSH.
     let mut last_flush = Instant::now()
         .checked_sub(HEARTBEAT - FIRST_FLUSH)
@@ -214,7 +220,7 @@ pub fn run_listen_agent(mqtt_host: &str, mqtt_port: u16) {
                 // announces. Without this sweep the dead master stays elected
                 // and every clock under it keeps reporting itself healthy.
                 diagnostics.settle(last_flush);
-                flush(&mqtt_client, &mut table, &mut published, &vendors, &diagnostics);
+                flush(&mqtt_client, &mut table, &mut published, &mut discovered, &vendors, &diagnostics);
                 diagnostics.retain_ports(|key| table.clocks.contains_key(key));
                 count_faults(&mut counters, &mut reported, diagnostics.totals());
                 report_reception(&mqtt_client, &counters, !transports.udp.is_empty());
@@ -229,6 +235,7 @@ fn flush(
     mqtt_client: &rumqttc::Client,
     table: &mut ClockTable,
     published: &mut std::collections::HashMap<String, String>,
+    discovered: &mut Register,
     vendors: &apkaudio_maclookup::MacVendors,
     diagnostics: &Diagnostics,
 ) {
@@ -303,6 +310,48 @@ fn flush(
         // age. Both presence fields are constants now — `-1` and the arrival
         // stamp — so a clock that has not changed writes nothing at all, and
         // the exception is gone with the thing that needed it.
+        // The same clock as a DeviceRecord.
+        //
+        // IDENTITY IS THE CLOCK IDENTITY plus the port and domain — the same
+        // `topic_seg` the retained tree is keyed on. The clock identity alone
+        // is not enough: a boundary clock presents several ports, and two
+        // domains on one grandmaster are two different time references that a
+        // controller must be able to tell apart. Collapsing them would put one
+        // row where the bench has three.
+        //
+        // "Clock" is the class because that is the word `element.rs::KEYWORDS`
+        // maps to a source — which a grandmaster is, and which an ordinary
+        // clock listening for Sync is not. That distinction is the direction
+        // question, and it belongs to the bridge; what is stated here is what
+        // the thing IS.
+        let sighting = Sighting::new("ptp", &topic_seg)
+            .class("Clock")
+            .made_by(
+                &vendors.vendor(&clock_id).unwrap_or_else(dash),
+                if clock.is_grandmaster() { "PTP Grandmaster" } else { "PTP Clock" },
+            )
+            .serial(&topic_seg)
+            .raw_idn(&clock_id)
+            .notes(&format!(
+                "domain {}, port {}, {} steps removed",
+                clock.domain,
+                clock.key.port_number,
+                clock.steps_removed.map(|s| s.to_string()).unwrap_or_else(dash)
+            ))
+            .status(DeviceRecordStatus::Identified);
+        match discovered.observe(&sighting, now_secs as i64 * 1_000) {
+            Ok(Some(publication)) => {
+                let _ = mqtt_client.publish(
+                    publication.topic,
+                    rumqttc::QoS::AtLeastOnce,
+                    true,
+                    publication.payload.into_bytes(),
+                );
+            }
+            Ok(None) => {}
+            Err(e) => eprintln!("   ⚠️  [PTP] {clock_id} not published as a DeviceRecord: {e}"),
+        }
+
         for (key, value) in CLOCK_KEYS.iter().zip(values) {
             let topic = format!("{prefix}/{key}");
             if published.get(&topic).is_some_and(|p| *p == value) {
@@ -332,6 +381,16 @@ fn flush(
 
     for seg in stale {
         println!("   ⌛ [PTP] {seg} stopped announcing — clearing");
+        // The DeviceRecord too. `topic_seg` IS the serial, so the id follows
+        // from the stale segment; the register remembers the rest.
+        if let Some(publication) = discovered.retract_id(&format!("ptp:{seg}")) {
+            let _ = mqtt_client.publish(
+                publication.topic,
+                rumqttc::QoS::AtLeastOnce,
+                true,
+                Vec::new(),
+            );
+        }
         let prefix = format!("APK.audio/System/Protocols/ptp/Device/{seg}");
         for key in CLOCK_KEYS {
             let topic = format!("{prefix}/{key}");
