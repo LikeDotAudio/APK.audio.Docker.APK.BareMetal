@@ -5,11 +5,20 @@
 #
 # THE BROKER IS THE ONLY THING A NODE HAS TO BE TOLD. Everything else about a
 # terminal machine is the same everywhere, which is the point of shipping one
-# image: a reinstall copies this file and sets MQTT_HOST.
+# image: a reinstall copies this file and sets APK_BAREMETAL_MQTT_HOST.
 #
-#   MQTT_HOST=127.0.0.1    a bench that runs its own broker — add the overlay
-#                          docker-compose.broker.yml and it comes up with one.
-#   MQTT_HOST=10.0.0.9     a terminal machine reporting to the house broker.
+#   (unset)                          a bench that runs its own broker. This node
+#                                    is network_mode: host, so 127.0.0.1 IS the
+#                                    broker — add docker-compose.broker.yml and
+#                                    it comes up with one.
+#   APK_BAREMETAL_MQTT_HOST=10.0.0.9 a terminal machine reporting to the house
+#                                    broker.
+#
+# THE VARIABLE IS THIS NODE'S OWN, and the name is the fix rather than a style
+# choice. It read a bare `MQTT_HOST` until 2026-09-05, which the bridge-networked
+# `Server:Discovery:NMOS` stack also reads and defaults to `host.docker.internal`
+# — a name that cannot resolve inside a host-networked container. See the
+# environment block below and PLAN-351.01.
 #
 # There is no discovery and no fallback in that decision; Baremetal:Manager/agent_supervision.py carries
 # the argument for why a supervisor that quietly chose a different broker would
@@ -90,14 +99,34 @@ services:
     user: "${APKAUDIO_UID:-1000}:${APKAUDIO_GID:-1000}"
 
     environment:
-      # WHERE THE BUS IS. The one line a new terminal machine edits.
-      - MQTT_HOST=${MQTT_HOST:-127.0.0.1}
-      - MQTT_PORT=${MQTT_PORT:-1883}
+      # WHERE THE BUS IS. The one line a new terminal machine edits — and it is
+      # `APK_BAREMETAL_MQTT_HOST`, not `MQTT_HOST`, which is the whole point.
+      #
+      # THE RIGHT ANSWER HERE IS A FUNCTION OF `network_mode`, AND THE SHELL HAS
+      # NO NETWORK MODE. This service is `network_mode: host`, so its broker is
+      # at `127.0.0.1` — it is ON the host. `Server:Discovery:NMOS` is
+      # bridge-networked, so ITS containers need a name for the host, default
+      # `host.docker.internal`, earned there with an `extra_hosts` entry. Both
+      # defaults are correct; both used to read the same ambient `MQTT_HOST`.
+      #
+      # Measured 2026-09-05 (PLAN-351.01): a shell with `MQTT_HOST` exported for
+      # the NMOS stack brought this node up pointed at a name that does not
+      # resolve inside it. Nothing failed loudly — `mqtt-store` reached 22
+      # restarts, `protocols` reported `unknown`, and the node sat `degraded`
+      # with the reason readable only from an exit code. One variable name
+      # carrying two values that are each correct only in their own network
+      # mode, shared through the one namespace that has no network mode at all.
+      #
+      # DO NOT ADD `extra_hosts` HERE to make the other name resolve. It teaches
+      # a host-networked container to take the long way to a host it is already
+      # on, and leaves the collision in place for the next stack to trip.
+      - MQTT_HOST=${APK_BAREMETAL_MQTT_HOST:-127.0.0.1}
+      - MQTT_PORT=${APK_BAREMETAL_MQTT_PORT:-1883}
       # The metronome reads its own pair; the roster routes it here so a node
       # that turns the heartbeat on beats against the same broker as everything
       # else rather than against its own loopback.
-      - APK_MQTT_HOST=${MQTT_HOST:-127.0.0.1}
-      - APK_MQTT_PORT=${MQTT_PORT:-1883}
+      - APK_MQTT_HOST=${APK_BAREMETAL_MQTT_HOST:-127.0.0.1}
+      - APK_MQTT_PORT=${APK_BAREMETAL_MQTT_PORT:-1883}
       # What this node calls itself on the bus. Defaults to the hostname;
       # set it when the hostname is not the name the bench uses.
       - APK_NODE=${APK_NODE:-}

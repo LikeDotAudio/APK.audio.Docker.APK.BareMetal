@@ -101,6 +101,50 @@ STATE_DIRECTORY = node_paths.STATE_DIRECTORY
 BROKER_HOST = os.environ.get("MQTT_HOST", "127.0.0.1")
 BROKER_PORT = int(os.environ.get("MQTT_PORT", "1883"))
 
+
+def broker_name_fault(host: str) -> str:
+    """Why this broker host cannot be reached, or "" if the name is usable.
+
+    A NAME IS CHECKABLE AND AN ADDRESS IS NOT, so this asks the only question a
+    process can answer about its own configuration without a broker running:
+    does the name resolve here? A broker that is merely down is not a fault this
+    node can report at boot — it may come up — but a name with no address in
+    this namespace can never work, and every second spent not saying so is a
+    second of agents restarting against it.
+
+    The case measured on 2026-09-05 (PLAN-351.01): `MQTT_HOST=host.docker.internal`
+    was exported into a shell for the NMOS stack, whose containers are
+    bridge-networked and earn that name with `extra_hosts`. `Node-BareMetal` is
+    `network_mode: host` and has no such entry — correctly, because a container
+    on the host does not need a name for the host. The node came up `degraded`
+    with `mqtt-store` at 22 restarts and `protocols` reporting `unknown`, and
+    the reason was reachable only by reading an exit code.
+    """
+    try:
+        socket.getaddrinfo(host, None)
+    except socket.gaierror as problem:
+        return f"{host!r} does not resolve here ({problem.strerror or problem})"
+    return ""
+
+
+# Measured once, at import, because the answer cannot change under a running
+# process: a container's resolver is fixed for its life. Reported in `/status`
+# beside the host it is about, so the reason travels with the claim.
+BROKER_NAME_FAULT = broker_name_fault(BROKER_HOST)
+
+
+def broker_report() -> dict:
+    """The broker as `/status` states it — and why, when the name cannot work.
+
+    `resolves` is present either way rather than only on failure: a key that
+    appears when something is wrong is a key every reader forgets to check.
+    """
+    report = {"host": BROKER_HOST, "port": BROKER_PORT,
+              "resolves": not BROKER_NAME_FAULT}
+    if BROKER_NAME_FAULT:
+        report["fault"] = BROKER_NAME_FAULT
+    return report
+
 # SECURITY: the status server can start and stop agents, and there is no
 # authentication in front of it. Loopback by default, exactly like the
 # orchestrator's `--bind` — an operator on the box, or a compose port mapping
@@ -434,7 +478,7 @@ class Supervisor:
             "node": supervisor_agent_name(),
             "status": self.health(),
             "startedAt": self.started_at,
-            "broker": {"host": BROKER_HOST, "port": BROKER_PORT},
+            "broker": broker_report(),
             "roster": ROSTER_PATH,
             "agents": [agent.report() for agent in self.agents],
         }
@@ -446,6 +490,15 @@ class Supervisor:
             signal.signal(number, self.on_stop_signal)
 
         self.log("supervisor", f"broker {BROKER_HOST}:{BROKER_PORT}")
+        if BROKER_NAME_FAULT:
+            # Loud, and BEFORE the agents start, because what follows otherwise
+            # is a restart loop whose cause is one `getaddrinfo` away.
+            self.log("supervisor", f"⚠️  BROKER HOST UNUSABLE — {BROKER_NAME_FAULT}")
+            self.log("supervisor",
+                     "    a host-networked node reaches its own broker at 127.0.0.1; "
+                     "`host.docker.internal` is the bridge-networked stacks' name for it "
+                     "and needs an `extra_hosts` entry this node correctly does not have. "
+                     "Set APK_BAREMETAL_MQTT_HOST, not MQTT_HOST. (PLAN-351.01)")
         for agent in self.agents:
             self.log("supervisor",
                      f"{agent.identifier}: {'enabled' if agent.enabled else 'disabled'} — {agent.title}")
