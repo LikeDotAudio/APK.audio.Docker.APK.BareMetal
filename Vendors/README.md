@@ -3,10 +3,11 @@
 Vendor research: the work of finding out how somebody else's device or format
 actually behaves, before that knowledge is a product.
 
-Eight things live here today. Three of them are still research; four have
-already met the exit condition below and are here only because nobody has moved
-them; one is an empty directory. What they have in common, and when one stops
-belonging, is the rest of this file.
+**How many things live here is not written down in this file, and must not be.**
+The opening sentence said "three" when there were eight and "eight" when a ninth
+had arrived; a hand-counted inventory is stale the moment somebody runs `mkdir`.
+`check.sh vendors-exit` holds the count now. What these folders have in common,
+and when one stops belonging, is the rest of this file.
 
 ## Entry condition
 
@@ -33,10 +34,26 @@ or line count or test count, it is:
 Rust crates leave to `backend/ComProtocols/` and become workspace members, which
 is what puts them inside the `comprotocols` lane.
 
-## Where the eight stand
+## The lane that enforces this
 
-Measured 2026-09-04 against the signals above. **A named `check.sh` lane is the
-first signal, and four of the eight now trip it.**
+`check.sh vendors-exit` reads the lane table in `check.sh`, intersects every
+lane's trigger paths with the children of this folder, and **fails when a child
+that no lane named starts being named by one**. Nothing here is judged on
+maturity, line count or test count: the rule is about who is holding on to the
+folder, so the lane table is the whole input.
+
+It is seeded at **4**, not at 0. The four below have already met the exit
+condition; moving them is separate work, one commit each, and a ratchet that
+demanded them all first would gate every session's push on somebody else's
+refactor. What the lane refuses from day one is the fifth. Lower the baseline as
+each folder leaves:
+
+    python3 ".apk.scripts/check_vendors_exit.py" --set-baseline
+
+## Where they stand
+
+The verdicts below are read by a person; the count is read by the lane. Measured
+2026-09-04, re-measured 2026-09-05 when the lane was written.
 
 | Folder | Lane / caller | Verdict |
 |---|---|---|
@@ -47,12 +64,16 @@ first signal, and four of the eight now trip it.**
 | `Google/Chromecast` | none | **Stays.** 2,055 lines and 16 tests, but no lane, no workspace membership, no caller — research by the rule above. See the note below and PLAN-142.02. |
 | `Apple/Discovery:AppleTV` | none | **Stays.** A five-file Rust crate with a `Cargo.toml` and a `config.ini`, not a workspace member. Same shape as the Chromecast case: there is also a shipping `Protocol-AppleTV` crate under `backend/ComProtocols/`. |
 | `NDI/` | none | **Stays.** A ten-file Rust crate — `discovery.rs`, `access.rs`, `validate.rs` — with its own `Cargo.lock`, so it is built alone rather than as a workspace member. Newest arrival. |
-| `Bimstore.com/` | none | **Empty.** Zero files. It is not research, it is a directory nobody deleted. |
+| `PI/` | none | **Stays.** Not in this table until 2026-09-05 — it arrived while the count above said eight, which is the drift this file no longer tries to track by hand. |
 
-Four folders owing a move is not four separate oversights — it is the exit
-condition having no enforcement. Nothing measures this table; it was measured by
-hand, and it will drift again. A lane that fails when a `Vendors/` child is named
-by another lane is the fix, and it does not exist yet.
+`Bimstore.com/` was here and is gone. It held zero files and git had never
+tracked it, so there was nothing to lose from history: an empty directory is not
+research, it is a directory nobody deleted. Removed 2026-09-05 with the owner's
+agreement; this paragraph is the record that the research happened.
+
+Four folders owing a move is not four separate oversights — it was the exit
+condition having no enforcement. `check.sh vendors-exit` is that enforcement.
+The lane counts; this table only explains.
 
 ## Two Chromecast implementations, on two different topic roots
 
