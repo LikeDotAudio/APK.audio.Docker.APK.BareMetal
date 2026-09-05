@@ -115,6 +115,7 @@ members = [
     "Protocol-mqtt",
     "Protocol-ncp",
     "Protocol-nmos",
+    "Protocol-nmos-control",
     "Protocol-osc",
     "Protocol-rest",
     "Protocol-smpte2138",

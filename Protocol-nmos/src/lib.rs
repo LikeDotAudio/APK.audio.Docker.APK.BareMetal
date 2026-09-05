@@ -32,10 +32,10 @@
 //!
 //! # Scope
 //!
-//! Discovery only. The Node/Query/Registration APIs are never called: nothing is
-//! enumerated, registered, or connected. This crate previously declared itself a
-//! stub; that marker is now `discovery-only`, which is the honest description —
-//! IS-04 discovery works, IS-05 connection management does not exist.
+//! Discovery only, BY DESIGN and not by omission: nothing here is enumerated,
+//! registered or connected, and this paragraph is a contract rather than a
+//! to-do. The controller is the sibling crate `apkaudio-nmos-control` — the
+//! HTTP client went there so this one stays what it says. PLAN-319.01.
 
 use mdns_sd::{ServiceDaemon, ServiceEvent};
 use std::collections::{BTreeSet, HashMap};
