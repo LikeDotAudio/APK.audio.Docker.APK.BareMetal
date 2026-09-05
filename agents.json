@@ -17,24 +17,14 @@
     "`restart` is `always`, `on-failure` or `never`. `never` plus `every_seconds`",
     "is the periodic shape: run it, let it exit, run it again on the clock."
   ],
+
   "agents": [
     {
       "id": "orchestrator",
       "title": "Protocol hunters + VISA — the thing that finds the bench",
-      "argv": [
-        "apkaudio-orchestrator",
-        "--bind",
-        "127.0.0.1",
-        "--port",
-        "8000",
-        "--no-build"
-      ],
+      "argv": ["apkaudio-orchestrator", "--bind", "127.0.0.1", "--port", "8000", "--no-build"],
       "working_directory": "/app",
-      "broker": {
-        "kind": "environment",
-        "host": "MQTT_HOST",
-        "port": "MQTT_PORT"
-      },
+      "broker": {"kind": "environment", "host": "MQTT_HOST", "port": "MQTT_PORT"},
       "environment": {},
       "enabled": true,
       "restart": "always",
@@ -48,15 +38,9 @@
     {
       "id": "heartbeat",
       "title": "The bench metronome — phase-locked beats on their own topics",
-      "argv": [
-        "apkaudio-heartbeat"
-      ],
+      "argv": ["apkaudio-heartbeat"],
       "working_directory": "/app",
-      "broker": {
-        "kind": "environment",
-        "host": "APK_MQTT_HOST",
-        "port": "APK_MQTT_PORT"
-      },
+      "broker": {"kind": "environment", "host": "APK_MQTT_HOST", "port": "APK_MQTT_PORT"},
       "environment": {},
       "enabled": false,
       "restart": "always",
@@ -72,18 +56,10 @@
     {
       "id": "komand",
       "title": "GUI intent to vendor SCPI — the definition plane",
-      "argv": [
-        "apkaudio-komand"
-      ],
+      "argv": ["apkaudio-komand"],
       "working_directory": "/app/komand",
-      "broker": {
-        "kind": "environment",
-        "host": "MQTT_HOST",
-        "port": "MQTT_PORT"
-      },
-      "environment": {
-        "KOMAND_REPO_PATH": "/app/Instruments"
-      },
+      "broker": {"kind": "environment", "host": "MQTT_HOST", "port": "MQTT_PORT"},
+      "environment": {"KOMAND_REPO_PATH": "/app/Instruments"},
       "enabled": true,
       "restart": "always",
       "why": [
@@ -95,16 +71,9 @@
     {
       "id": "mqtt-exchange",
       "title": "MQTT hardware and manager exchange — bus to SQLite",
-      "argv": [
-        "python3",
-        "/app/BareMetal/Storage:MQTT/mqtt_agent.py"
-      ],
+      "argv": ["python3", "/app/BareMetal/Storage:MQTT/mqtt_agent.py"],
       "working_directory": "/app/BareMetal/Storage:MQTT",
-      "broker": {
-        "kind": "argv",
-        "host": "--broker",
-        "port": "--port"
-      },
+      "broker": {"kind": "argv", "host": "--broker", "port": "--port"},
       "environment": {},
       "enabled": true,
       "restart": "always",
@@ -119,50 +88,35 @@
     {
       "id": "mqtt-store",
       "title": "MQTT bus to SQLite — the standing record",
-      "argv": [
-        "python3",
-        "/app/BareMetal/Storage:MQTT/mqtt_db_manager.py",
-        "--listen"
-      ],
+      "argv": ["python3", "/app/BareMetal/Storage:MQTT/mqtt_db_manager.py", "--listen"],
       "working_directory": "/app/BareMetal/Storage:MQTT",
-      "broker": {
-        "kind": "argv",
-        "host": "--broker",
-        "port": "--port"
-      },
+      "broker": {"kind": "argv", "host": "--broker", "port": "--port"},
       "environment": {},
       "enabled": true,
       "restart": "always",
       "why": [
-        "THE WRITER THE ROSTER ALREADY DESCRIBED AND DID NOT RUN. mqtt-exchange's",
-        "own note says 'mqtt_agent.py itself only bridges the bus; mqtt_db_manager.py",
-        "is what opens that file' — and mqtt_db_manager.py was in nobody's argv, so",
-        "mqtt_exchange.db stopped growing on 2026-08-30 and every reader of it has",
-        "been reading a month-old tape while the bus ran. This entry is the --listen",
-        "half: it subscribes to '#' and writes mqtt_logs.",
-        "IT SUBSCRIBES TO EVERYTHING, INCLUDING WHAT THIS NODE PUBLISHES. That is",
-        "the loop the protocol census rides: the census publishes its verdicts under",
+        "THE WRITER THE ROSTER ALREADY DESCRIBED AND DID NOT RUN. The note above says",
+        "'mqtt_agent.py itself only bridges the bus; mqtt_db_manager.py is what opens",
+        "that file' — and mqtt_db_manager.py was in nobody's argv, so mqtt_exchange.db",
+        "stopped growing on 2026-08-30 and every reader of it has been reading a",
+        "month-old tape while the bus ran. This entry is the --listen half: it",
+        "subscribes to '#' and writes mqtt_logs.",
+        "IT SUBSCRIBES TO EVERYTHING, INCLUDING WHAT THIS NODE PUBLISHES. That is the",
+        "loop the protocol census rides: the census publishes its verdicts under",
         "APK.audio/System/Census, this agent stores them, and the record thickens",
         "every time the node speaks about itself.",
-        "UNBOUNDED. config.ini declares log_retention_days = 30 and NOTHING PRUNES",
-        "— mqtt_db_manager has no delete path. On a busy bench mqtt_logs grows",
-        "without limit on the state volume; that is a real bill and it is stated",
-        "here rather than discovered as a full disk."
+        "UNBOUNDED. config.ini declares log_retention_days = 30 and NOTHING PRUNES —",
+        "mqtt_db_manager has no delete path. On a busy bench mqtt_logs grows without",
+        "limit on the state volume; that is a real bill and it is stated here rather",
+        "than discovered as a full disk."
       ]
     },
     {
       "id": "desktop-monitor",
       "title": "Host telemetry — CPU, RAM, disks, network, temperatures, uptime",
-      "argv": [
-        "python3",
-        "/app/BareMetal/Monitor Probes/Linux Desktop Monitor/linux_desktop_monitor.py"
-      ],
+      "argv": ["python3", "/app/BareMetal/Monitor Probes/Linux Desktop Monitor/linux_desktop_monitor.py"],
       "working_directory": "/app/BareMetal/Monitor Probes/Linux Desktop Monitor",
-      "broker": {
-        "kind": "argv",
-        "host": "--broker",
-        "port": "--port"
-      },
+      "broker": {"kind": "argv", "host": "--broker", "port": "--port"},
       "environment": {},
       "enabled": true,
       "restart": "always",
@@ -176,16 +130,9 @@
     {
       "id": "spacenavigator",
       "title": "3Dconnexion SpaceNavigator — six axes and two buttons on the bus",
-      "argv": [
-        "python3",
-        "/app/BareMetal/Monitor Probes/SpaceNavigator/spacenavigator_probe.py"
-      ],
+      "argv": ["python3", "/app/BareMetal/Monitor Probes/SpaceNavigator/spacenavigator_probe.py"],
       "working_directory": "/app/BareMetal/Monitor Probes/SpaceNavigator",
-      "broker": {
-        "kind": "argv",
-        "host": "--broker",
-        "port": "--port"
-      },
+      "broker": {"kind": "argv", "host": "--broker", "port": "--port"},
       "environment": {},
       "enabled": false,
       "restart": "on-failure",
@@ -201,17 +148,9 @@
     {
       "id": "interfaces-report",
       "title": "Every physical I/O path this box has — one frame per kind",
-      "argv": [
-        "python3",
-        "/app/BareMetal/Manager.py",
-        "interfaces",
-        "--out",
-        "/var/lib/apkaudio/interfaces"
-      ],
+      "argv": ["python3", "/app/BareMetal/Manager.py", "interfaces", "--out", "/var/lib/apkaudio/interfaces"],
       "working_directory": "/app/BareMetal",
-      "broker": {
-        "kind": "none"
-      },
+      "broker": {"kind": "none"},
       "environment": {},
       "enabled": true,
       "restart": "never",
