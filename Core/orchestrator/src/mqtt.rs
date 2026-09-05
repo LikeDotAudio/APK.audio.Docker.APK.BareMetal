@@ -49,7 +49,7 @@ pub fn publish_protocol_configs(
     }
 
     // EVERY MODULE FOLDER THIS NODE CARRIES, at both depths, resolved by what a
-    // directory holds rather than by what it is called. See `broker::node_dir`
+    // directory holds rather than by what it is called. See `broker::node_directory`
     // for the year this took to be worth saying: the level this used to name
     // (`<stack>/backend/ComProtocols`) dissolved on 2026-09-04 and the guard
     // below printed its own failure on every boot for a day while nothing on the
@@ -59,7 +59,7 @@ pub fn publish_protocol_configs(
     if modules.is_empty() {
         println!(
             "🛑 [MQTT] {} holds no readable module crate (expected `<Kind><sep><token>/config.ini`); published nothing.",
-            crate::broker::node_dir(root).display()
+            crate::broker::node_directory(root).display()
         );
         return;
     }
@@ -206,12 +206,12 @@ pub fn publish_protocol_configs(
 /// module's, and defaulting put a retained `status = online` on the bus under a
 /// name nothing else used. Which of two duplicate folders survives is a naming
 /// decision plus a deletion, and it is not this function's to make quietly.
-fn module_topic<'a>(conf: &'a Ini, proto: &str) -> Option<(&'a str, String)> {
-    let token = conf
+fn module_topic<'a>(configuration: &'a Ini, proto: &str) -> Option<(&'a str, String)> {
+    let token = configuration
         .iter()
         .filter_map(|(section, _)| section)
         .find(|section| section.eq_ignore_ascii_case(proto))?;
-    let topic = conf
+    let topic = configuration
         .section(Some(token))
         .and_then(|section| section.get("topic"))
         .map(str::to_string)
@@ -330,8 +330,8 @@ mod tests {
     /// casing missed and the default addressed a topic no device was ever under.
     #[test]
     fn the_spelling_comes_from_the_section_and_not_from_the_folder() {
-        let conf = Ini::load_from_str("[aes70]\nenabled = true\n").unwrap();
-        let (token, topic) = module_topic(&conf, "AES70").unwrap();
+        let configuration = Ini::load_from_str("[aes70]\nenabled = true\n").unwrap();
+        let (token, topic) = module_topic(&configuration, "AES70").unwrap();
         assert_eq!(token, "aes70");
         assert_eq!(topic, "APK.audio/System/Protocols/aes70");
     }
@@ -339,8 +339,8 @@ mod tests {
     /// A declared `topic` still wins; the section only decides the default.
     #[test]
     fn a_declared_topic_is_read_now_that_the_section_is_found() {
-        let conf = Ini::load_from_str("[ptp]\ntopic = APK.audio/System/Protocols/ptp\n").unwrap();
-        assert_eq!(module_topic(&conf, "PTP").unwrap().1, "APK.audio/System/Protocols/ptp");
+        let configuration = Ini::load_from_str("[ptp]\ntopic = APK.audio/System/Protocols/ptp\n").unwrap();
+        assert_eq!(module_topic(&configuration, "PTP").unwrap().1, "APK.audio/System/Protocols/ptp");
     }
 
     /// `Audio:MILAN/config.ini` holds `[avb]`, verbatim, because the folder is a
@@ -348,8 +348,8 @@ mod tests {
     /// `status = online` on the bus under a name nothing else used.
     #[test]
     fn a_folder_that_no_section_names_is_not_published_at_all() {
-        let conf = Ini::load_from_str("[avb]\nenabled = true\n").unwrap();
-        assert!(module_topic(&conf, "MILAN").is_none());
+        let configuration = Ini::load_from_str("[avb]\nenabled = true\n").unwrap();
+        assert!(module_topic(&configuration, "MILAN").is_none());
     }
 
     /// AGAINST THE REAL TREE, because every unit above agrees with itself about
@@ -367,13 +367,13 @@ mod tests {
         for path in &modules {
             let folder = path.file_name().unwrap().to_str().unwrap();
             let proto = crate::broker::protocol_token(folder).unwrap();
-            let conf = Ini::load_from_file(path.join("config.ini")).unwrap();
-            let Some((token, topic)) = module_topic(&conf, proto) else {
+            let configuration = Ini::load_from_file(path.join("config.ini")).unwrap();
+            let Some((token, topic)) = module_topic(&configuration, proto) else {
                 continue; // skipped, and `publish_protocol_configs` says so out loud
             };
             published += 1;
             assert!(
-                conf.iter().any(|(section, _)| section == Some(token)),
+                configuration.iter().any(|(section, _)| section == Some(token)),
                 "{folder} publishes to {topic} under a name its config.ini does not declare"
             );
             assert!(

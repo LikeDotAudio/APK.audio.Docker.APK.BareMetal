@@ -189,7 +189,7 @@ is given. --local-only keeps the whole run on the bench.",
 /// `protocol_census.read_tree` applies, and the reason the census could read the
 /// tree on a bench where the publisher could not. A directory that kept the name
 /// and lost the crates therefore loses to one that has them.
-pub fn node_dir(root: &Path) -> PathBuf {
+pub fn node_directory(root: &Path) -> PathBuf {
     [
         root.to_path_buf(),
         root.join("APK:BareMetal"),
@@ -250,7 +250,7 @@ pub fn module_dirs(root: &Path) -> Vec<PathBuf> {
         out.append(&mut found);
     }
 
-    let node = node_dir(root);
+    let node = node_directory(root);
     let mut modules = Vec::new();
     modules_in(&node, &mut modules);
 
@@ -371,7 +371,7 @@ pub fn endpoints_from_ini(root: &Path) -> (Endpoint, Option<Endpoint>) {
     let mut public = None;
 
     let Some(path) = protocol_crate_dir(root, "mqtt").map(|d| d.join("config.ini")) else {
-        println!("\u{2139}\u{fe0f}  [BROKER] no mqtt module crate under {}; using the loopback.", node_dir(root).display());
+        println!("\u{2139}\u{fe0f}  [BROKER] no mqtt module crate under {}; using the loopback.", node_directory(root).display());
         return (local, public);
     };
 
@@ -622,7 +622,7 @@ mod ini_reading_tests {
         assert!(
             !modules.is_empty(),
             "{} holds no module crate -- this test is asserting against the real tree",
-            node_dir(&root).display()
+            node_directory(&root).display()
         );
 
         let mut found = 0usize;
@@ -659,7 +659,7 @@ mod ini_reading_tests {
     #[test]
     fn the_root_is_the_repository_and_not_the_directory_this_was_started_in() {
         let working = std::env::current_dir().unwrap();
-        if holds_a_module(&node_dir(&working)) {
+        if holds_a_module(&node_directory(&working)) {
             // Started from the repository root, so both answers agree and there
             // is nothing here to tell apart. Not a failure -- the launcher is
             // simply not the one this test is about.
@@ -668,9 +668,9 @@ mod ini_reading_tests {
         let root = repository_root();
         assert_ne!(root, working);
         assert!(
-            holds_a_module(&node_dir(&root)),
+            holds_a_module(&node_directory(&root)),
             "{} holds no module crate; the root did not survive the launch",
-            node_dir(&root).display()
+            node_directory(&root).display()
         );
     }
 
@@ -731,20 +731,20 @@ mod ini_reading_tests {
         let node = directory.join("APK:BareMetal");
         std::fs::create_dir_all(node.join("Protocol-mqtt")).unwrap();
         std::fs::write(node.join("Protocol-mqtt/config.ini"), "[mqtt]\n").unwrap();
-        assert_eq!(node_dir(&directory), node);
+        assert_eq!(node_directory(&directory), node);
 
         // The same tree one stack across, which is where a checkout keeps it.
         let split = scratch("node-dir-split");
         let across = split.join("APK:DOCKERS/APK:BareMetal/Protocol-mqtt");
         std::fs::create_dir_all(&across).unwrap();
         std::fs::write(across.join("config.ini"), "[mqtt]\n").unwrap();
-        assert_eq!(node_dir(&split), split.join("APK:DOCKERS/APK:BareMetal"));
+        assert_eq!(node_directory(&split), split.join("APK:DOCKERS/APK:BareMetal"));
 
         // A folder with the right name and no crates in it loses to nothing --
         // there is no better candidate -- but it must not read as populated.
         let empty = scratch("node-dir-empty");
         std::fs::create_dir_all(empty.join("APK:BareMetal/backend/ComProtocols")).unwrap();
-        assert!(!holds_a_module(&node_dir(&empty)));
+        assert!(!holds_a_module(&node_directory(&empty)));
 
         for directory in [directory, split, empty] {
             let _ = std::fs::remove_dir_all(&directory);
