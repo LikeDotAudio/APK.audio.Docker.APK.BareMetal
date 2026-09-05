@@ -1042,7 +1042,7 @@ def publish_to_broker(records, registry, timeout=4.0):
 # the komand at run time, so correcting a command in the catalogue corrects the
 # test and there is never a second copy to keep in step.
 #
-# Note `Visa Instruments/DMM` is a SYMLINK into APK:Libraries. Every path here
+# Note `Instruments:VISA/DMM` held the real files since 2026-09-05. Every path here
 # is opened rather than walked, because `find` without -L returns nothing at all.
 
 # THREE `..`, NOT ONE, AND THE COUNT IS THE WHOLE FRAGILITY. This file used to

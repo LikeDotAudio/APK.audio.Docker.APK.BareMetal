@@ -71,7 +71,7 @@ COPY ["APK:DOCKERS/APK:BareMetal", "./APK_BareMetal"]
 # Protocol-visa embeds the device knowledge base at COMPILE time, so that a
 # binary running anywhere still recognises an instrument with no on-disk copy.
 # A tree without it does not fail at runtime — it fails to build.
-COPY APK:DOCKERS/APK:audio:WebPortal/APK:Libraries/Instruments/_komand/knownDevices.json ./APK:Libraries/Instruments/_komand/knownDevices.json
+COPY APK:DOCKERS/APK:BareMetal/Instruments:VISA/_komand/knownDevices.json ./Instruments:VISA/_komand/knownDevices.json
 
 # Three binaries, two workspaces, one build stage. komand is its own workspace
 # (its Cargo.toml says why), so it needs its own invocation rather than a -p.
@@ -180,7 +180,12 @@ COPY APK:DOCKERS/APK:BareMetal/build_container.py ./BareMetal/build_container.py
 # The instrument panel template library, and the KOMAND definition tree — the
 # same directory serves both. instruments.rs stamps one panel instance per
 # discovered device from it; without it every instrument tab is silently empty.
-COPY APK:DOCKERS/APK:audio:WebPortal/APK:Libraries/Instruments ./Instruments
+#
+# The BENCH ONLY. The twelve protocol families that used to sit beside it are
+# each in the crate that speaks their protocol now, and `template_roots` reaches
+# them through the crate COPYs above — so a `gui/` folder arriving here is not
+# optional decoration, it is half the console set.
+COPY APK:DOCKERS/APK:BareMetal/Instruments:VISA ./Instruments
 
 # Gui_Frames only — see the note at the top of this file.
 #

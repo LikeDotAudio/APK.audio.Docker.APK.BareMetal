@@ -123,13 +123,21 @@ Whether it joins the bus is open. PLAN-136.02.
 
 13 classes — `Counter`, `DAQ`, `Distortion`, `DMM`, `Generator`, `LCR`, `Load`,
 `Oscilloscope`, `Power`, `Router`, `SMU`, `Spectrum`, `VNA` — plus `manifest.json`,
-`_datasets/` and `_komand/`. Every class is a symlink into
-`APK:audio:WebPortal/APK:Libraries/Instruments/`; only `manifest.json` and
-`_komand/CommandList.csv` are real files here. `check.sh binding` fails when the
-symlinks and `manifest.json` disagree about what exists.
+`_datasets/` and `_komand/`. **Real files, all of them, since 2026-09-05.** They
+were symlinks into `APK:audio:WebPortal/APK:Libraries/Instruments/` — a folder on
+the front-end side of the checkout that no front-end file ever read. `check.sh
+binding` fails when the tree and `manifest.json` disagree about what exists.
+
+**The bench, and only the bench.** Twelve protocol families used to sit beside
+these thirteen: `dante`, `nmos`, `ptp`, `avb`, `sap`, `ravenna`, `dnssd`,
+`printers`, `midi`, `chromecast`, `appletv`, `dante_channels`. Each is now in
+the crate that speaks its protocol, under `<crate>/gui/<family>/<family>.json`
+beside a `gui/manifest.json` declaring its tab and tree. The orchestrator's
+`template_roots` merges every one of them with this manifest into one table, so
+a family is declared exactly once, by the code that talks to it.
 
 The talker/listener model moved into the hub on 2026-08-29 and is
-[MANUAL PROCESSED - TALKER_LISTENER.md](../../APK:Documentation/003_Manual%20and%20Artifacts/APK:Libraries/Instruments/MANUAL%20PROCESSED%20-%20TALKER_LISTENER.md).
+[MANUAL PROCESSED - TALKER_LISTENER.md](../../APK:Documentation/003_Manual%20and%20Artifacts/APK%3ALibraries/Instruments/MANUAL%20PROCESSED%20-%20TALKER_LISTENER.md).
 
 ### `MQTT Data base/`
 

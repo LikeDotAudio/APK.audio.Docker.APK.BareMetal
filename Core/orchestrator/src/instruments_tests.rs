@@ -55,12 +55,58 @@ fn repository_root() -> PathBuf {
 
 /// The instrument library that ships, resolved the way the binary resolves it.
 ///
-/// Not `<root>/APK:Libraries/Instruments`: the tree is a stack across the
+/// Not a restated `<root>/…/Instruments:VISA`: the tree is a stack across the
 /// `APK:DOCKERS/` split from the root, and a symlink built by restating the
 /// path pointed at nothing — which reads here as a device that produced no
 /// console, not as a link that could not be followed.
 fn shipped_library() -> PathBuf {
     crate::library_root(&repository_root())
+}
+
+/// Stage every shipped control surface under a temporary root, and return it.
+///
+/// Every surface, not just the VISA bench: a family's panel lives in the crate
+/// that speaks its protocol, so a fixture holding only `Instruments:VISA` sees
+/// thirteen families where the binary sees twenty-five, and every console test
+/// passes by having nothing to build.
+///
+/// The `gui/` DIRECTORIES ALONE, not the crates around them, and this is the
+/// point of the function rather than an optimisation. Linking whole crates puts
+/// a `config.ini` in the staged tree, `broker::node_directory` then recognises
+/// it as the node, and `merge_roster` reads the bench's real 55 devices into a
+/// fixture that asserts on a count of one. A test that builds the shipped
+/// templates must not also inherit the shipped ROSTER.
+///
+/// Symlinked rather than copied so the test reads the templates that ship.
+fn stage_baremetal(temporary: &Path) -> PathBuf {
+    let source = crate::baremetal_root(&repository_root());
+    let staged = temporary.join("APK:DOCKERS").join("APK:BareMetal");
+    std::fs::create_dir_all(&staged).unwrap();
+    std::os::unix::fs::symlink(shipped_library(), staged.join("Instruments:VISA")).unwrap();
+
+    let mut link = |relative: &Path| {
+        let target = staged.join(relative);
+        std::fs::create_dir_all(target.parent().unwrap()).unwrap();
+        std::os::unix::fs::symlink(source.join(relative), target).unwrap();
+    };
+    for entry in std::fs::read_dir(&source).unwrap().flatten() {
+        let name = entry.file_name();
+        if !entry.path().is_dir() { continue }
+        if name == "Vendors" {
+            for vendor in std::fs::read_dir(entry.path()).unwrap().flatten() {
+                // `Vendors/` holds a README beside the eight folders.
+                if !vendor.path().is_dir() { continue }
+                for inner in std::fs::read_dir(vendor.path()).unwrap().flatten() {
+                    if inner.path().join("gui").is_dir() {
+                        link(&Path::new("Vendors").join(vendor.file_name()).join(inner.file_name()).join("gui"));
+                    }
+                }
+            }
+        } else if entry.path().join("gui").is_dir() {
+            link(&Path::new(&name).join("gui"));
+        }
+    }
+    staged
 }
 
 fn cast_device() -> Device {
@@ -78,11 +124,12 @@ fn the_library_is_found_by_its_current_name_and_its_container_name() {
     let temporary = std::env::temp_dir().join(format!("oa-lib-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&temporary);
 
-    // A source checkout after the reorg.
-    std::fs::create_dir_all(temporary.join("APK:Libraries").join("Instruments")).unwrap();
+    // A source checkout: the bench sits beside the crates that read it.
+    let checkout = temporary.join("APK:DOCKERS").join("APK:BareMetal").join("Instruments:VISA");
+    std::fs::create_dir_all(&checkout).unwrap();
     assert_eq!(
         crate::library_root(&temporary),
-        temporary.join("APK:Libraries").join("Instruments"),
+        checkout,
         "the current name must win on a source checkout",
     );
 
@@ -183,13 +230,7 @@ fn a_discovered_cast_device_gets_a_console_that_can_drive_it() {
     let temporary = std::env::temp_dir().join(format!("oa-console-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&temporary);
     std::fs::create_dir_all(temporary.join("APK:FrontEnd").join("Gui_Frames")).unwrap();
-    // Symlinked, not copied: the test must read the library that ships.
-    std::fs::create_dir_all(temporary.join("APK:Libraries")).unwrap();
-    std::os::unix::fs::symlink(
-        shipped_library(),
-        temporary.join("APK:Libraries").join("Instruments"),
-    )
-    .unwrap();
+    stage_baremetal(&temporary);
 
     let (panels, built) = build(&temporary, &[cast_device()]);
     assert_eq!(built, 1, "the Cast device produced no console");
@@ -231,8 +272,8 @@ fn every_authored_device_family_actually_stamps_a_console() {
     // produces no console and says so in a log nobody is reading. This is
     // the check that turns that into a failing test.
     let root = repository_root();
-    let manifest = read_panel(&template_root(&root).join("manifest.json"))
-        .expect("the instrument library must carry a manifest");
+    let manifest = read_manifest(&root)
+        .expect("some manifest.json must declare at least one family");
     let families: Vec<String> = manifest
         .as_object()
         .unwrap()
@@ -245,12 +286,7 @@ fn every_authored_device_family_actually_stamps_a_console() {
     let temporary = std::env::temp_dir().join(format!("oa-families-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&temporary);
     std::fs::create_dir_all(temporary.join("APK:FrontEnd").join("Gui_Frames")).unwrap();
-    std::fs::create_dir_all(temporary.join("APK:Libraries")).unwrap();
-    std::os::unix::fs::symlink(
-        shipped_library(),
-        temporary.join("APK:Libraries").join("Instruments"),
-    )
-    .unwrap();
+    stage_baremetal(&temporary);
 
     let devices: Vec<Device> = families
         .iter()
@@ -312,12 +348,7 @@ fn a_bench_instrument_gets_a_console_and_keeps_its_bench_tab() {
     let temporary = std::env::temp_dir().join(format!("oa-bothtrees-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&temporary);
     std::fs::create_dir_all(temporary.join("APK:FrontEnd").join("Gui_Frames")).unwrap();
-    std::fs::create_dir_all(temporary.join("APK:Libraries")).unwrap();
-    std::os::unix::fs::symlink(
-        shipped_library(),
-        temporary.join("APK:Libraries").join("Instruments"),
-    )
-    .unwrap();
+    stage_baremetal(&temporary);
 
     let resource = "TCPIP::1.1.1.1::gpib7,4::INSTR";
     let (_, built) = build(

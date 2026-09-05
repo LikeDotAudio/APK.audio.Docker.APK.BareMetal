@@ -65,8 +65,67 @@ pub struct Device {
     pub write_topic: String,
 }
 
-fn template_root(root: &Path) -> PathBuf {
-    crate::library_root(root)
+/// Every root a family's authored files may live under, VISA bench first.
+///
+/// A family is declared and drawn by the crate that speaks its protocol:
+/// `Audio:Dante/gui/dante/dante.json` beside `Audio:Dante/src/`. The VISA bench
+/// is the one root holding many families, because one crate drives all thirteen
+/// of them over one transport. So this is a stack rather than a path, and the
+/// order is precedence: a name that exists in two roots resolves to the bench.
+///
+/// Rebuilt per call rather than cached. It is two `read_dir`s against a tree of
+/// forty entries, run a handful of times per build pass, and a cache here would
+/// mean a crate added mid-session draws nothing until a restart — the exact
+/// failure mode `library_root` was written to end.
+fn template_roots(root: &Path) -> Vec<PathBuf> {
+    let mut roots = vec![crate::library_root(root)];
+    let baremetal = crate::baremetal_root(root);
+    // `<crate>/gui` and `Vendors/<vendor>/<crate>/gui` — two depths, because the
+    // eight third-party folders keep their own crates one level further down.
+    let mut crates: Vec<PathBuf> = Vec::new();
+    if let Ok(entries) = std::fs::read_dir(&baremetal) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if !path.is_dir() { continue }
+            if path.file_name().is_some_and(|n| n == "Vendors") {
+                if let Ok(vendors) = std::fs::read_dir(&path) {
+                    for vendor in vendors.flatten() {
+                        if let Ok(inner) = std::fs::read_dir(vendor.path()) {
+                            crates.extend(inner.flatten().map(|e| e.path()).filter(|p| p.is_dir()));
+                        }
+                    }
+                }
+            } else {
+                crates.push(path);
+            }
+        }
+    }
+    crates.sort();
+    roots.extend(crates.into_iter().map(|c| c.join("gui")).filter(|g| g.is_dir()));
+    roots
+}
+
+/// Where a family's own files are, or None if no root declares it.
+fn template_root_for(root: &Path, itype: &str) -> Option<PathBuf> {
+    template_roots(root).into_iter().find(|r| r.join(itype).is_dir())
+}
+
+/// Every family declaration, merged across the roots in `template_roots` order.
+///
+/// One table keyed by device type, exactly as the single `manifest.json` was
+/// before the families moved into their crates — so `build` still asks it one
+/// question per device. A family declared twice keeps the first root's entry,
+/// which is the bench, and `check.sh binding` is what holds the set honest.
+fn read_manifest(root: &Path) -> Option<Value> {
+    let mut merged = serde_json::Map::new();
+    for base in template_roots(root) {
+        let Some(Value::Object(entries)) = read_panel(&base.join("manifest.json")) else { continue };
+        for (key, value) in entries {
+            if key.starts_with('_') { continue }
+            merged.entry(key).or_insert(value);
+        }
+    }
+    (!merged.is_empty()).then(|| Value::Object(merged))
 }
 
 fn komand_root(root: &Path) -> PathBuf {
@@ -458,9 +517,13 @@ fn prepare(
 
 /// Path of one of an instrument's two authored files.
 fn template(root: &Path, itype: &str, suffix: &str) -> PathBuf {
-    template_root(root)
-        .join(itype)
-        .join(format!("{itype}{suffix}.json"))
+    let leaf = |base: PathBuf| base.join(itype).join(format!("{itype}{suffix}.json"));
+    // The fallback keeps the RETURN TYPE a path rather than an Option: callers
+    // read it and treat "not there" as "not authored", which is the same answer
+    // an undeclared family gave when there was one root.
+    template_root_for(root, itype)
+        .map(leaf)
+        .unwrap_or_else(|| leaf(crate::library_root(root)))
 }
 
 /// Load one authored panel, or None if it isn't one.
@@ -1107,9 +1170,9 @@ pub fn build(root: &Path, devices: &[Device]) -> (usize, usize) {
     let mut roster = merge_roster(root, &visa);
     roster.extend(others);
     let devices = &roster[..];
-    let manifest_path = template_root(root).join("manifest.json");
-    let Some(manifest) = read_panel(&manifest_path) else {
-        println!("[instrument-gui] no manifest at {}", manifest_path.display());
+    let Some(manifest) = read_manifest(root) else {
+        println!("[instrument-gui] no family declared by any manifest.json under {} \
+                  or the BareMetal crates", crate::library_root(root).display());
         return (0, 0);
     };
     let caps = load_capabilities(root);
@@ -1265,7 +1328,7 @@ fn first_field(fields: &Fields, keys: &[&str]) -> Option<String> {
 /// anyone has AUTHORED a console for its kind — an unauthored family is
 /// reported and skipped, the same way an unauthored instrument type is.
 pub fn devices_from_collected(root: &Path, collected: &Collected) -> Vec<Device> {
-    let manifest = read_panel(&template_root(root).join("manifest.json"));
+    let manifest = read_manifest(root);
     let authored = |key: &str| manifest.as_ref().and_then(|m| m.get(key)).is_some();
     let mut devices = Vec::new();
     let mut unauthored: BTreeSet<String> = BTreeSet::new();

@@ -190,13 +190,16 @@ pub fn frontend_root(root: &Path) -> PathBuf {
         .unwrap_or_else(|| root.join("FrontEnd"))
 }
 
-/// The instrument library this process reads: `<root>/APK:Libraries/Instruments`
-/// on a source checkout, `<root>/Instruments` in the container.
+/// The bench instrument library this process reads:
+/// `<root>/APK:DOCKERS/APK:BareMetal/Instruments:VISA` on a source checkout,
+/// `<root>/Instruments` in the container.
 ///
-/// The same rename that moved `FrontEnd/` caught this tree too — it is now
-/// `APK:Libraries/Instruments/` — and the container still lands it at
-/// `/app/Instruments` because that is where the Dockerfile copies it. Both are
-/// real layouts, so both are tried, current name first.
+/// This tree holds the VISA bench and nothing else. It used to hold twelve
+/// protocol families beside it under `APK:Libraries/Instruments` — a folder on
+/// the front-end side of the checkout that no front-end file ever read. The
+/// only readers were here and in `Protocol-visa`, so the bytes now sit beside
+/// the code that reads them, and each protocol family sits in the crate that
+/// speaks its protocol. `template_roots` is what reaches those.
 ///
 /// It is resolved rather than hard-coded for the reason `frontend_root` is, and
 /// this tree had already proved the point the harder way: joining the pre-reorg
@@ -205,10 +208,23 @@ pub fn frontend_root(root: &Path) -> PathBuf {
 /// healthy. A missing template library is not an error anyone sees — it is a
 /// tab that is simply empty.
 pub fn library_root(root: &Path) -> PathBuf {
-    ["APK:Libraries/Instruments", "Instruments"]
+    [
+        "APK:DOCKERS/APK:BareMetal/Instruments:VISA",
+        "APK:BareMetal/Instruments:VISA",
+        "Instruments:VISA",
+        "Instruments",
+    ]
+    .into_iter()
+    .find_map(|name| tree_in_root(root, name))
+    .unwrap_or_else(|| root.join("Instruments"))
+}
+
+/// The BareMetal tree, whose crates carry their own control surfaces.
+pub fn baremetal_root(root: &Path) -> PathBuf {
+    ["APK:DOCKERS/APK:BareMetal", "APK:BareMetal"]
         .into_iter()
         .find_map(|name| tree_in_root(root, name))
-        .unwrap_or_else(|| root.join("Instruments"))
+        .unwrap_or_else(|| root.join("APK:BareMetal"))
 }
 
 

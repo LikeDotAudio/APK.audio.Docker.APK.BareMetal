@@ -13,7 +13,7 @@ struct DeviceInfo {
 /// The on-disk copy wins when found, so devices can be added without
 /// recompiling.
 ///
-/// The source file is `APK:Libraries/Instruments/_komand/knownDevices.json`, and
+/// The source file is `APK:BareMetal/Instruments:VISA/_komand/knownDevices.json`, and
 /// it is the ONE copy: a second one beside this crate is one edit away from a
 /// discovery table and a command table disagreeing about what an instrument is.
 ///
@@ -34,8 +34,8 @@ fn load_kb() -> HashMap<String, DeviceInfo> {
     // build context. Missing everywhere is not an error here: EMBEDDED_KB is the
     // fallback, and it is always present.
     const ON_DISK: [&str; 2] = [
-        "APK:Libraries/Instruments/_komand/knownDevices.json",
-        "APK:DOCKERS/APK:audio:WebPortal/APK:Libraries/Instruments/_komand/knownDevices.json",
+        "Instruments:VISA/_komand/knownDevices.json",
+        "APK:DOCKERS/APK:BareMetal/Instruments:VISA/_komand/knownDevices.json",
     ];
     let mut candidates: Vec<std::path::PathBuf> = Vec::new();
     if let Ok(mut dir) = std::env::current_dir() {

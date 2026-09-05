@@ -1,7 +1,7 @@
 //! The repository trees this process serves over HTTP beside the front end,
 //! and the one thing that makes the repository's own names survive a URL.
 //!
-//! Owns `APK:OS`, `APK:Softapps` and `APK:Libraries`: where each is on disk,
+//! Owns `APK:OS`, `APK:Softapps` and `APK:BareMetal`: where each is on disk,
 //! what it is mounted at, and the rewrite that lets a link keep the colon. The
 //! front end is NOT here -- it is `main`'s fallback `ServeDir`, one directory
 //! rather than a sibling mount, and `rewrite_repository_prefix` must go on
@@ -61,10 +61,15 @@ pub fn softapps_root(root: &Path) -> PathBuf {
 ///
 /// `rewrite_repository_prefix` below is what keeps the repository's own names working
 /// in a URL anyway.
+/// `APK:BareMetal` replaced `APK:Libraries` here on 2026-09-05. The tree it
+/// served held one directory — `Instruments/` — whose readers were all in this
+/// binary and in `Protocol-visa`; the bytes moved beside them, and the mount
+/// followed rather than being dropped, because the panels a browser fetches are
+/// still files under a crate's `gui/`.
 const SERVED_TREES: [(&str, &str); 3] = [
     ("APK:OS", "/OS"),
     ("APK:Softapps", "/Softapps"),
-    ("APK:Libraries", "/Libraries"),
+    ("APK:BareMetal", "/BareMetal"),
 ];
 
 /// Rewrite `/APK:OS/…` to `/OS/…` before the router sees it — and `/APK%3AOS/…`
@@ -138,7 +143,7 @@ mod serve_tests {
     #[test]
     fn each_tree_goes_to_its_own_mount() {
         assert_eq!(rewrite_repository_prefix("/APK:Softapps/TOUCH/").as_deref(), Some("/Softapps/TOUCH/"));
-        assert_eq!(rewrite_repository_prefix("/APK:Libraries/Instruments/").as_deref(), Some("/Libraries/Instruments/"));
+        assert_eq!(rewrite_repository_prefix("/APK:BareMetal/Instruments:VISA/").as_deref(), Some("/BareMetal/Instruments:VISA/"));
     }
 
     #[test]

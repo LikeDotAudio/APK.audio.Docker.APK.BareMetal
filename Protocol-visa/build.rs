@@ -1,11 +1,11 @@
 //! Locates the instrument knowledge base and stages it for `include_str!`.
 //!
 //! `knownDevices.json` lives outside this crate, and the number of `..` between
-//! the two differs per layout: in a checkout it is under
-//! `APK:DOCKERS/APK:audio:WebPortal/APK:Libraries/`, while the container image
-//! flattens the backend into `/src/APK_BareMetal/` and stages the file at
-//! `/src/APK:Libraries/`. A literal relative path in the source is therefore
-//! correct in at most one of them, and wrong at COMPILE time in the other.
+//! the two differs per layout: in a checkout it is one level up, in
+//! `APK:BareMetal/Instruments:VISA/`, while the container image flattens the
+//! backend and stages the file at a different depth. A literal relative path in
+//! the source is therefore correct in at most one of them, and wrong at COMPILE
+//! time in the other.
 //!
 //! So the path is discovered instead of counted: walk up from this crate and
 //! take the first ancestor holding the file under either known prefix, then copy
@@ -18,8 +18,8 @@ use std::path::PathBuf;
 
 /// Where the knowledge base sits relative to an ancestor directory.
 const SUFFIXES: [&str; 2] = [
-    "APK:Libraries/Instruments/_komand/knownDevices.json",
-    "APK:DOCKERS/APK:audio:WebPortal/APK:Libraries/Instruments/_komand/knownDevices.json",
+    "Instruments:VISA/_komand/knownDevices.json",
+    "APK:DOCKERS/APK:BareMetal/Instruments:VISA/_komand/knownDevices.json",
 ];
 
 fn main() {
