@@ -1033,7 +1033,7 @@ def publish_to_broker(records, registry, timeout=4.0):
 # ── Known devices, komand verbs, and connection presets ───────────────────────
 #
 # None of the instrument knowledge below lives in this file.
-# `Vendors/Visa Instruments/` is the catalogue — `_komand/knownDevices.json` names 181 models with their
+# `Instruments:VISA/` is the catalogue — `_komand/knownDevices.json` names 181 models with their
 # manufacturer, class and notes, and 16 of them carry a `.komand` holding the
 # actual SCPI, sorted into `nab` (queries), `do` (actions), `set` and `rig`.
 # `presets.json` beside this file adds the ONE thing the catalogue has no field
@@ -1051,9 +1051,15 @@ def publish_to_broker(records, registry, timeout=4.0):
 # three hops down, and `b17ae0a7c` refiled the catalogue under the vendor that
 # makes it. Both moves happened without this line, and a `..` count that is
 # wrong does not raise -- it builds a path that simply is not there, and the
-# catalogue comes back empty at the moment an instrument is queried.
+# catalogue comes back empty at the moment an instrument is queried. THAT IS
+# EXACTLY WHAT HAPPENED. The flatten (PLAN-337.01) lifted this crate out of
+# backend/ComProtocols/ and the three `..` were never recounted, so this
+# resolved to <repo>/Vendors/Visa Instruments -- outside the node root, outside
+# the checkout's meaning -- and nothing said so until PLAN-336.01 moved the
+# catalogue and a lane finally read the path aloud. It is ONE hop now, and it is
+# one hop because the catalogue sits at the node root beside this crate.
 INSTRUMENTS_DIRECTORY = os.path.normpath(os.path.join(
-    HERE, os.pardir, os.pardir, os.pardir, "Vendors", "Visa Instruments"))
+    HERE, os.pardir, "Instruments:VISA"))
 KNOWN_DEVICES_PATH = os.path.join(INSTRUMENTS_DIRECTORY, "_komand", "knownDevices.json")
 PRESETS_PATH = os.path.join(HERE, "presets.json")
 

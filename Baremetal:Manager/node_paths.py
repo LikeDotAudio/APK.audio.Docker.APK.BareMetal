@@ -63,7 +63,6 @@ PROTOCOL_WORKSPACE = NODE_ROOT
 KOMAND_WORKSPACE = os.path.join(NODE_ROOT, "APK:audio:komand")
 
 CONTRACTS_DIRECTORY = os.path.join(NODE_ROOT, "contracts")
-INSTRUMENTS_DIRECTORY = os.path.join(NODE_ROOT, "Vendors", "Visa Instruments")
 
 
 def _first_directory(*names):
@@ -88,6 +87,15 @@ def _first_directory(*names):
 
 # The bus-to-SQLite agent's tree. Both spellings, newest first.
 MQTT_DIRECTORY = _first_directory("Storage:MQTT", "MQTT Data base")
+
+# The instrument catalogue. Both spellings, newest first.
+#
+# It was a single `os.path.join(NODE_ROOT, "Vendors", "Visa Instruments")` up
+# here with the constants until 2026-09-05 -- exactly the "constant that goes
+# quietly wrong" `_first_directory` was written to end, and it duly did: the
+# folder left `Vendors/` under PLAN-336.01 and this went on naming a path that
+# was not there. Declared down here because the helper has to exist first.
+INSTRUMENTS_DIRECTORY = _first_directory("Instruments:VISA", "Vendors/Visa Instruments")
 
 # The telemetry probes the supervisor starts as agents.
 PROBES_DIRECTORY = _first_directory("Monitor Probes", "Monitor")

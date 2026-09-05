@@ -51,7 +51,7 @@ SCRIPT_DIR = Path(node_paths.NODE_ROOT)
 REPO_ROOT = Path(node_paths.REPOSITORY_ROOT)
 CORE_DIRECTORY = Path(node_paths.CORE_WORKSPACE)
 KOMAND_DIRECTORY = Path(node_paths.KOMAND_WORKSPACE)
-# `Vendors/Visa Instruments`, not `Instruments`: b17ae0a7c refiled the tree
+# `Instruments:VISA`, not `Instruments`: b17ae0a7c refiled the tree
 # by VENDOR rather than by device class, and this line kept naming the class
 # folder. --verify then reported all thirteen targets unresolved, and the
 # lane could not even start, because check.sh declares this path too.

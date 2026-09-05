@@ -63,7 +63,7 @@ They are not write-only. APK:OS renders them through the widget engine at the
 symlinks both trees and is snapshotted to `APK:OS/system/trees/` so the published site draws
 them with no Python behind it.
 
-- **`Vendors/ESP32/`** (13 domains, 111 leaf modules, 124 manifests) — `AUDIO`, `BUSES`,
+- **`Modules:ESP32/`** (13 domains, 111 leaf modules, 124 manifests) — `AUDIO`, `BUSES`,
   `DIAGNOSTICS`, `DISPLAY`, `GPIO`, `IDENTITY`, `NETWORK`, `OTA`, `POWER`, `PROTOCOLS`,
   `SECURITY`, `STORAGE`, `TIME`
 - **`PI/`** (18 domains, 121 leaf modules, 139 manifests) — `API`, `AUDIO`, `BROKER`,
@@ -119,7 +119,7 @@ Whether it joins the bus is open. PLAN-136.02.
 `identity.json`, `payloads/`), `src/` + `cli/` (TypeScript), `rust/` (Rust bindings),
 `scripts/`, and `validate.baseline.json`. Change a schema here and both sides update.
 
-### `Vendors/Visa Instruments/` — instrument command definitions
+### `Instruments:VISA/` — instrument command definitions
 
 13 classes — `Counter`, `DAQ`, `Distortion`, `DMM`, `Generator`, `LCR`, `Load`,
 `Oscilloscope`, `Power`, `Router`, `SMU`, `Spectrum`, `VNA` — plus `manifest.json`,

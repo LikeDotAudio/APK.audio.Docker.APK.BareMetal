@@ -42,11 +42,11 @@ that no lane named starts being named by one**. Nothing here is judged on
 maturity, line count or test count: the rule is about who is holding on to the
 folder, so the lane table is the whole input.
 
-It is seeded at **4**, not at 0. The four below have already met the exit
-condition; moving them is separate work, one commit each, and a ratchet that
-demanded them all first would gate every session's push on somebody else's
-refactor. What the lane refuses from day one is the fifth. Lower the baseline as
-each folder leaves:
+It was seeded at **4** rather than 0, so that four pending moves could not gate
+every session's push on somebody else's refactor while the lane refused a fifth
+from day one. **All four have now left, and the baseline is 0.** From here the
+lane is not a debt register: the next folder to gain a lane fails it outright.
+Re-seed only after a move, never to make a failure go away:
 
     python3 ".apk.scripts/check_vendors_exit.py" --set-baseline
 
@@ -55,19 +55,29 @@ each folder leaves:
 The verdicts below are read by a person; the count is read by the lane. Measured
 2026-09-04, re-measured 2026-09-05 when the lane was written.
 
-**Two have left since, and the table is shorter rather than annotated.** A folder
+**All four have left, and the table is shorter rather than annotated.** A folder
 that moved out is not a row here — it is not in this directory, and a verdict
 table that keeps its own history is the hand-maintained inventory this file just
 stopped carrying. `SpaceNavigator/` went to `Monitor Probes/SpaceNavigator/`, beside
 the probe that reads it, which also took `hid-declaration` from two declared paths to
 one. `kiCad/Research/spice_engine` became the node-root `Simulation:SPICE`, where
 `Research/` stops being a straightforwardly wrong word for the most rigorously gated
-code in the tree. PLAN-336.01; two of four remain, held at 2 by the lane.
+code in the tree. On 2026-09-05 `ESP32/` became `Modules:ESP32` — the name the
+read-path already used, since `APK:OS/Bare Metal Modules/ESP32` is a tracked symlink
+at it — and `Visa Instruments/` became `Instruments:VISA`, which distinguishes the
+instrument set from `Protocol-visa/`, the driver that reaches it. PLAN-336.01, closed.
+
+**Each move broke something a `git mv` cannot see, and the lanes caught all of it.**
+`Modules:ESP32` left a tracked symlink dangling, exactly as `SpaceNavigator/` had.
+`Instruments:VISA` is a symlink farm pointing *outward*, so all seventeen of its links
+were one hop too deep the moment it moved. And two paths were already broken before
+either move and had never been read aloud: `check_rs232_known_devices.py` named a
+pre-flatten `backend/ComProtocols/` spelling, and `SERIAL.py`'s catalogue root counted
+three `..` where the flatten had left one — resolving outside the checkout entirely,
+which is the failure its own comment had predicted in writing and nothing had noticed.
 
 | Folder | Lane / caller | Verdict |
 |---|---|---|
-| `ESP32/` | `check.sh esp32-tree` | **Move it.** 124 manifests over 13 domains, gated by `check_esp32_implements.py`, and snapshotted into `APK:OS/system/trees/` so the published site draws it. This is not research; it is the ESP32 module taxonomy, and until 2026-09-04 `APK:BareMetal/README.md` drew it as a top-level directory beside `PI/` — which is where it behaves as though it lives. |
-| `Visa Instruments/` | `check.sh binding` | **Move it.** `manifest.json` is read by `check_instrument_manifest.py`, which hard-exits when the directory is absent. Thirteen instrument classes, all symlinks into `APK:Libraries/Instruments/`. |
 | `kiCad/` | none, **now** | **Stays.** `Research/Node rendering - ki cad/` is what is left after `spice_engine` moved out on 2026-09-05, and it is research by the rule: `.cir` netlists, saved `.htm` pages and a scratch `generate_matrix.js`. Nothing names it. |
 | `Google/Chromecast` | none | **Stays.** 2,055 lines and 16 tests, but no lane, no workspace membership, no caller — research by the rule above. See the note below and PLAN-142.02. |
 | `Apple/Discovery:AppleTV` | none | **Stays.** A five-file Rust crate with a `Cargo.toml` and a `config.ini`, not a workspace member. Same shape as the Chromecast case: there is also a shipping `Protocol-AppleTV` crate under `backend/ComProtocols/`. |
@@ -79,8 +89,10 @@ tracked it, so there was nothing to lose from history: an empty directory is not
 research, it is a directory nobody deleted. Removed 2026-09-05 with the owner's
 agreement; this paragraph is the record that the research happened.
 
-Four folders owing a move is not four separate oversights — it was the exit
-condition having no enforcement. `check.sh vendors-exit` is that enforcement.
+Four folders owing a move was not four separate oversights — it was the exit
+condition having no enforcement. `check.sh vendors-exit` is that enforcement, and
+with the last two gone the folder finally means what this file says it means:
+everything left is research, and nothing is holding on to any of it.
 The lane counts; this table only explains.
 
 ## Two Chromecast implementations, on two different topic roots
