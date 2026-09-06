@@ -12,10 +12,20 @@
 //!
 //! `state` is read as a word, not as prose: the orchestrator files it into an
 //! agent map, `launch.py` prints it on the terminal, and the shell's clock
-//! reader tests it against a literal. A fourth adopter spelling it `up`,
-//! `ok` or `running` would be invisible to all three and wrong in none of
-//! them. So the vocabulary is three values and `AgentState` is the only way to
-//! produce one.
+//! reader tests it against a literal. An adopter spelling it `up`, `ok` or
+//! `running` would be invisible to all three and wrong in none of them. So the
+//! vocabulary is four values and `AgentState` is the only way to produce one.
+//!
+//! `up` and `ok` ARE state words elsewhere, and are still refused here.
+//! `contracts/tokens/state.json` gives both a colour — the endpoint sweep says
+//! `up` of an address, the SPOG route tree says `ok` of a source — and since
+//! 2026-09-06 it names all four words below as well (PLAN-485.01), so
+//! `check.sh statewords` reads `AGENT_STATES` as a third closed vocabulary
+//! beside the two TypeScript enums. The two files decide different questions:
+//! that one decides what a word is DRAWN as, this one decides what a word is
+//! ADMITTED as. A publisher that said `up` would draw the same green as
+//! `listening` and still return `None` from `parse` — the colour agreeing is
+//! why the parser has to be the thing that catches it.
 //!
 //! WHY `retain` IS RETURNED RATHER THAN LEFT TO THE CALL SITE
 //!
