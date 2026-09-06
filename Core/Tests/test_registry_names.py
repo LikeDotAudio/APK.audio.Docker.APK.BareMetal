@@ -13,7 +13,8 @@
 # Must not: import the compiled `oaRustCore`. This has to hold on a machine that
 # has never run maturin, which is what makes it cheap enough to gate.
 #
-# Run from `backend/Core` with that directory on PYTHONPATH -- `check.sh corepy`.
+# Run from `APK:DOCKERS/APK:BareMetal/Core` with that directory on PYTHONPATH --
+# `check.sh corepy` is what does it.
 
 import re
 import subprocess
