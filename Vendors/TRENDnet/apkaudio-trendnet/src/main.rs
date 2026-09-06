@@ -103,23 +103,23 @@ fn main() {
     let answer = match &cli.command {
         Command::Device => mib::device(&session),
         Command::Ports => mib::ports(&session),
-        Command::Get { oid } => snmp::oid_from_string(oid).and_then(|oid| {
+        Command::Get { oid } => snmp::oid_from_dotted(oid).and_then(|oid| {
             session.get(&oid).map(|binding| {
                 serde_json::json!({
-                    "oid": snmp::oid_to_string(&binding.oid),
+                    "oid": snmp::oid_to_dotted(&binding.oid),
                     "value": binding.value.to_json(),
                 })
             })
         }),
-        Command::Walk { oid, limit } => snmp::oid_from_string(oid).and_then(|root| {
+        Command::Walk { oid, limit } => snmp::oid_from_dotted(oid).and_then(|root| {
             session.walk(&root, *limit).map(|bindings| {
                 serde_json::json!({
-                    "root": snmp::oid_to_string(&root),
+                    "root": snmp::oid_to_dotted(&root),
                     "count": bindings.len(),
                     "objects": bindings
                         .iter()
                         .map(|binding| serde_json::json!({
-                            "oid": snmp::oid_to_string(&binding.oid),
+                            "oid": snmp::oid_to_dotted(&binding.oid),
                             "value": binding.value.to_json(),
                         }))
                         .collect::<Vec<_>>(),

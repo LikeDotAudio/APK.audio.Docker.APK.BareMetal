@@ -155,13 +155,13 @@ impl Probe {
     fn collect(&self, listen_for: Duration) -> Vec<Found> {
         let mut found: HashMap<Ipv4Addr, Found> = HashMap::new();
         let deadline = Instant::now() + listen_for;
-        let mut buf = [0u8; 2048];
+        let mut buffer = [0u8; 2048];
         while Instant::now() < deadline {
-            let Ok((len, from)) = self.socket.recv_from(&mut buf) else {
+            let Ok((len, from)) = self.socket.recv_from(&mut buffer) else {
                 continue;
             };
             let SocketAddr::V4(from) = from else { continue };
-            let Some(response) = ddp::parse(&buf[..len]) else {
+            let Some(response) = ddp::parse(&buffer[..len]) else {
                 continue;
             };
             // Which family answered is read from the port it came back on, not

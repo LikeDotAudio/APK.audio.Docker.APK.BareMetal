@@ -86,12 +86,12 @@ pub fn credential_for(host_id: &str) -> Option<String> {
 
 /// Blocking control loop — run this on a dedicated thread.
 pub fn run_control_agent(mqtt_host: &str, mqtt_port: u16) {
-    let mut opts = rumqttc::MqttOptions::new("apkaudio-playstation-control", mqtt_host, mqtt_port);
-    opts.set_keep_alive(Duration::from_secs(30));
+    let mut options = rumqttc::MqttOptions::new("apkaudio-playstation-control", mqtt_host, mqtt_port);
+    options.set_keep_alive(Duration::from_secs(30));
     if let Some((username, password)) = apkaudio_contracts::broker_auth::credentials() {
-        opts.set_credentials(username, password);
+        options.set_credentials(username, password);
     }
-    let (client, mut connection) = rumqttc::Client::new(opts, 64);
+    let (client, mut connection) = rumqttc::Client::new(options, 64);
 
     if let Err(e) = client.subscribe(DEVICE_FILTER, rumqttc::QoS::AtLeastOnce) {
         eprintln!("❌ [PS-CTL] could not subscribe: {e}");

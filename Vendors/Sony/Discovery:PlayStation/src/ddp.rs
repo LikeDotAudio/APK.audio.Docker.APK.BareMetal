@@ -306,9 +306,9 @@ running-app-name:Gran Turismo 7\nrunning-app-titleid:PPSA01316\n\n";
         assert!(w.contains("client-type:vr\n"));
         assert!(w.ends_with("\n\n"));
 
-        let l = String::from_utf8(launch_datagram(Family::Ps5, "abc")).unwrap();
-        assert!(l.starts_with("LAUNCH * HTTP/1.1\n"));
-        assert!(l.contains("user-credential:abc\n"));
+        let launched = String::from_utf8(launch_datagram(Family::Ps5, "abc")).unwrap();
+        assert!(launched.starts_with("LAUNCH * HTTP/1.1\n"));
+        assert!(launched.contains("user-credential:abc\n"));
     }
 
     #[test]

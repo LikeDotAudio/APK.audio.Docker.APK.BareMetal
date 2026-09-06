@@ -39,7 +39,7 @@
 //! knows whether the switch implements it. What is published is a counter, and
 //! it is named like one.
 
-use crate::snmp::{self, Session, VarBind};
+use crate::snmp::{self, Session, Binding};
 use serde_json::{json, Map, Value};
 
 /// A walk stops here whatever the agent says. A 24-port switch has 26-ish
@@ -197,7 +197,7 @@ pub fn device(session: &Session) -> Result<Value, String> {
 /// port display goes blank for a reason nobody can see. The failures are
 /// carried out in `errors` beside the rows.
 pub fn ports(session: &Session) -> Result<Value, String> {
-    let mut gathered: Vec<(&Column, Vec<VarBind>)> = Vec::new();
+    let mut gathered: Vec<(&Column, Vec<Binding>)> = Vec::new();
     let mut errors: Vec<String> = Vec::new();
 
     for column in &COLUMNS {
@@ -250,7 +250,7 @@ pub fn ports(session: &Session) -> Result<Value, String> {
 /// some other way and is DROPPED rather than folded onto a row it does not
 /// describe -- silently, because the only way to see one here would be an agent
 /// answering a walk of `ifTable` with something that is not `ifTable`.
-pub fn merge(columns: &[(&Column, Vec<VarBind>)]) -> Vec<Map<String, Value>> {
+pub fn merge(columns: &[(&Column, Vec<Binding>)]) -> Vec<Map<String, Value>> {
     use std::collections::BTreeMap;
     let mut rows: BTreeMap<u32, Map<String, Value>> = BTreeMap::new();
 
@@ -314,10 +314,10 @@ mod tests {
     use super::*;
     use crate::snmp::Value as Raw;
 
-    fn binding(column: &Column, index: u32, value: Raw) -> VarBind {
+    fn binding(column: &Column, index: u32, value: Raw) -> Binding {
         let mut oid = column.oid.to_vec();
         oid.push(index);
-        VarBind { oid, value }
+        Binding { oid, value }
     }
 
     fn column(key: &str) -> &'static Column {
@@ -414,7 +414,7 @@ mod tests {
         oid.extend_from_slice(&[1, 7]);
         let rows = merge(&[(
             descr,
-            vec![VarBind { oid, value: Raw::Bytes(b"not a port".to_vec()) }],
+            vec![Binding { oid, value: Raw::Bytes(b"not a port".to_vec()) }],
         )]);
         assert!(rows.is_empty());
     }

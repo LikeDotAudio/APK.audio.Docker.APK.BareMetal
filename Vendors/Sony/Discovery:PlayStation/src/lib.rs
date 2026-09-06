@@ -217,12 +217,12 @@ struct Known {
 
 /// Blocking discovery loop — run this on a dedicated thread.
 pub fn run_browse_agent(mqtt_host: &str, mqtt_port: u16, hosts: Option<&str>) {
-    let mut opts = rumqttc::MqttOptions::new("apkaudio-playstation", mqtt_host, mqtt_port);
-    opts.set_keep_alive(Duration::from_secs(30));
+    let mut options = rumqttc::MqttOptions::new("apkaudio-playstation", mqtt_host, mqtt_port);
+    options.set_keep_alive(Duration::from_secs(30));
     if let Some((username, password)) = apkaudio_contracts::broker_auth::credentials() {
-        opts.set_credentials(username, password);
+        options.set_credentials(username, password);
     }
-    let (mqtt_client, mut connection) = rumqttc::Client::new(opts, 32);
+    let (mqtt_client, mut connection) = rumqttc::Client::new(options, 32);
     let vendors = apkaudio_maclookup::MacVendors::start();
     std::thread::spawn(move || {
         apkaudio_contracts::broker_backoff::drain(

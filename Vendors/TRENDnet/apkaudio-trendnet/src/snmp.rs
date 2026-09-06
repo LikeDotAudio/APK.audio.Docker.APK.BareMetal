@@ -122,7 +122,7 @@ impl Value {
                 None => serde_json::json!({ "hex": hex_colons(b) }),
             },
             Value::Null => serde_json::Value::Null,
-            Value::Oid(oid) => serde_json::json!(oid_to_string(oid)),
+            Value::Oid(oid) => serde_json::json!(oid_to_dotted(oid)),
             Value::Ip(v) => serde_json::json!(format!("{}.{}.{}.{}", v[0], v[1], v[2], v[3])),
             Value::Counter32(v) => serde_json::json!(v),
             Value::Gauge32(v) => serde_json::json!(v),
@@ -162,7 +162,7 @@ impl Value {
 
 /// One name and one value, which is all an SNMP response ever carries.
 #[derive(Debug, Clone, PartialEq)]
-pub struct VarBind {
+pub struct Binding {
     pub oid: Oid,
     pub value: Value,
 }
@@ -227,13 +227,13 @@ impl Session {
     /// One GetRequest for one object. The varbind comes back whatever it holds,
     /// including a `noSuchObject` -- an OID the switch does not implement is an
     /// answer, and callers that walk a list of candidates depend on getting it.
-    pub fn get(&self, oid: &[u32]) -> Result<VarBind, String> {
+    pub fn get(&self, oid: &[u32]) -> Result<Binding, String> {
         self.one(PDU_GET, oid)
     }
 
     /// One GetNextRequest. The lexical successor of `oid`, which is how a table
     /// is read without knowing its indices in advance.
-    pub fn get_next(&self, oid: &[u32]) -> Result<VarBind, String> {
+    pub fn get_next(&self, oid: &[u32]) -> Result<Binding, String> {
         self.one(PDU_GET_NEXT, oid)
     }
 
@@ -245,7 +245,7 @@ impl Session {
     /// is not a timeout in disguise -- an agent that answers a GETNEXT with an
     /// OID that does not increase would otherwise loop here forever, and buggy
     /// agents that do exactly that are why every SNMP tool has this guard.
-    pub fn walk(&self, root: &[u32], limit: usize) -> Result<Vec<VarBind>, String> {
+    pub fn walk(&self, root: &[u32], limit: usize) -> Result<Vec<Binding>, String> {
         let mut found = Vec::new();
         let mut cursor: Oid = root.to_vec();
 
@@ -257,8 +257,8 @@ impl Session {
             if binding.oid <= cursor {
                 return Err(format!(
                     "The agent answered GETNEXT({}) with {}, which does not increase",
-                    oid_to_string(&cursor),
-                    oid_to_string(&binding.oid)
+                    oid_to_dotted(&cursor),
+                    oid_to_dotted(&binding.oid)
                 ));
             }
             cursor = binding.oid.clone();
@@ -267,7 +267,7 @@ impl Session {
         Ok(found)
     }
 
-    fn one(&self, pdu_tag: u8, oid: &[u32]) -> Result<VarBind, String> {
+    fn one(&self, pdu_tag: u8, oid: &[u32]) -> Result<Binding, String> {
         let request_id = self.next_id.get();
         self.next_id.set(request_id.wrapping_add(1));
 
@@ -292,7 +292,7 @@ impl Session {
             }
         }
         Err(if last.is_empty() {
-            format!("No answer for {} after {ATTEMPTS} attempts", oid_to_string(oid))
+            format!("No answer for {} after {ATTEMPTS} attempts", oid_to_dotted(oid))
         } else {
             format!("{last} (after {ATTEMPTS} attempts)")
         })
@@ -411,18 +411,18 @@ fn encode_request(pdu_tag: u8, community: &[u8], request_id: i32, oid: &[u32]) -
 
 // ── BER, decoding ──────────────────────────────────────────────────────────
 
-/// One tag and its body, advancing `pos` past both.
+/// One tag and its body, advancing `position` past both.
 ///
 /// Every length is checked against what is actually in the buffer. A truncated
 /// datagram is a hostile or broken agent, and slicing past the end on one is a
 /// panic in a process whose whole job is to keep reporting.
-fn read_tlv<'a>(buffer: &'a [u8], pos: &mut usize) -> Result<(u8, &'a [u8]), String> {
-    if *pos + 2 > buffer.len() {
+fn read_tlv<'a>(buffer: &'a [u8], position: &mut usize) -> Result<(u8, &'a [u8]), String> {
+    if *position + 2 > buffer.len() {
         return Err("Truncated BER: no room for a tag and a length".to_string());
     }
-    let tag = buffer[*pos];
-    let first = buffer[*pos + 1];
-    *pos += 2;
+    let tag = buffer[*position];
+    let first = buffer[*position + 1];
+    *position += 2;
 
     let length = if first & 0x80 == 0 {
         first as usize
@@ -431,25 +431,25 @@ fn read_tlv<'a>(buffer: &'a [u8], pos: &mut usize) -> Result<(u8, &'a [u8]), Str
         if count == 0 || count > 4 {
             return Err(format!("Unsupported BER length form: {count} bytes"));
         }
-        if *pos + count > buffer.len() {
+        if *position + count > buffer.len() {
             return Err("Truncated BER: length bytes run past the datagram".to_string());
         }
         let mut value = 0usize;
-        for byte in &buffer[*pos..*pos + count] {
+        for byte in &buffer[*position..*position + count] {
             value = (value << 8) | *byte as usize;
         }
-        *pos += count;
+        *position += count;
         value
     };
 
-    if *pos + length > buffer.len() {
+    if *position + length > buffer.len() {
         return Err(format!(
             "Truncated BER: tag 0x{tag:02X} claims {length} bytes and {} remain",
-            buffer.len() - *pos
+            buffer.len() - *position
         ));
     }
-    let body = &buffer[*pos..*pos + length];
-    *pos += length;
+    let body = &buffer[*position..*position + length];
+    *position += length;
     Ok((tag, body))
 }
 
@@ -533,9 +533,9 @@ fn read_value(tag: u8, body: &[u8]) -> Result<Value, String> {
 /// agents that echo a request's community differently from how they were asked.
 /// The request-id is what pairs a reply with its question, and the kernel's
 /// `connect` is what limits the sender.
-fn decode_response(datagram: &[u8], expect_id: i32) -> Result<Option<VarBind>, String> {
-    let mut pos = 0usize;
-    let (tag, message) = read_tlv(datagram, &mut pos)?;
+fn decode_response(datagram: &[u8], expect_id: i32) -> Result<Option<Binding>, String> {
+    let mut position = 0usize;
+    let (tag, message) = read_tlv(datagram, &mut position)?;
     if tag != TAG_SEQUENCE {
         return Err(format!("An SNMP message must be a SEQUENCE, not 0x{tag:02X}"));
     }
@@ -587,7 +587,7 @@ fn decode_response(datagram: &[u8], expect_id: i32) -> Result<Option<VarBind>, S
     }
     let (value_tag, value) = read_tlv(binding, &mut field)?;
 
-    Ok(Some(VarBind {
+    Ok(Some(Binding {
         oid: read_oid(name)?,
         value: read_value(value_tag, value)?,
     }))
@@ -614,13 +614,13 @@ fn error_status_name(status: i64) -> &'static str {
 // ── Presentation ───────────────────────────────────────────────────────────
 
 /// `1.3.6.1.2.1.1.1.0`. The dotted form, for a payload, a log line or a CLI.
-pub fn oid_to_string(oid: &[u32]) -> String {
+pub fn oid_to_dotted(oid: &[u32]) -> String {
     oid.iter().map(|arc| arc.to_string()).collect::<Vec<_>>().join(".")
 }
 
 /// The dotted form back to arcs, for a `--oid` on argv. A leading dot is
 /// accepted because half the world writes one.
-pub fn oid_from_string(text: &str) -> Result<Oid, String> {
+pub fn oid_from_dotted(text: &str) -> Result<Oid, String> {
     let trimmed = text.trim().trim_start_matches('.');
     if trimmed.is_empty() {
         return Err("An empty OID".to_string());
@@ -703,8 +703,8 @@ mod tests {
         let mut out = Vec::new();
         encode_tlv(&mut out, TAG_OCTET_STRING, &vec![0x41u8; 200]);
         assert_eq!(&out[..3], &[TAG_OCTET_STRING, 0x81, 200]);
-        let mut pos = 0;
-        let (tag, body) = read_tlv(&out, &mut pos).unwrap();
+        let mut position = 0;
+        let (tag, body) = read_tlv(&out, &mut position).unwrap();
         assert_eq!(tag, TAG_OCTET_STRING);
         assert_eq!(body.len(), 200);
     }
@@ -795,10 +795,10 @@ mod tests {
 
     #[test]
     fn a_dotted_oid_round_trips_through_argv() {
-        assert_eq!(oid_from_string(".1.3.6.1.2.1.1.5.0").unwrap(), vec![1, 3, 6, 1, 2, 1, 1, 5, 0]);
-        assert_eq!(oid_to_string(&[1, 3, 6, 1]), "1.3.6.1");
-        assert!(oid_from_string("1.3.six").is_err());
-        assert!(oid_from_string("").is_err());
+        assert_eq!(oid_from_dotted(".1.3.6.1.2.1.1.5.0").unwrap(), vec![1, 3, 6, 1, 2, 1, 1, 5, 0]);
+        assert_eq!(oid_to_dotted(&[1, 3, 6, 1]), "1.3.6.1");
+        assert!(oid_from_dotted("1.3.six").is_err());
+        assert!(oid_from_dotted("").is_err());
     }
 
     /// The three v2c exceptions carry no data, and a table builder must be able
