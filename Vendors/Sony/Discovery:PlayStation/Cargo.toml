@@ -1,0 +1,24 @@
+[package]
+name = "apkaudio-playstation"
+version = "0.1.0"
+edition.workspace = true
+
+# Discovery AND control, in the pattern the Cast crate set. `ddp` is the wire
+# format — HTTP-shaped datagrams on UDP 9302 — `probe` is the socket work, and
+# `control` bridges the panel's topics to it. They are separate modules because
+# they fail differently: a sweep that finds nothing is a normal Tuesday, and a
+# wake that is refused is a credential somebody has to go and fetch.
+[dependencies]
+apkaudio-contracts = { path = "../../../contracts/rust" }
+rumqttc = "0.24"
+
+# The console's `host-id` IS its MAC — measured, see `ddp`. So the OUI in it
+# says who built the box without a single extra packet, and "Sony Interactive
+# Entertainment" is read from IEEE's register rather than hardcoded from the
+# fact that this is a PlayStation.
+apkaudio-maclookup = { path = "../../../Protocol-MacLookup" }
+
+# No mdns-sd, unlike every other Discovery: crate here. A PlayStation advertises
+# nothing on mDNS and does not answer SSDP — both were tried on the bench and
+# both found nothing while the console sat there answering DDP. Depending on a
+# browse library to find one would be depending on it to find nothing.

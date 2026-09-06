@@ -1,0 +1,477 @@
+//! `apkaudio-playstation` — PlayStation console discovery over the Device
+//! Discovery Protocol.
+//!
+//! Finds PS5 and PS4 consoles by unicast UDP, publishes one retained topic tree
+//! per console, and keeps a live power state on it. [`ddp`] is the wire format,
+//! [`probe`] is the socket work, [`control`] is the bridge from a console's
+//! panel back to the hardware.
+//!
+//! # Why this is not the DNS-SD agent's job
+//!
+//! It cannot be. A PlayStation advertises **nothing** on mDNS — `apkaudio-dnssd`
+//! browses every service type on this network and a PS5 in rest mode appears in
+//! none of them. It does not answer SSDP either. The only thing it says about
+//! itself, it says when asked directly on UDP 9302, and only then. That is why
+//! this agent polls where the others listen, and it is the whole reason it
+//! exists as a separate crate rather than a TXT decoder bolted onto a browse.
+//!
+//! # What this reaches, stated plainly
+//!
+//! **Discovery and state: complete, and verified against hardware.** Which
+//! consoles are on the network, what each one is called, its firmware, its MAC
+//! and who made it, whether it is on or resting, and — when it is on — the title
+//! it is running. All of it comes out of one `SRCH` datagram, needs no account,
+//! no pairing and no credential, and disturbs nothing.
+//!
+//! **Wake: implemented, and gated on a credential this agent will not invent.**
+//! `WAKEUP` carries a `user-credential` derived from registering with the
+//! console — Settings ▸ System ▸ Remote Play ▸ Link Device, which yields an
+//! eight-digit PIN that is exchanged, once, for a registration key. That
+//! exchange is a credentialed enrolment against a specific PSN account, not
+//! something an agent performs on a network it merely found a console on. So
+//! [`control`] sends `WAKEUP` when it has been given a credential and retains a
+//! `registered` readout saying so when it has not — the same honesty
+//! `apkaudio-appletv` applies to HomeKit pairing, for the same reason: a Wake
+//! button that silently does nothing is worse than one that says why.
+//!
+//! **The Remote Play session: not implemented, and not half-written here.**
+//! Past `LAUNCH` the protocol becomes an ECDH handshake keying an AES-CBC
+//! control channel carrying its own congestion control, and a video path that is
+//! only useful with a decoder attached. It is a media client, not a control
+//! surface, and this ecosystem's interest in a console is telemetry and power —
+//! what it is doing and whether it is awake — which the paragraphs above deliver
+//! in full.
+//!
+//! # Two cadences
+//!
+//! Sweeping 253 addresses to re-read one console's power state would be silly,
+//! and reading it once at startup would make the state a lie within a minute.
+//! So [`run_browse_agent`] does both: a full unicast sweep on [`SWEEP_EVERY`] to
+//! find consoles that appeared, and a direct question to each console already
+//! known on [`POLL_EVERY`] to keep its state current. See [`probe`] for why the
+//! sweep is unicast rather than the broadcast every description of DDP calls for.
+
+pub mod control;
+pub mod ddp;
+pub mod probe;
+
+pub use control::run_control_agent;
+
+use std::collections::HashMap;
+use std::net::Ipv4Addr;
+use std::time::{Duration, Instant};
+
+use apkaudio_contracts::device_publish::{Register, Sighting};
+use apkaudio_contracts::device_record::DeviceRecordStatus;
+use apkaudio_contracts::presence;
+use apkaudio_contracts::topics::sanitize_segment;
+
+use crate::ddp::{Family, Power, Response};
+use crate::probe::{Found, Probe};
+
+/// Where every retained topic this agent writes begins.
+pub const TOPIC_ROOT: &str = "APK.audio/System/Protocols/playstation/Device/";
+
+/// How often the whole subnet is asked. Consoles do not move often, and a sweep
+/// is 506 datagrams.
+pub const SWEEP_EVERY: Duration = Duration::from_secs(300);
+
+/// How often a console we already know about is asked. This is what makes the
+/// `power` readout worth looking at.
+pub const POLL_EVERY: Duration = Duration::from_secs(10);
+
+/// Missed polls before a console is called unresponsive rather than resting.
+///
+/// Three and not one: a dropped datagram is normal on UDP and calling a console
+/// gone because one reply went missing would flicker the panel.
+const MISSES_BEFORE_UNRESPONSIVE: u32 = 3;
+
+/// Retained attribute keys, in the order the Discovered tab renders them.
+const DEVICE_KEYS: [&str; 16] = [
+    "device",
+    "model",
+    "host_type",
+    // The console's own identity, and the MAC it is the same six bytes as —
+    // see `ddp::mac_from_host_id` for the measurement behind that claim.
+    "host_id",
+    "mac",
+    "vendor",
+    "address",
+    "firmware",
+    // "on" / "rest" / "unreachable". The one field worth polling for.
+    "power",
+    // Present only while the console is on. Blanked, not left stale, when it
+    // goes back to rest — a title name still on screen for a sleeping console
+    // is a false statement, and this agent has the fact needed to avoid it.
+    "running_app",
+    "running_app_id",
+    "request_port",
+    "protocol_version",
+    "status",
+    // `-1` while the console is answering — see `apkaudio_contracts::presence`.
+    "last_online",
+    "online_since",
+];
+
+/// Marketing name for what `host-type` says.
+///
+/// Only the two values this protocol is known to use are mapped; anything else
+/// is returned verbatim rather than guessed at.
+pub fn decode_model(host_type: &str) -> String {
+    match host_type.trim().to_ascii_uppercase().as_str() {
+        "PS5" => "PlayStation 5".to_string(),
+        "PS4" => "PlayStation 4".to_string(),
+        "" => "PlayStation".to_string(),
+        other => other.to_string(),
+    }
+}
+
+fn now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
+}
+
+fn now_secs() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+/// Addresses to sweep.
+///
+/// `APK_PLAYSTATION_HOSTS` is the ONLY knob, and it is read here. It takes
+/// addresses and `a.b.c.0/24` blocks, comma separated. Unset — the normal case —
+/// the sweep is the /24 this host is on, which is where a console served by the
+/// same DHCP server will be.
+///
+/// It is an environment variable rather than a `config.ini` key on purpose: this
+/// agent is started in-process by the orchestrator and is never handed the path
+/// to its own config file, so a `hosts =` line beside this crate would be a key
+/// no function loads. `config.ini` says so where the key would have gone.
+pub fn configured_targets() -> Vec<Ipv4Addr> {
+    if let Ok(spec) = std::env::var("APK_PLAYSTATION_HOSTS") {
+        let explicit = probe::parse_targets(&spec);
+        if !explicit.is_empty() {
+            return explicit;
+        }
+        eprintln!("   ⚠️  [PLAYSTATION] APK_PLAYSTATION_HOSTS={spec:?} named no usable address — falling back to this host's /24");
+    }
+    match probe::local_ipv4() {
+        Some(me) => probe::subnet_hosts(me),
+        None => Vec::new(),
+    }
+}
+
+/// What the fifteen-plus-one retained values are for one console, in
+/// `DEVICE_KEYS` order.
+///
+/// Split out from the publish loop so the field mapping can be tested against a
+/// real capture without a broker — the loop below is I/O, this is the contract.
+pub fn attributes(
+    found: &Found,
+    vendor: Option<&str>,
+    online_since: u64,
+    reachable: bool,
+) -> Vec<String> {
+    let r: &Response = &found.response;
+    let host_id = r.host_id().unwrap_or_default();
+    let mac = ddp::mac_from_host_id(host_id).unwrap_or_else(|| "-".to_string());
+    let dash = |s: Option<&str>| match s {
+        Some(v) if !v.is_empty() => v.to_string(),
+        _ => "-".to_string(),
+    };
+    let on = reachable && r.power == Power::Ready;
+
+    vec![
+        dash(r.host_name()),
+        decode_model(r.host_type().unwrap_or_default()),
+        dash(r.host_type()),
+        if host_id.is_empty() { "-".into() } else { host_id.to_string() },
+        mac,
+        dash(vendor),
+        found.address.to_string(),
+        ddp::decode_system_version(r.header("system-version").unwrap_or_default()),
+        if reachable { r.power.label() } else { "unreachable".to_string() },
+        // Blank the title the moment the console is not running one.
+        if on { dash(r.running_app()) } else { "-".to_string() },
+        if on { dash(r.running_app_id()) } else { "-".to_string() },
+        dash(r.header("host-request-port")),
+        dash(r.header("device-discovery-protocol-version")),
+        if reachable { "identified".to_string() } else { "unresponsive".to_string() },
+        if reachable { presence::ONLINE_NOW.to_string() } else { now_secs().to_string() },
+        online_since.to_string(),
+    ]
+}
+
+/// One console this agent has seen, and what it last knew about it.
+struct Known {
+    family: Family,
+    key: String,
+    misses: u32,
+    last: Found,
+}
+
+/// Blocking discovery loop — run this on a dedicated thread.
+pub fn run_browse_agent(mqtt_host: &str, mqtt_port: u16) {
+    let mut opts = rumqttc::MqttOptions::new("apkaudio-playstation", mqtt_host, mqtt_port);
+    opts.set_keep_alive(Duration::from_secs(30));
+    if let Some((username, password)) = apkaudio_contracts::broker_auth::credentials() {
+        opts.set_credentials(username, password);
+    }
+    let (mqtt_client, mut connection) = rumqttc::Client::new(opts, 32);
+    let vendors = apkaudio_maclookup::MacVendors::start();
+    std::thread::spawn(move || {
+        apkaudio_contracts::broker_backoff::drain(
+            "playstation",
+            connection.iter(),
+            |e| matches!(e, rumqttc::ConnectionError::ConnectionRefused(_)),
+            |_| {},
+        );
+    });
+
+    let probe = match Probe::bind() {
+        Ok(p) => p,
+        Err(e) => {
+            eprintln!("❌ [PLAYSTATION] could not bind a UDP socket: {e}");
+            return;
+        }
+    };
+
+    println!("🚀 [PLAYSTATION] sweeping for PS5/PS4 consoles (unicast — broadcast is filtered on this class of network)");
+
+    let mut known: HashMap<Ipv4Addr, Known> = HashMap::new();
+    let mut published: HashMap<String, String> = HashMap::new();
+    let mut arrived = presence::Presence::new();
+    let mut discovered = Register::new();
+    let mut last_sweep: Option<Instant> = None;
+
+    loop {
+        let due_for_sweep = last_sweep.is_none_or(|t| t.elapsed() >= SWEEP_EVERY);
+
+        if due_for_sweep {
+            last_sweep = Some(Instant::now());
+            let targets = configured_targets();
+            if targets.is_empty() {
+                eprintln!("   ⚠️  [PLAYSTATION] no address to sweep — is there an IPv4 route?");
+            }
+            for found in probe.sweep(&targets, Duration::from_secs(2)) {
+                let Some(host_id) = found.response.host_id().map(str::to_string) else {
+                    // No identity, no row. Something answered on the port and
+                    // did not say what it was, and inventing a key for it would
+                    // put an anonymous console on the table.
+                    continue;
+                };
+                let key = sanitize_segment(&host_id);
+                let entry = known.entry(found.address).or_insert(Known {
+                    family: found.family,
+                    key: key.clone(),
+                    misses: 0,
+                    last: found.clone(),
+                });
+                entry.family = found.family;
+                entry.key = key;
+                entry.misses = 0;
+                entry.last = found;
+            }
+        } else {
+            // The fast half: ask only the consoles already found.
+            let addresses: Vec<(Ipv4Addr, Family)> =
+                known.values().map(|k| (k.last.address, k.family)).collect();
+            for (address, family) in addresses {
+                match probe.interrogate(address, family, Duration::from_millis(600)) {
+                    Some(response) => {
+                        if let Some(entry) = known.get_mut(&address) {
+                            entry.misses = 0;
+                            entry.last = Found { address, family, response };
+                        }
+                    }
+                    None => {
+                        if let Some(entry) = known.get_mut(&address) {
+                            entry.misses = entry.misses.saturating_add(1);
+                        }
+                    }
+                }
+            }
+        }
+
+        for entry in known.values() {
+            let reachable = entry.misses < MISSES_BEFORE_UNRESPONSIVE;
+            let host_id = entry.last.response.host_id().unwrap_or_default().to_string();
+            let mac = ddp::mac_from_host_id(&host_id);
+            // `vendor` resolves out of a cache that fills in the background, so
+            // the first pass may have no answer and a later one will. The
+            // published-diff below is what turns that into one extra publish
+            // rather than a wrong value nailed down forever.
+            let vendor = mac.as_deref().and_then(|m| vendors.vendor(m));
+            let online_since = arrived.since(&entry.key, now_secs());
+            let values = attributes(&entry.last, vendor.as_deref(), online_since, reachable);
+            let prefix = format!("{TOPIC_ROOT}{}", entry.key);
+
+            let mut wrote = 0usize;
+            for (field, value) in DEVICE_KEYS.iter().zip(values) {
+                let topic = format!("{prefix}/{field}");
+                if published.get(&topic).is_some_and(|prev| *prev == value) {
+                    continue;
+                }
+                published.insert(topic.clone(), value.clone());
+                wrote += 1;
+                let _ = mqtt_client.publish(
+                    topic,
+                    rumqttc::QoS::AtLeastOnce,
+                    true,
+                    value.into_bytes(),
+                );
+            }
+
+            // The same console as a DeviceRecord, for the registry side.
+            //
+            // Identity is `host-id` — the MAC — and never the address or the
+            // name. DHCP owns the address and an operator owns the name; the
+            // console owns only this, so it is the one thing that moves when the
+            // hardware does.
+            let response = &entry.last.response;
+            let mut sighting = Sighting::new("playstation", &host_id)
+                .class("Games Console")
+                .made_by(
+                    vendor.as_deref().unwrap_or("Sony Interactive Entertainment"),
+                    &decode_model(response.host_type().unwrap_or_default()),
+                )
+                .status(if reachable {
+                    DeviceRecordStatus::Identified
+                } else {
+                    DeviceRecordStatus::Unresponsive
+                });
+            if let Some(mac) = mac.as_deref() {
+                sighting = sighting.serial(mac);
+            }
+            if let Some(host_type) = response.host_type() {
+                sighting = sighting.raw_idn(host_type);
+            }
+            if let Some(version) = response.header("system-version") {
+                sighting = sighting.firmware(&ddp::decode_system_version(version));
+            }
+            sighting = sighting.notes(&format!(
+                "{} at {}, {}",
+                response.host_name().unwrap_or("unnamed"),
+                entry.last.address,
+                if reachable { response.power.label() } else { "unreachable".to_string() }
+            ));
+            match discovered.observe(&sighting, now_ms()) {
+                Ok(Some(publication)) => {
+                    let _ = mqtt_client.publish(
+                        publication.topic,
+                        rumqttc::QoS::AtLeastOnce,
+                        true,
+                        publication.payload.into_bytes(),
+                    );
+                }
+                Ok(None) => {}
+                Err(e) => eprintln!("   ⚠️  [PLAYSTATION] {host_id} not published as a DeviceRecord: {e}"),
+            }
+
+            // Only when it is news. A console sitting in rest mode says the same
+            // thing every ten seconds for a week.
+            if wrote > 0 {
+                println!(
+                    "   ✅ [PLAYSTATION] {} — {} at {} — {}",
+                    response.host_name().unwrap_or("unnamed"),
+                    decode_model(response.host_type().unwrap_or_default()),
+                    entry.last.address,
+                    if reachable { response.power.label() } else { "unreachable".to_string() },
+                );
+            }
+        }
+
+        std::thread::sleep(POLL_EVERY);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn bench_console(status: &[u8]) -> Found {
+        Found {
+            address: Ipv4Addr::new(44, 44, 44, 157),
+            family: Family::Ps5,
+            response: ddp::parse(status).expect("capture must parse"),
+        }
+    }
+
+    const STANDBY: &[u8] = b"HTTP/1.1 620 Server Standby\nhost-id:B41F4D477C99\nhost-type:PS5\n\
+host-name:PS5-760\nhost-request-port:997\ndevice-discovery-protocol-version:00030010\n\
+system-version:13600007\n\n";
+
+    /// Every value the Discovered tab shows for the console on this bench.
+    #[test]
+    fn the_bench_console_maps_onto_its_sixteen_fields() {
+        let values = attributes(&bench_console(STANDBY), Some("Sony Interactive Entertainment"), 1_700_000_000, true);
+        assert_eq!(values.len(), DEVICE_KEYS.len());
+        let by_key: HashMap<&str, String> =
+            DEVICE_KEYS.iter().copied().zip(values).collect();
+
+        assert_eq!(by_key["device"], "PS5-760");
+        assert_eq!(by_key["model"], "PlayStation 5");
+        assert_eq!(by_key["host_type"], "PS5");
+        assert_eq!(by_key["host_id"], "B41F4D477C99");
+        assert_eq!(by_key["mac"], "b4:1f:4d:47:7c:99");
+        assert_eq!(by_key["vendor"], "Sony Interactive Entertainment");
+        assert_eq!(by_key["address"], "44.44.44.157");
+        assert_eq!(by_key["firmware"], "13.60");
+        assert_eq!(by_key["power"], "rest");
+        assert_eq!(by_key["request_port"], "997");
+        assert_eq!(by_key["status"], "identified");
+        assert_eq!(by_key["last_online"], presence::ONLINE_NOW);
+        assert_eq!(by_key["online_since"], "1700000000");
+    }
+
+    /// A resting console is running nothing, and must not still be showing the
+    /// last title it ran.
+    #[test]
+    fn a_resting_console_reports_no_title() {
+        let values = attributes(&bench_console(STANDBY), None, 0, true);
+        let by_key: HashMap<&str, String> = DEVICE_KEYS.iter().copied().zip(values).collect();
+        assert_eq!(by_key["running_app"], "-");
+        assert_eq!(by_key["running_app_id"], "-");
+        // And an unresolved vendor is a dash, not a guess.
+        assert_eq!(by_key["vendor"], "-");
+    }
+
+    #[test]
+    fn a_powered_console_reports_the_title_on_screen() {
+        let awake = b"HTTP/1.1 200 Ok\nhost-id:B41F4D477C99\nhost-type:PS5\nhost-name:PS5-760\n\
+running-app-name:Astro's Playroom\nrunning-app-titleid:PPSA01325\nsystem-version:13600007\n\n";
+        let values = attributes(&bench_console(awake), None, 0, true);
+        let by_key: HashMap<&str, String> = DEVICE_KEYS.iter().copied().zip(values).collect();
+        assert_eq!(by_key["power"], "on");
+        assert_eq!(by_key["running_app"], "Astro's Playroom");
+        assert_eq!(by_key["running_app_id"], "PPSA01325");
+    }
+
+    /// A console that stopped answering is unreachable — which is NOT "off" and
+    /// NOT "rest". The agent cannot see the difference and does not claim to.
+    #[test]
+    fn an_unreachable_console_says_so_rather_than_guessing_at_rest() {
+        let values = attributes(&bench_console(STANDBY), None, 42, false);
+        let by_key: HashMap<&str, String> = DEVICE_KEYS.iter().copied().zip(values).collect();
+        assert_eq!(by_key["power"], "unreachable");
+        assert_eq!(by_key["status"], "unresponsive");
+        assert_ne!(by_key["last_online"], presence::ONLINE_NOW);
+    }
+
+    #[test]
+    fn model_names_are_mapped_and_unknowns_survive() {
+        assert_eq!(decode_model("PS5"), "PlayStation 5");
+        assert_eq!(decode_model("ps4"), "PlayStation 4");
+        assert_eq!(decode_model("PS6"), "PS6");
+        assert_eq!(decode_model(""), "PlayStation");
+    }
+
+    #[test]
+    fn the_topic_key_is_the_host_id_and_survives_sanitising() {
+        assert_eq!(sanitize_segment("B41F4D477C99"), "B41F4D477C99");
+    }
+}

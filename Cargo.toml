@@ -125,5 +125,7 @@ members = [
     "Protocol-websocket",
     "Vendors/Apple/Discovery:AppleTV",
     "Vendors/Google/Discovery:ChromeCast",
+    "Vendors/Sony/Discovery:PlayStation",
     "Vendors/Netgear",
+    "Vendors/TRENDnet/apkaudio-trendnet",
 ]

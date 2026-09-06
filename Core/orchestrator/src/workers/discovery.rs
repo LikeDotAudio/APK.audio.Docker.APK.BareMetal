@@ -96,6 +96,21 @@ pub fn spawn_all(mqtt_host: String, mqtt_port: u16, root: PathBuf) {
         apkaudio_appletv::run_control_agent(&atv_ctl_host, atv_ctl_port);
     });
 
+    // PlayStation — the odd one out on this list. Every other agent above
+    // listens: it joins a multicast group and waits to be told. A PS5 announces
+    // itself on nothing at all — not mDNS, not SSDP — and does not answer a
+    // broadcast on this class of network either, so this one goes and asks, one
+    // unicast datagram per address. See `apkaudio_playstation::probe`.
+    let (ps_host, ps_port) = (mqtt_host.clone(), mqtt_port);
+    std::thread::spawn(move || {
+        apkaudio_playstation::run_browse_agent(&ps_host, ps_port);
+    });
+
+    let (ps_ctl_host, ps_ctl_port) = (mqtt_host.clone(), mqtt_port);
+    std::thread::spawn(move || {
+        apkaudio_playstation::run_control_agent(&ps_ctl_host, ps_ctl_port);
+    });
+
     // NMOS — mDNS, which finds the APIs
     let (nmos_host, nmos_port) = (mqtt_host.clone(), mqtt_port);
     std::thread::spawn(move || {

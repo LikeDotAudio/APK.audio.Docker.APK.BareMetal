@@ -270,6 +270,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "apkaudio-playstation"
+version = "0.1.0"
+dependencies = [
+ "apkaudio-contracts",
+ "apkaudio-maclookup",
+ "rumqttc 0.24.0",
+]
+
+[[package]]
 name = "apkaudio-printers"
 version = "0.1.0"
 dependencies = [
@@ -342,6 +351,16 @@ dependencies = [
  "serde_json",
  "sha2",
  "uuid",
+]
+
+[[package]]
+name = "apkaudio-trendnet"
+version = "0.1.0"
+dependencies = [
+ "apkaudio-contracts",
+ "clap",
+ "rumqttc 0.24.0",
+ "serde_json",
 ]
 
 [[package]]
