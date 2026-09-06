@@ -946,7 +946,18 @@ def confirm_sense(node=None):
                 for offset in range(0, len(data) - EVENT_SIZE + 1, EVENT_SIZE):
                     _, _, etype, code, value = struct.unpack(
                         EVENT_FORMAT, data[offset:offset + EVENT_SIZE])
-                    if etype == EV_ABS and code < len(AXIS_NAMES):
+                    # BOTH event types, exactly as `drain_device` reads them and
+                    # as the EV_REL/EV_ABS comment above declares. This filter
+                    # read EV_ABS alone until 2026-09-06, and on the one device
+                    # the check exists for that is a filter that matches
+                    # nothing: `/proc/bus/input/devices` reports the
+                    # SpaceNavigator as `EV=20017` -- SYN, KEY, REL, MSC, LED,
+                    # and NO EV_ABS bit -- with six axes on `REL=3f`. The input
+                    # core drops an event whose type the device never
+                    # registered, so no hand on this puck could ever have moved
+                    # a number here. Six `NOT OBSERVED` was the instrument, not
+                    # the bench. PLAN-368.01.
+                    if etype in (EV_REL, EV_ABS) and code < len(AXIS_NAMES):
                         if abs(value) > abs(peak[code]):
                             peak[code] = value
                         if value:
