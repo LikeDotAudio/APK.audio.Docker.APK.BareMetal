@@ -105,7 +105,10 @@ const TELEMETRY_TIMEOUT: Duration = Duration::from_secs(1);
 const MISSES_BEFORE_UNRESPONSIVE: u32 = 3;
 
 /// Retained attribute keys, in the order the Discovered tab renders them.
-const DEVICE_KEYS: [&str; 28] = [
+/// Public because `main.rs`'s `--once` prints the same field list the browse
+/// loop publishes — one order, one place, so the diagnostic cannot drift from
+/// what the panel actually reads.
+pub const DEVICE_KEYS: [&str; 28] = [
     "device",
     "model",
     "host_type",

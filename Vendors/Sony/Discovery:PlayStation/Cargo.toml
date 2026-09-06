@@ -24,6 +24,12 @@ apkaudio-maclookup = { path = "../../../Protocol-MacLookup" }
 # hand-rolls one small GET and both surfaces share it.
 serde_json = "1"
 
+# The house CLI crate — orchestrator, heartbeat, komand and netgear all derive
+# their arguments the same way, and `agents.json` depends on the `env =`
+# behaviour: the roster tells a Rust agent where the bus is by setting
+# MQTT_HOST/MQTT_PORT, never by adding a flag.
+clap = { version = "4.5", features = ["derive", "env"] }
+
 # No mdns-sd, unlike every other Discovery: crate here, and the reason is
 # measured rather than assumed. A RESTING console advertises nothing and answers
 # no SSDP. AWAKE, it advertises exactly one service — `_spotify-connect._tcp` —
@@ -32,3 +38,15 @@ serde_json = "1"
 # while it is switched on and could not say what it had found, so discovery does
 # not depend on that record existing; `src/status.rs` only uses the port it
 # points at, once DDP has already identified the console.
+
+[lib]
+name = "apkaudio_playstation"
+path = "src/lib.rs"
+
+# The bare-metal agent. A roster entry in `agents.json` starts THIS, and the
+# orchestrator no longer spawns the library in-process — two copies would
+# publish every retained topic twice and send two WAKEUPs for one button press.
+# `src/main.rs` says so at the top.
+[[bin]]
+name = "apkaudio-playstation"
+path = "src/main.rs"
