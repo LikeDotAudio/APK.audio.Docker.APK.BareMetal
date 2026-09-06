@@ -131,6 +131,19 @@ fn config_declares_module() -> Result<(), String> {{
     }}
 }}
 
+/// The same self test, across a workspace boundary.
+///
+/// The supervisor that collects these lives in the `Core` workspace, which has
+/// its OWN lockfile and shares one `target/` with this one. A `Report` handed
+/// across that line is only the same type while the two locks agree everywhere
+/// below `apkaudio-contracts`, and when they stop agreeing the compiler says so
+/// in a message that names neither the lockfile nor the workspace. So the
+/// boundary is a serialization boundary and this is the only door through it:
+/// a depth word in, JSON out, nothing but `&str` and `String` crossing.
+pub fn self_test_json(depth_word: &str) -> String {
+    apkaudio_contracts::self_test::run_as_json(MODULE, depth_word, self_test)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -169,5 +182,18 @@ mod tests {
     fn the_module_name_is_a_legal_topic_segment() {
         assert!(apkaudio_contracts::topics::is_segment(MODULE));
         assert_eq!(landing_spots(), Ok(()));
+    }
+
+    /// The door the supervisor uses answers the same thing the typed function
+    /// does. Two answers to one question is the failure a second entry point
+    /// invites, so the two are tied together here rather than trusted.
+    #[test]
+    fn the_json_door_answers_what_the_typed_one_does() {
+        let typed = self_test(Depth::Own);
+        let parsed = apkaudio_contracts::self_test::Report::from_json(&self_test_json("self"))
+            .expect("the door emits a report this crate can read back");
+        assert_eq!(parsed.verdict(), typed.verdict());
+        assert_eq!(parsed.counts(), typed.counts());
+        assert_eq!(parsed.headline(), typed.headline());
     }
 }

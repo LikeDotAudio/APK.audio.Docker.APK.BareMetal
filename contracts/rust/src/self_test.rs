@@ -395,6 +395,65 @@ impl Report {
         out
     }
 
+    /// Read a report back out of the JSON [`Report::to_json`] wrote.
+    ///
+    /// THE READER'S HALF, AND IT EXISTS FOR A BUILD REASON RATHER THAN A BUS
+    /// ONE. The twenty-eight crates that produce reports are in the
+    /// `APK:BareMetal` workspace and the supervisor that collects them is in
+    /// `Core` — two workspaces with SEPARATE lockfiles sharing one `target/`.
+    /// Let those locks drift anywhere below this crate and it becomes two
+    /// compiled units, at which point a `Report` produced on one side is a
+    /// different type from a `Report` on the other and the compiler says so in
+    /// a message that names neither the lockfile nor the workspace.
+    ///
+    /// The boundary between two independently resolved workspaces IS a
+    /// serialization boundary; this is that admission written down. Crates hand
+    /// the supervisor a JSON string, the supervisor parses it with its own copy
+    /// of this type, and no lockfile can make the two disagree. See
+    /// `.cargo/config.toml`.
+    ///
+    /// `depth` and the outcomes come back through the same closed vocabularies
+    /// they went out through, so a payload from a stranger cannot invent one.
+    pub fn from_json(raw: &str) -> Result<Report, String> {
+        let value: serde_json::Value =
+            serde_json::from_str(raw).map_err(|e| format!("not JSON: {e}"))?;
+        let module = value["module"].as_str().unwrap_or_default().to_string();
+        let depth = value["depth"]
+            .as_str()
+            .and_then(Depth::parse)
+            .ok_or_else(|| format!("depth {:?} is outside the vocabulary", value["depth"]))?;
+
+        let mut report = match value.get("refused").and_then(|r| r.as_str()) {
+            Some(why) => Report::refused(&module, depth, why),
+            None => Report::new(&module, depth),
+        };
+
+        for check in value["checks"].as_array().unwrap_or(&Vec::new()) {
+            let name = check["name"].as_str().unwrap_or_default();
+            let detail = check["detail"].as_str().unwrap_or_default();
+            let check_depth = check["depth"]
+                .as_str()
+                .and_then(Depth::parse)
+                .ok_or_else(|| format!("check {name} has no readable depth"))?;
+            let outcome = match check["outcome"].as_str() {
+                Some("pass") => Outcome::Pass,
+                Some("fail") => Outcome::Fail,
+                Some("skipped") => Outcome::Skipped,
+                other => return Err(format!("check {name} has outcome {other:?}")),
+            };
+            // Pushed rather than `record`ed: the depth filing already happened
+            // on the producing side, and re-applying it here would re-skip a
+            // check that legitimately ran.
+            report.checks.push(Check {
+                name: name.to_string(),
+                depth: check_depth,
+                outcome,
+                detail: detail.to_string(),
+            });
+        }
+        Ok(report)
+    }
+
     /// One line for a terminal: `ptp self — 6 passed, 1 failed, 2 skipped`.
     pub fn headline(&self) -> String {
         let (passed, failed, skipped) = self.counts();
@@ -425,6 +484,30 @@ impl Report {
             ),
         ])
     }
+}
+
+/// Run a crate's self test and hand the answer across a workspace boundary.
+///
+/// The one function every crate's `self_test.rs` exposes to the supervisor. It
+/// takes the depth as the WORD off the bus and returns the report as JSON, so
+/// nothing but `&str` and `String` crosses — see [`Report::from_json`] for why
+/// that matters and what it costs when it is not obeyed.
+///
+/// A depth outside the vocabulary is a refusal carrying the word that was sent,
+/// not a guess. Guessing `device` on somebody's live bench is the reason.
+pub fn run_as_json(module: &str, depth_word: &str, run: impl FnOnce(Depth) -> Report) -> String {
+    let report = match Depth::parse(depth_word) {
+        Some(depth) => run(depth),
+        None => Report::refused(
+            module,
+            Depth::Own,
+            &format!(
+                "`{}` is not a depth — use self, bus, device or all",
+                depth_word.trim()
+            ),
+        ),
+    };
+    report.to_json().to_string()
 }
 
 // ------------------------------------------------------------- the inputs
@@ -869,6 +952,83 @@ mod tests {
     /// The filter is one a broker will actually accept. `selftest#` is not a
     /// legal wildcard — MQTT has none for a prefix within a level — and a
     /// subscription the broker rejects is an agent that hears no presses.
+    /// The boundary crossing, both ways. A report that survives JSON is a
+    /// report two independently locked workspaces can agree about.
+    #[test]
+    fn a_report_survives_the_workspace_boundary() {
+        let sent = Report::new("ptp", Depth::All)
+            .with(Check::pass("topics_build", Depth::Own, "3 topics"))
+            .with(Check::fail("l2_capture", Depth::Device, "no cap_net_raw"))
+            .with(Check::skipped("broker", Depth::Bus, "no broker configured"));
+
+        let back = Report::from_json(&sent.to_json().to_string()).unwrap();
+
+        assert_eq!(back.module(), "ptp");
+        assert_eq!(back.depth(), Depth::All);
+        assert_eq!(back.counts(), sent.counts());
+        assert_eq!(back.verdict(), sent.verdict());
+        assert_eq!(back.headline(), sent.headline());
+        assert_eq!(back.checks()[1].name, "l2_capture");
+        assert_eq!(back.checks()[1].detail, "no cap_net_raw");
+        assert_eq!(back.checks()[1].depth, Depth::Device);
+        assert_eq!(back.checks()[2].outcome, Outcome::Skipped);
+    }
+
+    /// A skipped check does NOT come back re-filed. `record` would skip it a
+    /// second time; the depth decision belongs to the side that ran it.
+    #[test]
+    fn a_check_that_ran_out_of_depth_is_not_re_skipped_on_arrival() {
+        // A `device` run's device check passed. Reading it back at that depth
+        // must leave it passing.
+        let sent = Report::new("appletv", Depth::Device)
+            .with(Check::pass("device_answers", Depth::Device, "200 OK"));
+        let back = Report::from_json(&sent.to_json().to_string()).unwrap();
+        assert_eq!(back.checks()[0].outcome, Outcome::Pass);
+        assert_eq!(back.verdict(), Verdict::Pass);
+    }
+
+    #[test]
+    fn a_refusal_survives_the_boundary_as_a_refusal() {
+        let sent = Report::refused("mdns", Depth::All, "not under test");
+        let back = Report::from_json(&sent.to_json().to_string()).unwrap();
+        assert_eq!(back.verdict(), Verdict::Refused);
+        assert!(back.headline().contains("not under test"));
+    }
+
+    /// Anything that is not a report this crate wrote is an error, not an
+    /// empty report. An empty report reads as `idle`, which is a claim.
+    #[test]
+    fn a_payload_this_crate_did_not_write_is_refused() {
+        assert!(Report::from_json("not json").is_err());
+        assert!(Report::from_json(r#"{"module":"ptp"}"#).is_err(), "no depth");
+        assert!(
+            Report::from_json(r#"{"module":"ptp","depth":"deep","checks":[]}"#).is_err(),
+            "a depth outside the vocabulary"
+        );
+        assert!(
+            Report::from_json(
+                r#"{"module":"ptp","depth":"self","checks":[{"name":"x","depth":"self","outcome":"maybe","detail":""}]}"#
+            )
+            .is_err(),
+            "an outcome outside the vocabulary"
+        );
+    }
+
+    /// The producing side's helper refuses an unknown depth rather than
+    /// guessing one, and says which word it was sent.
+    #[test]
+    fn run_as_json_refuses_a_depth_it_does_not_know() {
+        let raw = run_as_json("sap", "deep", |_| unreachable!("the run must not happen"));
+        let back = Report::from_json(&raw).unwrap();
+        assert_eq!(back.verdict(), Verdict::Refused);
+        assert!(back.headline().contains("deep"), "{}", back.headline());
+
+        let raw = run_as_json("sap", "all", |depth| {
+            Report::new("sap", depth).with(Check::pass("ran", Depth::Own, ""))
+        });
+        assert_eq!(Report::from_json(&raw).unwrap().verdict(), Verdict::Pass);
+    }
+
     #[test]
     fn the_inbox_is_a_filter_a_broker_accepts() {
         let filter = inbox_wildcard().unwrap();

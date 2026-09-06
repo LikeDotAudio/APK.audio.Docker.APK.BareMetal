@@ -55,60 +55,67 @@ use rumqttc::{Client, MqttOptions, QoS};
 
 /// Every module's self test, by the name it is known by on the bus.
 ///
-/// THIS TABLE CROSSES A WORKSPACE BOUNDARY BY TYPE, and it is the first thing
-/// in the tree that does. `apkaudio_contracts::self_test::Report` is produced
-/// in the `APK:BareMetal` workspace and consumed here in `Core`; the two share
-/// one `target/` (see `.cargo/config.toml`) and have SEPARATE lockfiles. Let
-/// those lockfiles drift anywhere below `apkaudio-contracts` and it becomes two
-/// compiled units, and this line stops compiling with a message that names
-/// neither the lockfile nor the workspace:
+/// THE SIGNATURE IS `fn(&str) -> String` AND THAT IS NOT AN OVERSIGHT.
+///
+/// Every crate below is in the `APK:BareMetal` workspace and this file is in
+/// `Core`. The two share one `target/` (see `.cargo/config.toml`) and keep
+/// SEPARATE lockfiles, so `apkaudio-contracts` is only ONE compiled type while
+/// those locks agree everywhere beneath it. They drifted on 2026-09-06 —
+/// `memchr` 2.8.2 against 2.8.0 — and a table typed `fn(Depth) -> Report`
+/// stopped compiling with a message that names neither the lockfile nor the
+/// workspace:
 ///
 ///     expected fn pointer `fn(Depth) -> Report`, found fn item
 ///     note: there are multiple different versions of crate `apkaudio_contracts`
 ///
-/// `.cargo/config.toml` carries the fix. It is recorded there rather than only
-/// here because the error can surface from any of the four workspaces.
+/// Pinning the lock forward fixed it and would keep needing to be done, every
+/// time either workspace resolves anything — an invariant nobody can see, held
+/// by hand. The boundary between two independently resolved workspaces IS a
+/// serialization boundary, so it is one: a depth word out, JSON back, parsed
+/// here with THIS side's copy of the type. `Report::from_json` is the reader
+/// and `run_as_json` is each crate's door. Nothing but `&str` and `String`
+/// crosses, and no lockfile can make the two disagree again.
 ///
 /// THE ORDER IS THE WORKSPACE'S and the count is asserted below: this table and
 /// `Cargo.toml`'s `members` are the same set, and a crate added to one without
 /// the other is a module whose self-test input silently does nothing. That is
 /// the failure this table exists to make impossible, so it is checked rather
 /// than described.
-pub const REGISTRY: &[(&str, fn(Depth) -> Report)] = &[
-    ("aes70", apkaudio_aes70::self_test::self_test),
-    ("appletv", apkaudio_appletv::self_test::self_test),
-    ("avb", apkaudio_avb_milan::self_test::self_test),
-    ("chromecast", apkaudio_chromecast::self_test::self_test),
-    ("dante", apkaudio_dante::self_test::self_test),
-    ("dnssd", apkaudio_dnssd::self_test::self_test),
-    ("ember", apkaudio_ember::self_test::self_test),
-    ("maclookup", apkaudio_maclookup::self_test::self_test),
-    ("mdns", apkaudio_mdns::self_test::self_test),
-    ("midi", apkaudio_midi::self_test::self_test),
-    ("mqtt", apkaudio_mqtt::self_test::self_test),
-    ("ncp", apkaudio_ncp::self_test::self_test),
-    ("netgear", apkaudio_netgear::self_test::self_test),
-    ("nmos", apkaudio_nmos::self_test::self_test),
-    ("nmos-control", apkaudio_nmos_control::self_test::self_test),
-    ("osc", apkaudio_osc::self_test::self_test),
-    ("playstation", apkaudio_playstation::self_test::self_test),
-    ("printers", apkaudio_printers::self_test::self_test),
-    ("ptp", apkaudio_ptp::self_test::self_test),
-    ("ravenna", apkaudio_ravenna::self_test::self_test),
-    ("rest", apkaudio_rest::self_test::self_test),
-    ("sap", apkaudio_sap::self_test::self_test),
-    ("smpte2138", apkaudio_smpte2138::self_test::self_test),
-    ("snmp", apkaudio_snmp::self_test::self_test),
-    ("sql", apkaudio_sql::self_test::self_test),
-    ("trendnet", apkaudio_trendnet::self_test::self_test),
-    ("visa", apkaudio_visa::self_test::self_test),
-    ("websocket", apkaudio_websocket::self_test::self_test),
+pub const REGISTRY: &[(&str, fn(&str) -> String)] = &[
+    ("aes70", apkaudio_aes70::self_test::self_test_json),
+    ("appletv", apkaudio_appletv::self_test::self_test_json),
+    ("avb", apkaudio_avb_milan::self_test::self_test_json),
+    ("chromecast", apkaudio_chromecast::self_test::self_test_json),
+    ("dante", apkaudio_dante::self_test::self_test_json),
+    ("dnssd", apkaudio_dnssd::self_test::self_test_json),
+    ("ember", apkaudio_ember::self_test::self_test_json),
+    ("maclookup", apkaudio_maclookup::self_test::self_test_json),
+    ("mdns", apkaudio_mdns::self_test::self_test_json),
+    ("midi", apkaudio_midi::self_test::self_test_json),
+    ("mqtt", apkaudio_mqtt::self_test::self_test_json),
+    ("ncp", apkaudio_ncp::self_test::self_test_json),
+    ("netgear", apkaudio_netgear::self_test::self_test_json),
+    ("nmos", apkaudio_nmos::self_test::self_test_json),
+    ("nmos-control", apkaudio_nmos_control::self_test::self_test_json),
+    ("osc", apkaudio_osc::self_test::self_test_json),
+    ("playstation", apkaudio_playstation::self_test::self_test_json),
+    ("printers", apkaudio_printers::self_test::self_test_json),
+    ("ptp", apkaudio_ptp::self_test::self_test_json),
+    ("ravenna", apkaudio_ravenna::self_test::self_test_json),
+    ("rest", apkaudio_rest::self_test::self_test_json),
+    ("sap", apkaudio_sap::self_test::self_test_json),
+    ("smpte2138", apkaudio_smpte2138::self_test::self_test_json),
+    ("snmp", apkaudio_snmp::self_test::self_test_json),
+    ("sql", apkaudio_sql::self_test::self_test_json),
+    ("trendnet", apkaudio_trendnet::self_test::self_test_json),
+    ("visa", apkaudio_visa::self_test::self_test_json),
+    ("websocket", apkaudio_websocket::self_test::self_test_json),
 ];
 
 /// Look one up. `None` for a module this build does not carry — which is a
 /// press aimed at something that is not here, and is worth saying rather than
 /// silently doing nothing.
-pub fn lookup(module: &str) -> Option<fn(Depth) -> Report> {
+pub fn lookup(module: &str) -> Option<fn(&str) -> String> {
     REGISTRY
         .iter()
         .find(|(name, _)| *name == module)
@@ -125,10 +132,17 @@ pub fn run(register: &Engagement, module: &str, depth: Depth) -> Report {
     if let Err(refusal) = register.permit(module, depth) {
         return refusal;
     }
-    let Some(f) = lookup(module) else {
+    let Some(door) = lookup(module) else {
         return Report::refused(module, depth, "no such module in this build");
     };
-    f(depth)
+    // The crate answers in JSON and this side reads it back — the boundary
+    // above. A payload this side cannot parse is a REFUSAL and never an empty
+    // report: an empty report reads as `idle`, which would be a claim that the
+    // module was asked and had nothing to say.
+    let raw = door(depth.as_str());
+    Report::from_json(&raw).unwrap_or_else(|why| {
+        Report::refused(module, depth, &format!("its report did not parse: {why}"))
+    })
 }
 
 /// What one module currently claims to see, as the bus says it.
@@ -434,6 +448,19 @@ mod tests {
         let mut seen = BTreeSet::new();
         for (name, _) in REGISTRY {
             assert!(seen.insert(*name), "{name} is in the roster twice");
+        }
+    }
+
+    /// Every module answers its own door with a report this side can read.
+    /// The boundary is only safe because both halves go through
+    /// `apkaudio_contracts::self_test`, and this is what says so.
+    #[test]
+    fn every_module_answers_across_the_boundary() {
+        for (name, door) in REGISTRY {
+            let raw = door("self");
+            let report = Report::from_json(&raw)
+                .unwrap_or_else(|why| panic!("{name} answered with something unreadable: {why}"));
+            assert_eq!(report.module(), *name, "{name} filed its report under another name");
         }
     }
 
