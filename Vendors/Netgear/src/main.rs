@@ -18,8 +18,11 @@
 //! `APK:Softapps/Networking/Switch/config/switches.json` and the password
 //! arrives on argv from whoever launched this.
 //!
-//! Nothing here touches MQTT. This is a CLI, not yet a bus agent — see
-//! Cargo.toml and PLAN-365.01.
+//! NOTHING HERE TOUCHES MQTT, and that is now a boundary rather than a gap.
+//! The bus half of this crate is `netgear-agent` (`src/agent.rs`), a separate
+//! binary with its own connection and its own credential rule. This one stays
+//! a CLI because its subcommand surface is what `netgear_switches.py` calls;
+//! a `--daemon` flag here would be a second program wearing its name.
 
 use apkaudio_netgear::api;
 
