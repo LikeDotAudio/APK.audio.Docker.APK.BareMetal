@@ -45,6 +45,12 @@ async fn main() -> Result<()> {
         return Ok(());
     }
 
+    // A room name is ONE topic segment. Refuse a bad one HERE, before a card is
+    // opened: `--room "a/b"` builds a topic two segments deep, the peer
+    // subscribing to `{room}/{role}` never sees it, and the call would simply
+    // not connect with nothing logged anywhere.
+    signal::check_room(&args.room, session::ROLE)?;
+
     let device = devices::resolve(args.device.as_deref())?;
     // `stream` is not Send and must outlive the call: it stays on this thread
     // and stopping it is what stops the card.

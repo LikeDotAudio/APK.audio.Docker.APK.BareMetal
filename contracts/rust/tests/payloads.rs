@@ -117,6 +117,25 @@ fn identity_and_time_vectors() {
             case["iso"].as_str().unwrap()
         );
     }
+    // Exact equality, not an epsilon. The conversion sums whole microhertz and
+    // divides once precisely so that one double is reachable from both twins;
+    // a tolerance would forgive the drift this file exists to catch.
+    for case in v["timeOfDayHz"].as_array().unwrap() {
+        let (ms, off) = (
+            case["unixMs"].as_i64().unwrap(),
+            case["utcOffsetMinutes"].as_i64().unwrap(),
+        );
+        assert_eq!(
+            time::time_of_day_micro_hz(ms, off),
+            case["microHz"].as_i64().unwrap(),
+            "case {case}"
+        );
+        assert_eq!(
+            time::time_of_day_hz(ms, off),
+            case["hz"].as_f64().unwrap(),
+            "case {case}"
+        );
+    }
 }
 
 #[test]

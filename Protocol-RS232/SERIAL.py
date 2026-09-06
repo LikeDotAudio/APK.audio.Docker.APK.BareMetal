@@ -95,7 +95,7 @@ except ImportError:
 
 
 # ── Palette ───────────────────────────────────────────────────────────────────
-# The Solar Orange theme, as APK:BareMetal/Thick/src/styles.py states it. Copied
+# The Solar Orange theme, as APK:Softapps/Softapp:Crawler/src/styles.py states it. Copied
 # rather than imported: that module sits behind a package whose parent directory
 # name contains a colon, and this file is meant to be runnable on a bench that
 # has nothing but this folder on a stick.

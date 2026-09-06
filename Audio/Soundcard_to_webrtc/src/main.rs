@@ -43,6 +43,12 @@ async fn main() -> Result<()> {
         return Ok(());
     }
 
+    // A room name is ONE topic segment. Refuse a bad one HERE, before a card is
+    // opened: `--room "a/b"` builds a topic two segments deep, the peer
+    // subscribing to `{room}/{role}` never sees it, and the call would simply
+    // not connect with nothing logged anywhere.
+    signal::check_room(&args.room, session::ROLE)?;
+
     let device = devices::resolve(args.device.as_deref())?;
     let capture = capture::start(&device).context("could not start capture")?;
     tracing::info!(rate = capture.source_rate, channels = capture.source_channels, "capturing");

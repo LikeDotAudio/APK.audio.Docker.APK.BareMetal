@@ -31,7 +31,7 @@ import {
 import { AgentHeartbeatSchema, LegacyFailoverHeartbeatV0Schema } from './heartbeat.js'
 import { deviceIdFor, fnv1a64 } from './identity.js'
 import { TOPIC_FAMILIES } from './topics/tree.js'
-import { fromUnixSeconds } from './time.js'
+import { fromUnixSeconds, timeOfDayHz, timeOfDayMicroHz } from './time.js'
 
 const VECTORS_DIR = join(dirname(fileURLToPath(import.meta.url)), '../vectors')
 
@@ -210,6 +210,7 @@ interface IdentityVectors {
   deviceId: Array<{ input: Parameters<typeof deviceIdFor>[0]; deviceId: string; why?: string }>
   fnv1a64: Array<{ input: string; hex: string }>
   fromUnixSeconds: Array<{ seconds: number; iso: string }>
+  timeOfDayHz: Array<{ unixMs: number; utcOffsetMinutes: number; microHz: number; hz: number; why?: string }>
 }
 const identity = JSON.parse(readFileSync(join(VECTORS_DIR, 'identity.json'), 'utf8')) as IdentityVectors
 
@@ -222,6 +223,13 @@ describe('identity + time vectors', () => {
   })
   it.each(identity.fromUnixSeconds)('fromUnixSeconds $seconds', (v) => {
     expect(fromUnixSeconds(v.seconds)).toBe(v.iso)
+  })
+  /* toBe, not toBeCloseTo. The whole reason the conversion sums microhertz and
+     divides once is that an exact double is reachable from both twins; a
+     tolerance here would forgive the drift this vector file exists to catch. */
+  it.each(identity.timeOfDayHz)('timeOfDayHz $hz ($why)', (v) => {
+    expect(timeOfDayMicroHz(v.unixMs, v.utcOffsetMinutes)).toBe(v.microHz)
+    expect(timeOfDayHz(v.unixMs, v.utcOffsetMinutes)).toBe(v.hz)
   })
 })
 

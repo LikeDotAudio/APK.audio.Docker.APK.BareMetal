@@ -174,6 +174,29 @@ FULL_SCALE = 350.0
 # it unconfirmed costs a subscriber nothing and stops a guess being read as a
 # fact -- and when the puck arrives, a wrong sense is corrected by the `invert`
 # setting on one axis, in one place, for every subscriber at once.
+#
+# WHAT A SUBSCRIBER DOES WHILE THE FLAG IS FALSE. The rule belongs here, beside
+# the flag, because the point of declaring a convention on a retained topic is
+# that the next surface never has to find the last surface to learn how to
+# behave:
+#
+#   FLY IT, AND SAY SO. An unconfirmed frame is neither refused nor passed over
+#   in silence. Refusing makes the puck inert on every bench in the tree --
+#   `sense_confirmed` is false everywhere until somebody puts a hand on one, and
+#   inert-with-a-tooltip teaches nobody. Staying quiet IS the deleted flag,
+#   arrived at by default rather than by decision. So a surface acts on the axes
+#   and shows, on itself, that the sense behind them is unverified.
+#
+#   NO CONSUMER CORRECTS A SIGN. That is `invert` on one axis, above, for every
+#   subscriber at the same instant. A consumer that compensates for itself is
+#   invisible to the others and survives the fix that was meant to end it.
+#
+#   THE CONDITION HAS AN EXIT: `--confirm-sense` on this file. A hand on a real
+#   puck, six answers recorded. This is a state, not a permanent caveat.
+#
+# The rule is a contract and does not go on the wire. `status` carries the flag;
+# a rule published beside it would have to be versioned on the wire, and every
+# subscriber would then hold a copy of it. PLAN-430.01.
 AXIS_FRAME = "right-handed · +X right, +Y forward (away from the operator), +Z up"
 
 AXIS_CONVENTION = {

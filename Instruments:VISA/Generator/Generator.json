@@ -978,6 +978,32 @@
                   }
                 },
                 "selected": false
+              },
+              "19": {
+                "value": "tod",
+                "label": {
+                  "active": {
+                    "text": {
+                      "En": "TIME OF DAY",
+                      "Fr": "HEURE DU JOUR",
+                      "De": "TAGESZEIT",
+                      "Es": "HORA DEL DÍA"
+                    },
+                    "text_size": 12,
+                    "text_color": "#00ffff"
+                  },
+                  "inactive": {
+                    "text": {
+                      "En": "TIME OF DAY",
+                      "Fr": "HEURE DU JOUR",
+                      "De": "TAGESZEIT",
+                      "Es": "HORA DEL DÍA"
+                    },
+                    "text_size": 12,
+                    "text_color": "#cccccc"
+                  }
+                },
+                "selected": false
               }
             },
             "komand_handler": {

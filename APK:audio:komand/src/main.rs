@@ -18,6 +18,7 @@ mod models;
 mod converters;
 mod repository;
 mod readings;
+mod time_of_day;
 mod tools;
 
 use clap::{Parser, Subcommand};

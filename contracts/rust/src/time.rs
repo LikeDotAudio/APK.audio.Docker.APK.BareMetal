@@ -85,3 +85,56 @@ fn days_from_civil(y: i64, m: u32, d: u32) -> i64 {
     let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
     era * 146_097 + doe - 719_468
 }
+
+/// Time of day AS A FREQUENCY — twin of `timeOfDayHz` in
+/// `contracts/src/time.ts`, pinned by `vectors/identity.json`.
+///
+/// Hours are thousands, minutes are units, seconds are thousandths,
+/// milliseconds are millionths:
+///
+/// ```text
+/// f = HH × 1000 + MM + SS / 1000 + ms / 1_000_000     Hz
+///
+/// 12:49:00.000  →  12 049.000000 Hz   (12.049 kHz)
+/// 13:49:33.500  →  13 049.033500 Hz
+/// 23:59:59.999  →  23 059.059999 Hz
+/// 00:00:00.000  →           0      Hz
+/// ```
+///
+/// The point of this shape and not a cleverer one: `12049` on a frequency
+/// counter IS twelve forty-nine, read by eyes, with no decoder in between.
+/// PLAN-458.01 carries the argument, the twenty-four-hour rule, and the two
+/// consequences that are not defects — midnight is DC, and the first twenty
+/// minutes of the day fall below hearing.
+///
+/// An OFFSET, never a named zone: the bus is ISO-8601 UTC by contract and this
+/// is a wall-clock reading, and a zone name would need a tz database in a crate
+/// whose rule is serde and serde_json only.
+///
+/// Whole MICROHERTZ, divided once. Four additions of binary fractions do not
+/// land on the same double in two languages; one correctly-rounded division
+/// does, which is what lets the vectors pin an exact number for both twins.
+pub fn time_of_day_hz(unix_ms: i64, utc_offset_minutes: i64) -> f64 {
+    time_of_day_micro_hz(unix_ms, utc_offset_minutes) as f64 / 1_000_000.0
+}
+
+/// The same instant in whole MICROHERTZ, which is the exact quantity —
+/// `time_of_day_hz` is this divided once, and a caller that must not round
+/// should ask for this and place its own decimal point.
+///
+/// A generator's frequency goes out as a DECIMAL STRING and 13.0490335 has no
+/// exact binary form: KOMAND builds `13.0490335` by shifting the point nine
+/// places left in this integer, never by dividing and formatting a double.
+/// That is the same lesson `converters::apply_converter` learned the hard way
+/// when 2057.515 MHz left the bench as `2057514999.9999998`.
+pub fn time_of_day_micro_hz(unix_ms: i64, utc_offset_minutes: i64) -> i64 {
+    let local = unix_ms + utc_offset_minutes * 60_000;
+    // Euclidean, so a pre-epoch instant is a time of day rather than a
+    // negative frequency — `%` keeps the sign of the dividend in both twins.
+    let day_ms = local.rem_euclid(86_400_000);
+    let hour = day_ms / 3_600_000;
+    let minute = (day_ms / 60_000) % 60;
+    let second = (day_ms / 1000) % 60;
+    let milli = day_ms % 1000;
+    hour * 1_000_000_000 + minute * 1_000_000 + second * 1000 + milli
+}

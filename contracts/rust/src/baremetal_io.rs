@@ -51,16 +51,38 @@ pub const DIR_OUTGOING: &str = "outgoing";
 pub const DIRECTIONS: [&str; 2] = [DIR_INCOMING, DIR_OUTGOING];
 
 /// Incoming leaves that are CONCLUSIONS about the item, and are retained.
-pub const INCOMING_RETAINED: [&str; 3] = ["state", "detail", "interface"];
+///
+/// The three `selftest*` leaves are conclusions in exactly the same sense as
+/// `state`: an item withdrawn onto the workbench is still withdrawn when the
+/// operator comes back tomorrow, and the verdict of the last run is the thing
+/// they came back to read. See `crate::self_test` for the vocabulary each one
+/// carries.
+pub const INCOMING_RETAINED: [&str; 6] = [
+    "state",
+    "detail",
+    "interface",
+    "selftest",
+    "selftest_result",
+    "selftest_report",
+];
 
 /// Incoming leaves that are SAMPLES, and are never retained.
 pub const INCOMING_SAMPLED: [&str; 2] = ["telemetry", "discovered"];
 
 /// Outgoing leaves that are GESTURES, and are never retained.
-pub const OUTGOING_ONESHOT: [&str; 1] = ["command"];
+///
+/// `selftest_run` is a gesture for the reason the PlayStation bridge already
+/// gives about `Wake`: a retained press replays at every reconnect, and an
+/// agent restart must not re-run a test any more than it must wake a console.
+pub const OUTGOING_ONESHOT: [&str; 2] = ["command", "selftest_run"];
 
 /// Outgoing leaves that are POSITIONS, and are retained.
-pub const OUTGOING_SETPOINT: [&str; 1] = ["enable"];
+///
+/// `selftest` is the position "this item is on the workbench". It is sticky on
+/// purpose and for the same reason `enable` is: an operator who engages it and
+/// walks away has taken the item out of service until somebody says otherwise,
+/// and a restart in between must not quietly put it back.
+pub const OUTGOING_SETPOINT: [&str; 2] = ["enable", "selftest"];
 
 fn error(what: &'static str, value: &str) -> TopicError {
     TopicError { what, value: value.to_string() }
@@ -226,6 +248,10 @@ mod tests {
         assert!(!retains(DIR_INCOMING, "telemetry").unwrap(), "a sample is never retained");
         assert!(!retains(DIR_OUTGOING, "command").unwrap(), "a gesture is never retained");
         assert!(retains(DIR_OUTGOING, "enable").unwrap(), "a setpoint is a position");
+        // The self-test pair, classed the same way and for the same reasons.
+        assert!(retains(DIR_OUTGOING, "selftest").unwrap(), "withdrawal is a position");
+        assert!(!retains(DIR_OUTGOING, "selftest_run").unwrap(), "a run is a gesture");
+        assert!(retains(DIR_INCOMING, "selftest_result").unwrap(), "a verdict outlives the run");
     }
 
     /// A leaf legal in one direction must not be legal in the other.
@@ -275,7 +301,7 @@ mod tests {
     #[test]
     fn landing_spots_cover_both_directions() {
         let spots = module_landing_spots("aes70").unwrap();
-        assert_eq!(spots.len(), 7, "3 retained + 2 sampled incoming, 1 setpoint + 1 one-shot outgoing");
+        assert_eq!(spots.len(), 12, "6 retained + 2 sampled incoming, 2 setpoint + 2 one-shot outgoing");
         assert!(spots.iter().any(|(t, _, r)| t.ends_with("/incoming/state") && *r));
         assert!(spots.iter().any(|(t, _, r)| t.ends_with("/outgoing/command") && !*r));
         // Every module gets the identical set, which is what makes an API

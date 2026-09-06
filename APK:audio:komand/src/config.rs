@@ -24,6 +24,15 @@ pub struct Config {
     /// execution."* Off by default — the long form is what the tables were
     /// swept as and what a log is readable in.
     pub prefer_short_scpi: bool,
+    /// Minutes east of UTC for the TIME OF DAY generator preset (PLAN-458.01).
+    ///
+    /// Zero, and therefore UTC, unless somebody says otherwise. There is no
+    /// guess to be made here: this crate carries no tz database — the rule for
+    /// `apkaudio-contracts` is serde and serde_json only, and it holds one step
+    /// down for the same reason — and a wrong offset is a generator confidently
+    /// announcing the wrong hour, which is worse than one announcing UTC. The
+    /// agent logs which it is using on the first arm.
+    pub utc_offset_minutes: i64,
 }
 
 pub fn load_config(path: &str) -> Result<Config, Box<dyn Error>> {
@@ -37,6 +46,8 @@ pub fn load_config(path: &str) -> Result<Config, Box<dyn Error>> {
     let topic_ignore = section.get("topic_ignore").unwrap_or("APK.audio/System/Protocols/komand/ignore").to_string();
     let prefer_short_scpi = section.get("prefer_short_scpi")
         .unwrap_or("false").parse::<bool>().unwrap_or(false);
+    let utc_offset_minutes = section.get("utc_offset_minutes")
+        .unwrap_or("0").parse::<i64>().unwrap_or(0);
 
     Ok(Config {
         enabled,
@@ -45,5 +56,6 @@ pub fn load_config(path: &str) -> Result<Config, Box<dyn Error>> {
         topic_publish,
         topic_ignore,
         prefer_short_scpi,
+        utc_offset_minutes,
     })
 }

@@ -9,13 +9,12 @@
 //! Nothing here is retained. A retained offer is a stale offer -- a peer that
 //! reconnects would answer a session that ended, and the ICE candidates in it
 //! point at ports nobody is listening on any more.
-use anyhow::Result;
+use anyhow::{Result, anyhow};
+use apkaudio_contracts::topics;
 use rumqttc::{AsyncClient, EventLoop, MqttOptions, QoS};
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
 use tokio::sync::mpsc;
-
-pub const ROOM_ROOT: &str = "APK.audio/Audio/WebRTC";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "lowercase")]
@@ -44,6 +43,37 @@ impl Role {
             Role::Answerer => Role::Offerer,
         }
     }
+}
+
+/// The two topics one agent uses in `room`: the PEER's, which it subscribes
+/// to, and its OWN, which it publishes on -- in that order.
+///
+/// Built through `apkaudio_contracts::topics` and never formatted here. This
+/// crate used to carry its own copy of the root and `format!` the pair, which
+/// made three statements of one topic -- the contract and two crates that did
+/// not read it -- and let `--room` through with no validation at all:
+/// `--room "a/b"` published two segments deep, the peer subscribing to
+/// `{room}/{role}` never saw it, and the call did not connect with no error
+/// anywhere.
+pub fn topics_for(room: &str, role: Role) -> Result<(String, String)> {
+    Ok((topic(room, role.peer().leaf())?, topic(room, role.leaf())?))
+}
+
+fn topic(room: &str, leaf: &str) -> Result<String> {
+    topics::webrtc_signal(room, leaf).map_err(|e| {
+        anyhow!(
+            "{e} -- a room is ONE topic segment, [A-Za-z0-9_-]+: \
+             no spaces, no slashes, no MQTT wildcards"
+        )
+    })
+}
+
+/// Refuse a room name before anything expensive is opened.
+///
+/// Called from `main` ahead of the sound card so a bad `--room` names the room
+/// rather than failing four hops later as a call that silently never pairs.
+pub fn check_room(room: &str, role: Role) -> Result<()> {
+    topics_for(room, role).map(|_| ())
 }
 
 pub struct Signalling {
@@ -77,8 +107,7 @@ pub async fn connect(broker: &str, port: u16, room: &str, role: Role) -> Result<
     options.set_keep_alive(Duration::from_secs(20));
 
     let (client, eventloop) = AsyncClient::new(options, 32);
-    let listen_topic = format!("{ROOM_ROOT}/{room}/{}", role.peer().leaf());
-    let send_topic = format!("{ROOM_ROOT}/{room}/{}", role.leaf());
+    let (listen_topic, send_topic) = topics_for(room, role)?;
     client.subscribe(&listen_topic, QoS::AtLeastOnce).await?;
 
     let (tx, inbox) = mpsc::unbounded_channel();
@@ -116,5 +145,42 @@ async fn pump(mut eventloop: EventLoop, tx: mpsc::UnboundedSender<Signal>) {
                 tokio::time::sleep(Duration::from_secs(2)).await;
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Two lists of role names with nothing comparing them is how they drift.
+    /// `webrtc_signal` refuses any role outside the contract's closed pair, so
+    /// a rename there would strand this crate at startup; this fails first.
+    #[test]
+    fn role_leaves_are_the_contract_pair() {
+        assert_eq!([Role::Offerer.leaf(), Role::Answerer.leaf()], topics::WEBRTC_SIGNAL_ROLES);
+    }
+
+    /// The case the plan was carved for: a room that is not one segment is an
+    /// error, not a topic nobody answers on.
+    #[test]
+    fn a_room_that_is_not_one_segment_is_refused() {
+        assert!(check_room("a/b", Role::Offerer).is_err());
+        assert!(check_room("has space", Role::Offerer).is_err());
+        assert!(check_room("wild+card", Role::Answerer).is_err());
+        assert!(check_room("", Role::Offerer).is_err());
+        assert!(check_room("default", Role::Offerer).is_ok());
+    }
+
+    /// The pairing itself: each half sends on its own role and listens on the
+    /// other's, which is what makes a room hold exactly two agents.
+    #[test]
+    fn the_two_halves_face_each_other() {
+        let (listen, send) = topics_for("studio-a", Role::Offerer).unwrap();
+        assert_eq!(send, "APK.audio/Audio/WebRTC/studio-a/offerer");
+        assert_eq!(listen, "APK.audio/Audio/WebRTC/studio-a/answerer");
+
+        let (peer_listen, peer_send) = topics_for("studio-a", Role::Answerer).unwrap();
+        assert_eq!(peer_send, listen);
+        assert_eq!(peer_listen, send);
     }
 }

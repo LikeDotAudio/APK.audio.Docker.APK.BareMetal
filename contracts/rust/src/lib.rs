@@ -73,6 +73,14 @@ pub mod device_record;
 pub mod device_publish;
 
 
+/// Taking one item off the bench to prove it still works — the retained
+/// withdrawal, the momentary run, the depths a run may reach and the per-check
+/// table it answers with. Here rather than in an agent for the reason the
+/// module's own docs give: ten of the twenty-nine crates link no MQTT client,
+/// so the thing that runs their tests is not them, and a contract is the only
+/// place a rule shared by an agent and its supervisor can live. PLAN-459.01.
+pub mod self_test;
+
 /// What an agent says about a device it can see NOW — the `-1` sentinel on
 /// `last_online`, the `online_since` stamp beside it, and the register that
 /// keeps the stamp from moving. Here rather than in an agent because eleven

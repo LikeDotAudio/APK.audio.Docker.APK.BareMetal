@@ -39,6 +39,31 @@ fn is_truthy_trigger(v: &serde_json::Value) -> bool {
     }
 }
 
+/// One time-of-day write, on the path every other frequency press takes.
+///
+/// The value goes in as kHz because that is what the eighteen constant presets
+/// beside it publish and what the control's `khz_to_hz` converter expects — the
+/// TIME OF DAY button changes where the number comes from, never how it travels.
+async fn send_time_of_day(
+    client: &AsyncClient,
+    config: &Config,
+    repo: &KomandRepository,
+    clock: &crate::time_of_day::Clock,
+    msg: &crate::models::IncomingMessage,
+    with_readback: bool,
+) {
+    let mut msg = msg.clone();
+    if let Some(handler) = msg.komand_handler.as_mut() {
+        if !with_readback {
+            handler.readback.clear();
+        }
+    }
+    if let Some(obj) = msg.extra.as_object_mut() {
+        obj.insert("value".to_string(), serde_json::Value::String(clock.khz_string()));
+    }
+    verbs::set::handle(client, config, &msg, repo).await;
+}
+
 pub async fn start_mqtt_client(config: Config, repo: Arc<KomandRepository>) -> Result<(), Box<dyn std::error::Error>> {
     let client_id = format!("apkaudio-komand-agent-{}", std::process::id());
     let host = std::env::var("MQTT_HOST").unwrap_or_else(|_| "localhost".to_string());
@@ -151,7 +176,20 @@ pub async fn start_mqtt_client(config: Config, repo: Arc<KomandRepository>) -> R
     eprintln!("   📡 [KOMAND AGENT] Subscribing to instrument replies: {}", reply_filter);
     client.subscribe(reply_filter, QoS::AtMostOnce).await?;
 
+    // The bench's clock of record, for the TIME OF DAY preset — PLAN-458.01.
+    // One more topic on a session that already holds one, and the only
+    // subscriber `APK.audio/Time/Mark` has ever had.
+    eprintln!("   🕰️  [KOMAND AGENT] Subscribing to the time signal: {}", crate::time_of_day::MARK_TOPIC);
+    client.subscribe(crate::time_of_day::MARK_TOPIC, QoS::AtMostOnce).await?;
+
     let mut topic_configs: HashMap<String, crate::models::KomandHandler> = HashMap::new();
+
+    let mut clock = crate::time_of_day::Clock::new(config.utc_offset_minutes);
+
+    // The generators currently reading the clock out loud, keyed by the GUI
+    // topic that armed them. One entry per instrument, so two generators can
+    // say the time at once and a third can stay on 1 kHz.
+    let mut armed: HashMap<String, crate::models::IncomingMessage> = HashMap::new();
 
     // Last value seen on every GUI topic.
     //
@@ -166,8 +204,33 @@ pub async fn start_mqtt_client(config: Config, repo: Arc<KomandRepository>) -> R
     // Cheap: this agent already subscribes to APK.audio/Gui/# for the configs.
     let mut topic_values: HashMap<String, serde_json::Value> = HashMap::new();
 
+    // THE TICK, and why it is not the mark.
+    //
+    // The Time Signal publishes one mark per scheduling pass and stops dead
+    // when its browser tab is closed. A generator driven by arrivals would
+    // freeze at whatever second that happened on and go on emitting it, which
+    // is a clock that is wrong and looks right — the one failure mode a
+    // reference must not have. So the mark disciplines and this drives.
+    //
+    // `Skip`, not `Burst`: a tick missed while an instrument was being written
+    // to is a second that has already passed, and catching up would send a
+    // queue of stale times as fast as GPIB would take them.
+    let mut ticker = tokio::time::interval(Duration::from_secs(1));
+    ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+
     loop {
-        match eventloop.poll().await {
+        let event = tokio::select! {
+            // Only while something is armed — an idle agent has no business
+            // waking once a second.
+            _ = ticker.tick(), if !armed.is_empty() => {
+                for msg in armed.values() {
+                    send_time_of_day(&client, &config, &repo, &clock, msg, false).await;
+                }
+                continue;
+            }
+            ev = eventloop.poll() => ev,
+        };
+        match event {
             Ok(Event::Incoming(Incoming::Publish(p))) => {
                 if p.topic == config.topic_ignore {
                     continue;
@@ -175,6 +238,19 @@ pub async fn start_mqtt_client(config: Config, repo: Arc<KomandRepository>) -> R
 
                 let payload = String::from_utf8_lossy(&p.payload);
                 let payload_str = payload.to_string();
+
+                // The time signal, and nothing else this agent does. Read
+                // before the retained guard below, because this one IS state:
+                // the mark is published retained on purpose, and the field
+                // taken off it is a measured offset rather than an instant.
+                if p.topic == crate::time_of_day::MARK_TOPIC {
+                    if clock.ingest_mark(&payload_str) {
+                        eprintln!("   🕰️  [KOMAND TIME] discipline moved on mark {} — official clock is {}",
+                                  clock.marks(),
+                                  if clock.measured() { "measured against NRC" } else { "this host's own, unmeasured" });
+                    }
+                    continue;
+                }
 
                 // An instrument answered. Attribute it, split it, and publish
                 // each value under its own name so listeners can bind by name
@@ -350,6 +426,38 @@ pub async fn start_mqtt_client(config: Config, repo: Arc<KomandRepository>) -> R
                             };
 
                             let komand_type = komand.komand_type.to_lowercase();
+
+                            // TIME OF DAY — the nineteenth preset, which is not
+                            // a frequency and must never reach `khz_to_hz`.
+                            //
+                            // Any OTHER value on a frequency control disarms:
+                            // the operator pressing 1 kHz, or moving the knob,
+                            // has said what they want the generator to emit, and
+                            // a mode that needs a second button to leave is a
+                            // mode somebody gets stuck in.
+                            if komand_type == "set" {
+                                let armed_here = msg.extra.get("value").and_then(|v| v.as_str())
+                                    == Some(crate::time_of_day::ARM_VALUE);
+                                if armed_here {
+                                    eprintln!("   🕰️  [KOMAND TIME] {} is now reading the clock out loud \
+                                               (offset {} min, clock {})",
+                                              p.topic, config.utc_offset_minutes,
+                                              if clock.measured() { "measured" } else { "unmeasured" });
+                                    // The arming write carries its readback, so
+                                    // the panel gets one honest answer about
+                                    // what actually stuck. The ticks after it do
+                                    // not: a query per second per instrument
+                                    // doubles the traffic on a shared GPIB bus
+                                    // to confirm a number this agent computed.
+                                    send_time_of_day(&client, &config, &repo, &clock, &msg, true).await;
+                                    armed.insert(p.topic.to_string(), msg);
+                                    continue;
+                                }
+                                if armed.remove(&p.topic.to_string()).is_some() {
+                                    eprintln!("   🕰️  [KOMAND TIME] {} has stopped telling the time", p.topic);
+                                }
+                            }
+
                             match komand_type.as_str() {
                                 "set" => verbs::set::handle(&client, &config, &msg, &repo).await,
                                 "rig" => verbs::rig::handle(&client, &config, &msg, &repo).await,

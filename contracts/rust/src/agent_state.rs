@@ -59,12 +59,19 @@ pub const AGENT_LEAF_INTERFACE: &str = "interface";
 
 /// Every word `state` may carry, in the order of decreasing health.
 ///
+/// `under_test` is the fourth, added by PLAN-459.01, and it is the one word
+/// here that is not about health at all: it says an operator has taken this
+/// agent off the bench on purpose. It cost three consumer edits, which is what
+/// the paragraph below says a fourth word costs — paid deliberately, because
+/// an agent withdrawn by a person and an agent that could not open a socket are
+/// exactly the two things a diagnostic must tell apart.
+///
 /// `stub` is deliberately absent. Three crates under `ComProtocols/` are
 /// 34-line placeholders whose docs claim they "report `status = stub` on the
 /// bus"; none of them has a broker connection, so the word would be a
 /// vocabulary entry with no publisher — the declared-here-undeclared-on-the-bus
 /// gap this contract exists on the other side of.
-pub const AGENT_STATES: [&str; 3] = ["listening", "partial", "unavailable"];
+pub const AGENT_STATES: [&str; 4] = ["listening", "partial", "unavailable", "under_test"];
 
 /// What an agent can say about its own ability to see the network.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -77,6 +84,11 @@ pub enum AgentState {
     Partial,
     /// Nothing opened. The agent is running and can see nothing.
     Unavailable,
+    /// Withdrawn onto the workbench by an operator — `crate::self_test`. Its
+    /// findings are not to be believed and its devices have been moved off the
+    /// presence sentinel. NOT a fault: nothing here is broken, and folding it
+    /// into `unavailable` would send somebody to fix a socket that is fine.
+    UnderTest,
 }
 
 impl AgentState {
@@ -85,6 +97,7 @@ impl AgentState {
             AgentState::Listening => "listening",
             AgentState::Partial => "partial",
             AgentState::Unavailable => "unavailable",
+            AgentState::UnderTest => "under_test",
         }
     }
 
@@ -96,14 +109,26 @@ impl AgentState {
             "listening" => Some(AgentState::Listening),
             "partial" => Some(AgentState::Partial),
             "unavailable" => Some(AgentState::Unavailable),
+            "under_test" => Some(AgentState::UnderTest),
             _ => None,
         }
     }
 
     /// Is this agent seeing anything at all? `partial` counts: it is hunting
-    /// on fewer transports than it asked for, not sitting dead.
+    /// on fewer transports than it asked for, not sitting dead. `under_test`
+    /// does not: it may well still be able to see, and what it sees is not to
+    /// be believed while somebody is working on it.
     pub fn is_hunting(self) -> bool {
         matches!(self, AgentState::Listening | AgentState::Partial)
+    }
+
+    /// Is this agent's silence somebody's decision rather than a fault?
+    ///
+    /// The question every health report actually wants: an operator-withdrawn
+    /// agent must not be counted among the degraded ones, or the next person
+    /// to look goes and debugs a bench that is being worked on.
+    pub fn is_withdrawn(self) -> bool {
+        matches!(self, AgentState::UnderTest)
     }
 }
 
@@ -321,6 +346,12 @@ mod tests {
             assert_eq!(AgentState::parse(word).unwrap().as_str(), word);
         }
         assert!(AgentState::parse("up").is_none());
+        // The fourth word is in the set, in both directions.
+        assert_eq!(AgentState::parse("under_test"), Some(AgentState::UnderTest));
+        assert_eq!(AgentState::UnderTest.as_str(), "under_test");
+        // ...and only in the spelling the contract chose.
+        assert!(AgentState::parse("under test").is_none());
+        assert!(AgentState::parse("undertest").is_none());
         assert!(AgentState::parse("ok").is_none());
         assert!(AgentState::parse("").is_none());
     }
@@ -330,6 +361,17 @@ mod tests {
         assert!(AgentState::Listening.is_hunting());
         assert!(AgentState::Partial.is_hunting());
         assert!(!AgentState::Unavailable.is_hunting());
+        assert!(!AgentState::UnderTest.is_hunting());
+    }
+
+    /// The distinction the fourth word was added for: a withdrawn agent is not
+    /// a broken one, and only one of the four is withdrawn.
+    #[test]
+    fn only_a_withdrawn_agent_is_withdrawn() {
+        assert!(AgentState::UnderTest.is_withdrawn());
+        assert!(!AgentState::Unavailable.is_withdrawn());
+        assert!(!AgentState::Listening.is_withdrawn());
+        assert!(!AgentState::Partial.is_withdrawn());
     }
 
     /// A protocol name is a topic segment. A slash in it would silently graft
