@@ -108,13 +108,16 @@ export {
   ROOT,
   TopicError,
   KOMAND_VERBS,
+  WEBRTC_SIGNAL_ROLES,
   isBareMetalStreamLeaf,
   isBareMetalTarget,
+  isWebrtcSignalRole,
   type BareMetalStreamLeaf,
   type BareMetalTarget,
   type LogLevel,
   type MonitorDir,
   type KomandVerb,
+  type WebrtcSignalRole,
 } from './topics/grammar.js'
 export { guiPrefixFromPanelPath, guiSegmentsFromPanelPath } from './topics/gui-path.js'
 export {

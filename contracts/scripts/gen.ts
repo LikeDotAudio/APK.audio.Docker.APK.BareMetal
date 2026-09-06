@@ -35,6 +35,7 @@ import {
   LOG_LEVELS,
   MONITOR_DIRS,
   ROOT,
+  WEBRTC_SIGNAL_ROLES,
 } from '../src/topics/grammar.js'
 import { MATCH_RULES } from '../src/topics/match-rules.js'
 import { TOPIC_FAMILIES } from '../src/topics/tree.js'
@@ -134,6 +135,7 @@ function topicGrammarDoc(): Record<string, unknown> {
       bareMetalStreamLeaf: [...BAREMETAL_STREAM_LEAVES],
       bareMetalCommandLeaf: [BAREMETAL_COMMAND_LEAF],
       guiStateRoot: [...GUI_STATE_ROOTS],
+      webrtcSignalRole: [...WEBRTC_SIGNAL_ROLES],
     },
     families: TOPIC_FAMILIES,
     rules: MATCH_RULES,

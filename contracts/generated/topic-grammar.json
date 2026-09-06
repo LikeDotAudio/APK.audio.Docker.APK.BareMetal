@@ -47,9 +47,22 @@
       "Sequencer",
       "Simulation",
       "SoundFavorites"
+    ],
+    "webrtcSignalRole": [
+      "offerer",
+      "answerer"
     ]
   },
   "families": {
+    "webrtcSignal": {
+      "pattern": "APK.audio/Audio/WebRTC/{room}/{role}",
+      "retain": "live-event",
+      "payload": "-",
+      "producer": "APK:BareMetal/Audio/Soundcard_to_webrtc + Webrtc_to_Soundcard",
+      "consumers": [
+        "the opposite role in the same room"
+      ]
+    },
     "discovery": {
       "pattern": "APK.audio/Discovery/{protocol}/{deviceId}",
       "retain": "retained-state",
@@ -426,6 +439,25 @@
         },
         {
           "lit": "status"
+        }
+      ]
+    },
+    {
+      "kind": "webrtcSignal",
+      "segs": [
+        {
+          "lit": "Audio"
+        },
+        {
+          "lit": "WebRTC"
+        },
+        {
+          "rule": "segment",
+          "name": "room"
+        },
+        {
+          "oneOf": "webrtcSignalRole",
+          "name": "role"
         }
       ]
     },

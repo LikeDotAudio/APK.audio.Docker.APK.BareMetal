@@ -17,6 +17,37 @@ export interface TopicFamily {
 }
 
 export const TOPIC_FAMILIES = {
+  /**
+   * SDP and ICE between the two halves of a WebRTC audio bridge, on the bus
+   * this bench already has rather than a second control plane to secure and
+   * discover.
+   *
+   * `{role}` is the CLOSED enum `WEBRTC_SIGNAL_ROLES` in grammar.ts. Each side
+   * publishes under its own role and subscribes to the other's, so a room name
+   * pairs exactly two agents; the topic is derived from `--room` at runtime,
+   * which is why neither crate's `config.ini` declares a `topic_publish` and
+   * both say so where the key would have gone.
+   *
+   * live-event, and MEASURED rather than assumed: both publishers pass
+   * `false` for retain (both crates' `src/signal.rs:68`) and each module's docstring
+   * gives the reason in its own words — *"A retained offer is a stale offer:
+   * a peer that reconnects would answer a session that ended, and the ICE
+   * candidates in it point at ports nobody is listening on any more."*
+   *
+   * The first family on a top-level segment other than Discovery/Gui/Komand/
+   * Tests/System, and declared rather than renamed: the namespace was chosen
+   * deliberately when the pair landed (2026-09-04) and is on the wire between
+   * two running binaries, so a rename would break a proven pairing to make the
+   * tree look tidier. It stood undeclared for two days and was the standing
+   * half of the `topicroots` red. PLAN-414.01.
+   */
+  webrtcSignal: {
+    pattern: 'APK.audio/Audio/WebRTC/{room}/{role}',
+    retain: 'live-event',
+    payload: '-',
+    producer: 'APK:BareMetal/Audio/Soundcard_to_webrtc + Webrtc_to_Soundcard',
+    consumers: ['the opposite role in the same room'],
+  },
   discovery: {
     pattern: 'APK.audio/Discovery/{protocol}/{deviceId}',
     retain: 'retained-state',

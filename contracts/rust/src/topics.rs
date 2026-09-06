@@ -27,6 +27,14 @@ pub const KOMAND_VERBS: [&str; 4] = ["set", "rig", "nab", "do"];
 pub const MONITOR_DIRS: [&str; 2] = ["in", "out"];
 pub const LOG_LEVELS: [&str; 5] = ["trace", "debug", "info", "warn", "error"];
 
+/// The two halves of a WebRTC signalling room — a CLOSED set of exactly two,
+/// because the roles are fixed by DIRECTION and not chosen. TS twin:
+/// `topics/grammar.ts` WEBRTC_SIGNAL_ROLES. `Soundcard_to_webrtc` has the
+/// media, so it always OFFERS; `Webrtc_to_Soundcard` always ANSWERS. Each
+/// publishes its own role and subscribes to the other's, which is what pairs
+/// exactly two agents and leaves a stray third inert.
+pub const WEBRTC_SIGNAL_ROLES: [&str; 2] = ["offerer", "answerer"];
+
 /// Leaves under `System/CapturePoints/` that name a STREAM about the set of
 /// points rather than a point. Reserved as a category for that reason: a point
 /// called `Sweep` would be indistinguishable from the stream reporting on it.
@@ -170,6 +178,28 @@ fn require_segment(what: &'static str, s: &str) -> Result<(), TopicError> {
 }
 
 // ---------------------------------------------------------------- builders
+
+/// One half of a WebRTC signalling room. Both halves are built the same way
+/// and differ only in the role, which is why the pair is one builder with a
+/// closed `role` rather than two.
+pub fn webrtc_signal(room: &str, role: &str) -> Result<String, TopicError> {
+    require_segment("room", room)?;
+    if !WEBRTC_SIGNAL_ROLES.contains(&role) {
+        return Err(err("webrtc signal role", role));
+    }
+    Ok(format!("{ROOT}/Audio/WebRTC/{room}/{role}"))
+}
+
+/// Both halves of one room — what a monitor watching a call subscribes to.
+pub fn webrtc_signal_wildcard(room: Option<&str>) -> Result<String, TopicError> {
+    match room {
+        None => Ok(format!("{ROOT}/Audio/WebRTC/#")),
+        Some(r) => {
+            require_segment("room", r)?;
+            Ok(format!("{ROOT}/Audio/WebRTC/{r}/+"))
+        }
+    }
+}
 
 pub fn discovery(protocol: &str, device_id: &str) -> Result<String, TopicError> {
     require_segment("protocol", protocol)?;
@@ -464,6 +494,8 @@ pub fn log(source: &str, level: &str) -> Result<String, TopicError> {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind")]
 pub enum ParsedTopic {
+    #[serde(rename = "webrtcSignal")]
+    WebrtcSignal { room: String, role: String },
     #[serde(rename = "discovery")]
     Discovery {
         protocol: String,
@@ -632,6 +664,14 @@ pub fn parse(raw: &str) -> ParsedTopic {
     let s4 = segs.get(4).copied();
     let s5 = segs.get(5).copied();
     match segs.get(1).copied() {
+        Some("Audio") => match (s2, s3, s4, s5) {
+            (Some("WebRTC"), Some(room), Some(role), None)
+                if is_segment(room) && WEBRTC_SIGNAL_ROLES.contains(&role) =>
+            {
+                ParsedTopic::WebrtcSignal { room: room.to_string(), role: role.to_string() }
+            }
+            _ => unknown,
+        },
         Some("Discovery") => match (s2, s3, s4) {
             (Some(p), Some(id), None) if is_segment(p) && is_device_id(id) => ParsedTopic::Discovery {
                 protocol: p.to_string(),

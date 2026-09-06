@@ -41,6 +41,23 @@ export const LOG_LEVELS = ['trace', 'debug', 'info', 'warn', 'error'] as const
 export type LogLevel = (typeof LOG_LEVELS)[number]
 
 /**
+ * The two halves of a WebRTC signalling room — a CLOSED set of exactly two,
+ * because the roles are fixed by DIRECTION and not chosen.
+ *
+ * `Soundcard_to_webrtc` is the side that has media, so it is the side that
+ * knows a session is wanted: it always OFFERS. `Webrtc_to_Soundcard` always
+ * ANSWERS. Each publishes under its own role and subscribes to the other's,
+ * which is what makes a room name pair exactly two agents and leaves a stray
+ * third inert. Both are read off `Audio/{Soundcard_to_webrtc,
+ * Webrtc_to_Soundcard}/src/signal.rs:35-40` (`Role::leaf`), not chosen here.
+ *
+ * WHAT MINTS A THIRD: a third participant in a room, which would be a
+ * different topology (an SFU) rather than a new leaf on this one.
+ */
+export const WEBRTC_SIGNAL_ROLES = ['offerer', 'answerer'] as const
+export type WebrtcSignalRole = (typeof WEBRTC_SIGNAL_ROLES)[number]
+
+/**
  * The bare-metal targets that publish under `System/BareMetal/`. A CLOSED set,
  * for the reason `capturePoint` states in tree.ts: a grammar with a hole admits
  * the next drift invisibly. A target not listed here parses `unknown`, which is
@@ -255,4 +272,8 @@ export function isGuiStateRoot(value: string): value is GuiStateRoot {
 
 export function isShellSeatLeaf(value: string): value is ShellSeatLeaf {
   return (SHELL_SEAT_LEAVES as readonly string[]).includes(value)
+}
+
+export function isWebrtcSignalRole(value: string): value is WebrtcSignalRole {
+  return (WEBRTC_SIGNAL_ROLES as readonly string[]).includes(value)
 }

@@ -40,7 +40,7 @@
 export type SegMatcher =
   | { lit: string }
   | { rule: 'segment' | 'deviceId' | 'address' | 'capability' | 'any'; name: string }
-  | { oneOf: 'komandVerb' | 'monitorDir' | 'logLevel' | 'bareMetalTarget' | 'bareMetalStreamLeaf' | 'guiStateRoot'; name: string }
+  | { oneOf: 'komandVerb' | 'monitorDir' | 'logLevel' | 'bareMetalTarget' | 'bareMetalStreamLeaf' | 'guiStateRoot' | 'webrtcSignalRole'; name: string }
   | { rest: 'segment' | 'address' | 'any'; name: string }
 
 export interface MatchRule {
@@ -64,6 +64,9 @@ export const MATCH_RULES: readonly MatchRule[] = [
   { kind: 'legacy', family: 'protocolStatus', segs: [{ lit: 'System' }, { lit: 'Protocols' }, { rule: 'any', name: 'protocol' }, { lit: 'status' }] },
 
   // ── v41 ───────────────────────────────────────────────────────────────────
+  // Its own top-level segment, so nothing above or below it can shadow it and
+  // its position here is documentation order rather than precedence.
+  { kind: 'webrtcSignal', segs: [{ lit: 'Audio' }, { lit: 'WebRTC' }, { rule: 'segment', name: 'room' }, { oneOf: 'webrtcSignalRole', name: 'role' }] },
   { kind: 'discovery', segs: [{ lit: 'Discovery' }, { rule: 'segment', name: 'protocol' }, { rule: 'deviceId', name: 'deviceId' }] },
   // The shell's retained seats BEFORE everything else under Gui, so a claim
   // keyed by client can never be read as a gesture. Three `lit` rules rather

@@ -44,6 +44,13 @@ function build(family: string, rawArgs: Record<string, string | string[]>): stri
   // below picks the one it needs off `rawArgs` rather than off this narrowed view.
   const args = rawArgs as Record<string, string>
   switch (family) {
+    case 'webrtcSignal':
+      return Topics.webrtc.signal({
+        room: args['room'] as string,
+        role: args['role'] as Parameters<typeof Topics.webrtc.signal>[0]['role'],
+      })
+    case 'webrtcSignalWildcard':
+      return Topics.webrtc.wildcard(args['room'])
     case 'discovery':
       return Topics.discovery(args as { protocol: string; deviceId: string })
     case 'discoveryWildcard':

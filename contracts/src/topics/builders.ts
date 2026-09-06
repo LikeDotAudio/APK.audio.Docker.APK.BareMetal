@@ -17,6 +17,7 @@ import {
   ROOT,
   SHELL_SEAT_LEAVES,
   TopicError,
+  WEBRTC_SIGNAL_ROLES,
   KOMAND_VERBS,
   assertAddress,
   assertCapability,
@@ -29,6 +30,7 @@ import {
   isGuiStateRoot,
   isSegment,
   isShellSeatLeaf,
+  isWebrtcSignalRole,
   type BareMetalStreamLeaf,
   type BareMetalTarget,
   type GuiStateRoot,
@@ -36,11 +38,13 @@ import {
   type ShellSeatLeaf,
   type MonitorDir,
   type KomandVerb,
+  type WebrtcSignalRole,
 } from './grammar.js'
 import { guiPrefixFromPanelPath, guiSegmentsFromPanelPath } from './gui-path.js'
 import { classifyLegacy, type LegacyParsed } from './legacy.js'
 
 export type ParsedTopic =
+  | { kind: 'webrtcSignal'; room: string; role: WebrtcSignalRole }
   | { kind: 'discovery'; protocol: string; deviceId: string }
   | { kind: 'gui'; segments: string[] }
   | { kind: 'guiState'; stateRoot: GuiStateRoot; path: string[] }
@@ -71,6 +75,30 @@ export type ParsedTopic =
 export const CAPTURE_POINT_RESERVED = ['Sweep', 'Poke'] as const
 
 export const Topics = {
+  /**
+   * One half of a WebRTC signalling room. Both halves are built the same way
+   * and differ only in the role, which is why the pair is a single builder
+   * with a closed `role` rather than two.
+   *
+   * Declared ahead of a caller inside this package: the two Rust agents stand
+   * on their own workspace and mint `ROOM_ROOT` themselves. Moving them onto
+   * this builder means depending on `apkaudio-contracts`, which is a separate
+   * decision — PLAN-451.01 holds it.
+   */
+  webrtc: {
+    signal(args: { room: string; role: WebrtcSignalRole }): string {
+      if (!isWebrtcSignalRole(args.role)) throw new TopicError('webrtc signal role', args.role)
+      return `${ROOT}/Audio/WebRTC/${assertSegment('room', args.room)}/${args.role}`
+    },
+    roles: WEBRTC_SIGNAL_ROLES,
+    /** Both halves of one room — what a monitor watching a call subscribes to. */
+    wildcard(room?: string): string {
+      return room === undefined
+        ? `${ROOT}/Audio/WebRTC/#`
+        : `${ROOT}/Audio/WebRTC/${assertSegment('room', room)}/+`
+    },
+  },
+
   discovery(args: { protocol: string; deviceId: string }): string {
     return `${ROOT}/Discovery/${assertSegment('protocol', args.protocol)}/${assertDeviceId(args.deviceId)}`
   },
@@ -305,6 +333,12 @@ export const Topics = {
 
     const [, s1, s2, s3, s4, s5, ...over] = segs
     switch (s1) {
+      case 'Audio':
+        if (s2 === 'WebRTC' && s3 !== undefined && s4 !== undefined && s5 === undefined
+            && isSegment(s3) && isWebrtcSignalRole(s4)) {
+          return { kind: 'webrtcSignal', room: s3, role: s4 }
+        }
+        return unknown
       case 'Discovery':
         if (s2 !== undefined && s3 !== undefined && s4 === undefined && isSegment(s2) && isDeviceId(s3)) {
           return { kind: 'discovery', protocol: s2, deviceId: s3 }
