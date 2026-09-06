@@ -12,7 +12,7 @@ edition.workspace = true
 # It is a CLI and not yet a bus agent. There is no rumqttc here and no
 # apkaudio-contracts: nothing this crate learns reaches the DataBus, so a switch
 # port going down is invisible to every other display. That is a known gap with
-# a plan against it, not an oversight -- see PLAN-357.01. Adding the publisher
+# a plan against it, not an oversight -- see PLAN-365.01. Adding the publisher
 # is additive; the CLI surface below is what server.py calls and must not move
 # under it.
 [dependencies]

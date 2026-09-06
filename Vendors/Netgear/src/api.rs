@@ -24,10 +24,25 @@
 use serde_json::Value;
 use std::time::Duration;
 
-/// How long one request may take. Fifteen seconds is not politeness — a
-/// `config` command makes six of these back to back behind a browser tab that
-/// is waiting, and server.py gives the whole process thirty.
+/// How long one request may take once the socket is open. Fifteen seconds is
+/// not politeness — a `config` command makes six of these back to back behind a
+/// browser tab that is waiting, and server.py gives the whole process thirty.
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
+
+/// How long to wait for the switch to answer the SYN, and it is deliberately
+/// far shorter than the read timeout above.
+///
+/// THESE ARE TWO DIFFERENT CLOCKS. `AgentBuilder::timeout` does not cover the
+/// connect; ureq's own `timeout_connect` does, and it defaults to thirty
+/// seconds — the entire budget server.py allows the process. So a switch that
+/// is powered off spent that whole budget in `connect()` and came back as
+/// "netgear-cli timed out after 30 seconds", which names the wrong thing
+/// entirely: the CLI was fine, the switch was not there.
+///
+/// Five seconds, because a managed switch is on the same LAN as the bench. It
+/// either answers the SYN in single-digit milliseconds or it is not reachable,
+/// and there is no useful middle where waiting longer changes the answer.
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 
 pub struct Client {
     http: ureq::Agent,
@@ -38,6 +53,7 @@ pub struct Client {
 impl Client {
     pub fn login(host: &str, username: &str, password: &str) -> Result<Client, String> {
         let http = ureq::AgentBuilder::new()
+            .timeout_connect(CONNECT_TIMEOUT)
             .timeout(REQUEST_TIMEOUT)
             .build();
 
@@ -159,10 +175,10 @@ fn read_body(
 /// The `resp` envelope's verdict. `respCode` 0 is success; anything else — and
 /// a missing envelope, which is what an HTML error page parses as — is not.
 fn check_envelope(data: &Value, path: &str) -> Result<(), String> {
-    let resp_code = data["resp"]["respCode"].as_i64().unwrap_or(-1);
-    if resp_code != 0 {
-        let msg = data["resp"]["respMsg"].as_str().unwrap_or("Unknown error");
-        return Err(format!("API error on {}: {}", path, msg));
+    let response_code = data["resp"]["respCode"].as_i64().unwrap_or(-1);
+    if response_code != 0 {
+        let message = data["resp"]["respMsg"].as_str().unwrap_or("Unknown error");
+        return Err(format!("API error on {}: {}", path, message));
     }
     Ok(())
 }

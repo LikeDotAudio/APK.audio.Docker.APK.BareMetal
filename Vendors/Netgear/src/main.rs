@@ -4,8 +4,8 @@
 //! a subprocess and hand what comes back to the Switch front end unchanged, so
 //! the SUBCOMMAND NAMES AND FLAG SPELLINGS BELOW ARE A PUBLIC CONTRACT: renaming
 //! `port-status` or `-H` breaks a route in another language that no compiler
-//! here will check. `netgear_command()` in server.py is the allow-list that
-//! mirrors this enum.
+//! here will check. `COMMANDS` in APK:OS/netgear_switches.py is the allow-list
+//! that mirrors this enum, and `run_cli()` there builds the argv.
 //!
 //! The output contract is equally load-bearing:
 //!   success -> pretty JSON on **stdout**, exit 0
@@ -19,7 +19,7 @@
 //! arrives on argv from whoever launched this.
 //!
 //! Nothing here touches MQTT. This is a CLI, not yet a bus agent — see
-//! Cargo.toml and PLAN-357.01.
+//! Cargo.toml and PLAN-365.01.
 
 mod api;
 
@@ -141,7 +141,7 @@ fn main() {
             access,
             endpoint,
             data,
-        } => run_set(access, endpoint, data),
+        } => run_post(access, endpoint, data),
     };
 
     if let Err(e) = result {
@@ -222,7 +222,7 @@ fn run_config(access: &Access) -> Result<(), String> {
     Ok(())
 }
 
-fn run_set(access: &Access, endpoint: &str, data: &str) -> Result<(), String> {
+fn run_post(access: &Access, endpoint: &str, data: &str) -> Result<(), String> {
     // Parsed before the login, so a typo in the body costs nothing on the wire
     // and reports as a JSON error rather than an authentication one.
     let body: Value =
