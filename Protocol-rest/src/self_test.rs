@@ -104,11 +104,11 @@ fn landing_spots() -> Result<(), String> {
 /// configuration on the bus under a name nothing reads, and every display goes
 /// on showing the last good copy.
 fn config_declares_module() -> Result<(), String> {{
-    let wanted = format!("[{{MODULE}}]");
+    let wanted = format!("[{MODULE}]");
     if CONFIG_INI.lines().any(|line| line.trim() == wanted) {{
         Ok(())
     }} else {{
-        Err(format!("config.ini does not declare {{wanted}}"))
+        Err(format!("config.ini does not declare {wanted}"))
     }}
 }}
 
@@ -117,12 +117,23 @@ mod tests {
     use super::*;
     use apkaudio_contracts::self_test::Verdict;
 
-    /// A stub's honest verdict is `idle` — it proved it is still a stub and
-    /// nothing else. `pass` here would be a placeholder claiming to work.
+    /// A stub passes the checks it can actually make — its landing spots, its
+    /// config section, and that it is still a stub — and skips the one it
+    /// cannot. `pass` here is a claim about those three and about nothing
+    /// else; the protocol check stays `skipped` so nobody reads this row as
+    /// the protocol working.
     #[test]
     fn the_self_test_passes_against_this_build() {
         let report = self_test(Depth::Own);
-        assert_eq!(report.verdict(), Verdict::Idle, "{}", report.headline());
+        assert_eq!(report.verdict(), Verdict::Pass, "{}", report.headline());
+
+        // And the one check that would be a lie is not among the passes.
+        let spoken = report
+            .checks()
+            .iter()
+            .find(|c| c.name == "the_protocol_is_spoken")
+            .expect("a stub declares the protocol check it cannot make");
+        assert_eq!(spoken.outcome, apkaudio_contracts::self_test::Outcome::Skipped);
     }
 
     /// A run that did not ask for the hardware does not touch it. Every check

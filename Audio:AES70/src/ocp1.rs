@@ -110,24 +110,40 @@ pub fn oaaes70core_rs(m: &Bound<'_, PyModule>) -> PyResult<()> {
     Ok(())
 }
 
-/// Read one OCP.1 PDU header, for `crate::self_test`.
+/// Read one OCP.1 PDU, for `crate::self_test`, and say what came out of it.
 ///
 /// The parser proper is reachable only through `#[pymethods]`, which needs an
 /// interpreter; this is the same `parse_pdu` behind a plain Rust door so the
 /// crate can prove its reader still works with no Python in the process.
-pub(crate) fn self_test_parse(pdu: &[u8]) -> Result<(), String> {
-    match parse_pdu(pdu) {
-        Ok((_, parsed)) => {
-            if parsed.message_count as usize == parsed.messages.len() {
-                Ok(())
-            } else {
-                Err(format!(
-                    "the header declares {} messages and {} were read",
-                    parsed.message_count,
-                    parsed.messages.len()
-                ))
-            }
-        }
-        Err(e) => Err(format!("{e:?}")),
+///
+/// It asserts the VALUES and not merely that parsing returned. `nom`'s `count`
+/// already guarantees the message count matches, so checking that would be
+/// checking nom; what is worth checking is that the object number and method
+/// this crate reads out of a PDU are the ones that were in it.
+pub(crate) fn self_test_parse(
+    pdu: &[u8],
+    expect_ono: u32,
+    expect_method: u32,
+) -> Result<(), String> {
+    let (rest, parsed) = parse_pdu(pdu).map_err(|e| format!("{e:?}"))?;
+    if !rest.is_empty() {
+        return Err(format!("{} trailing bytes after one PDU", rest.len()));
     }
+    let message = parsed
+        .messages
+        .first()
+        .ok_or_else(|| "the PDU carried no messages".to_string())?;
+    if message.target_ono != expect_ono {
+        return Err(format!(
+            "the target object number came back as {:#x}, not {expect_ono:#x}",
+            message.target_ono
+        ));
+    }
+    if message.method_id != expect_method {
+        return Err(format!(
+            "the method id came back as {:#x}, not {expect_method:#x}",
+            message.method_id
+        ));
+    }
+    Ok(())
 }

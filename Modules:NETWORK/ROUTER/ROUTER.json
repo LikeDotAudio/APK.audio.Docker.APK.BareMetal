@@ -1,0 +1,80 @@
+{
+  "Router": {
+    "type": "OcaBin",
+    "description": {
+      "En": "🧭 The box that owns the default route — the far end that answers for every address this host cannot reach itself."
+    },
+    "implements": null,
+    "behavior": {
+      "overflow_ns": "auto"
+    },
+    "blocks": {
+      "Identity": {
+        "type": "OcaBlock",
+        "description": {
+          "En": "Router — identity and binding"
+        },
+        "layout_columns": 2,
+        "fields": {
+          "identity": {
+            "type": "_Label",
+            "domain": {
+              "units": null
+            },
+            "label": {
+              "En": "🧭 Router"
+            },
+            "AES70": "OcaStringSensor"
+          },
+          "purpose": {
+            "type": "_Label",
+            "domain": {
+              "units": null
+            },
+            "label": {
+              "En": "The box that owns the default route — the far end that answers for every address this host cannot reach itself."
+            },
+            "AES70": "OcaStringSensor"
+          },
+          "interface": {
+            "type": "_ValueBox",
+            "id": "Router_iface",
+            "lbl": "Ethernet, the interface carrying the default route"
+          },
+          "topic": {
+            "type": "_ValueBox",
+            "id": "Router_topic",
+            "lbl": "APK.audio/System/BareMetal/NETWORK/{node}/router"
+          }
+        }
+      },
+      "Telemetry": {
+        "type": "OcaTable",
+        "description": "Router — live telemetry",
+        "topic": "APK.audio/System/BareMetal/NETWORK/{node}/router",
+        "headers": [
+          "node",
+          "key",
+          "value",
+          "unit",
+          "quality",
+          "last_seen"
+        ],
+        "read_cvs": true,
+        "write_cvs": false,
+        "Add_Row": false,
+        "Delete_Row": false,
+        "Undo": false,
+        "height": 8,
+        "Sort": true,
+        "data": {},
+        "notes": "The box that owns the default route — the far end that answers for every address this host cannot reach itself.",
+        "layout": {
+          "sticky": "ew",
+          "padx": 5,
+          "pady": 5
+        }
+      }
+    }
+  }
+}

@@ -103,11 +103,11 @@ fn landing_spots() -> Result<(), String> {
 /// configuration on the bus under a name nothing reads, and every display goes
 /// on showing the last good copy.
 fn config_declares_module() -> Result<(), String> {{
-    let wanted = format!("[{{MODULE}}]");
+    let wanted = format!("[{MODULE}]");
     if CONFIG_INI.lines().any(|line| line.trim() == wanted) {{
         Ok(())
     }} else {{
-        Err(format!("config.ini does not declare {{wanted}}"))
+        Err(format!("config.ini does not declare {wanted}"))
     }}
 }}
 

@@ -57,17 +57,26 @@ pub fn self_test(depth: Depth) -> Report {
         config_declares_module(),
     ));
 
-    // A minimal OCP.1 PDU: sync byte, version, size, message count, type.
-    // Hand-built rather than captured, so the check is about this crate's
-    // reader and not about a fixture nobody can regenerate.
+    // One OCP.1 PDU, hand-built rather than captured, so the check is about
+    // this crate's reader and not about a fixture nobody can regenerate:
+    //
+    //   version 1 · pdu size 24 · 1 message
+    //   message size 16 (header only, no parameters)
+    //   handle 1 · target object number 0x64 · method 0x00040001 (GetValue)
     const PDU: &[u8] = &[
-        0x3B, 0x00, 0x01, 0x00, 0x00, 0x00, 0x0A, 0x00, 0x01, 0x01,
+        0x00, 0x01, // version
+        0x00, 0x00, 0x00, 0x18, // pdu size
+        0x00, 0x01, // message count
+        0x00, 0x00, 0x00, 0x10, // message size — 16, so no parameters follow
+        0x00, 0x00, 0x00, 0x01, // handle
+        0x00, 0x00, 0x00, 0x64, // target object number
+        0x00, 0x04, 0x00, 0x01, // method id
     ];
     report.record(Check::from_result(
-        "ocp1_pdu_header_parses",
+        "an_ocp1_pdu_round_trips_to_its_object_and_method",
         Depth::Own,
-        "a 10-byte OCP.1 PDU header is read",
-        crate::ocp1::self_test_parse(PDU),
+        "object 0x64, method 0x00040001, read back out of 24 bytes",
+        crate::ocp1::self_test_parse(PDU, 0x64, 0x0004_0001),
     ));
 
     report
@@ -95,11 +104,11 @@ fn landing_spots() -> Result<(), String> {
 /// configuration on the bus under a name nothing reads, and every display goes
 /// on showing the last good copy.
 fn config_declares_module() -> Result<(), String> {{
-    let wanted = format!("[{{MODULE}}]");
+    let wanted = format!("[{MODULE}]");
     if CONFIG_INI.lines().any(|line| line.trim() == wanted) {{
         Ok(())
     }} else {{
-        Err(format!("config.ini does not declare {{wanted}}"))
+        Err(format!("config.ini does not declare {wanted}"))
     }}
 }}
 

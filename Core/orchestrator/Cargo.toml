@@ -32,6 +32,24 @@ apkaudio-sap = { path = "../../Discovery:sap" }
 apkaudio-ptp = { path = "../../CLOCK:PTP" }
 apkaudio-avb-milan = { path = "../../Audio:MILAN" }
 apkaudio-sql = { path = "../../Protocol-sql" }
+# The rest of the workspace, linked for ONE reason: `self_test::REGISTRY`.
+# Eleven of these speak no MQTT and three are placeholders, so nothing else
+# here calls into them — but a self-test input that reaches only the crates
+# the supervisor happened to need is not an input every module has, which is
+# the whole of PLAN-459.01. The roster asserts this list against the
+# workspace members, so a crate added to one and not the other fails a test.
+apkaudio-ember = { path = "../../Protocol-ember" }
+apkaudio-maclookup = { path = "../../Protocol-MacLookup" }
+apkaudio-mdns = { path = "../../Discovery:mdns" }
+apkaudio-mqtt = { path = "../../Protocol-mqtt" }
+apkaudio-ncp = { path = "../../Protocol-ncp" }
+apkaudio-netgear = { path = "../../Vendors/Netgear" }
+apkaudio-playstation = { path = "../../Vendors/Sony/Discovery:PlayStation" }
+apkaudio-rest = { path = "../../Protocol-rest" }
+apkaudio-smpte2138 = { path = "../../Protocol-smpte2138" }
+apkaudio-snmp = { path = "../../Protocol-snmp" }
+apkaudio-trendnet = { path = "../../Vendors/TRENDnet/apkaudio-trendnet" }
+apkaudio-websocket = { path = "../../Protocol-websocket" }
 clap = { version = "4.5", features = ["derive", "env"] }
 # set-header: index.html must be revalidated, or the ?v= widget
 # cache-busting in it can never be seen. See the layer in main.rs.

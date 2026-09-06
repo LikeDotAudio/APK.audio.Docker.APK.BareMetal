@@ -147,6 +147,7 @@ checksum = "7f202df86484c868dbad7eaa557ef785d5c66295e41b460ef922eca0723b842c"
 name = "apkaudio-aes70"
 version = "0.1.0"
 dependencies = [
+ "apkaudio-contracts",
  "nom",
  "pyo3",
  "serde",
@@ -224,6 +225,7 @@ version = "0.1.0"
 name = "apkaudio-ember"
 version = "0.1.0"
 dependencies = [
+ "apkaudio-contracts",
  "nom",
  "pyo3",
 ]
@@ -243,7 +245,15 @@ dependencies = [
 name = "apkaudio-maclookup"
 version = "0.1.0"
 dependencies = [
+ "apkaudio-contracts",
  "ureq",
+]
+
+[[package]]
+name = "apkaudio-mdns"
+version = "0.1.0"
+dependencies = [
+ "apkaudio-contracts",
 ]
 
 [[package]]
@@ -266,9 +276,30 @@ dependencies = [
 name = "apkaudio-mqtt"
 version = "0.1.0"
 dependencies = [
+ "apkaudio-contracts",
  "dashmap",
  "pyo3",
  "regex",
+]
+
+[[package]]
+name = "apkaudio-ncp"
+version = "0.1.0"
+dependencies = [
+ "apkaudio-contracts",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "apkaudio-netgear"
+version = "0.2.0"
+dependencies = [
+ "apkaudio-contracts",
+ "clap",
+ "rumqttc 0.24.0",
+ "serde_json",
+ "ureq",
 ]
 
 [[package]]
@@ -303,16 +334,28 @@ dependencies = [
  "apkaudio-contracts",
  "apkaudio-dante",
  "apkaudio-dnssd",
+ "apkaudio-ember",
+ "apkaudio-maclookup",
+ "apkaudio-mdns",
  "apkaudio-midi",
+ "apkaudio-mqtt",
+ "apkaudio-ncp",
+ "apkaudio-netgear",
  "apkaudio-nmos",
  "apkaudio-nmos-control",
  "apkaudio-osc",
+ "apkaudio-playstation",
  "apkaudio-printers",
  "apkaudio-ptp",
  "apkaudio-ravenna",
+ "apkaudio-rest",
  "apkaudio-sap",
+ "apkaudio-smpte2138",
+ "apkaudio-snmp",
  "apkaudio-sql",
+ "apkaudio-trendnet",
  "apkaudio-visa",
+ "apkaudio-websocket",
  "axum",
  "base64 0.21.7",
  "cc",
@@ -337,11 +380,23 @@ dependencies = [
 name = "apkaudio-osc"
 version = "0.1.0"
 dependencies = [
+ "apkaudio-contracts",
  "pyo3",
  "rosc",
  "serde",
  "serde_json",
  "tokio",
+]
+
+[[package]]
+name = "apkaudio-playstation"
+version = "0.1.0"
+dependencies = [
+ "apkaudio-contracts",
+ "apkaudio-maclookup",
+ "clap",
+ "rumqttc 0.24.0",
+ "serde_json",
 ]
 
 [[package]]
@@ -377,6 +432,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "apkaudio-rest"
+version = "0.1.0"
+dependencies = [
+ "apkaudio-contracts",
+]
+
+[[package]]
 name = "apkaudio-sap"
 version = "0.1.0"
 dependencies = [
@@ -391,6 +453,7 @@ dependencies = [
 name = "apkaudio-smpte2138"
 version = "0.1.0"
 dependencies = [
+ "apkaudio-contracts",
  "prost",
  "prost-build",
  "pyo3",
@@ -400,6 +463,7 @@ dependencies = [
 name = "apkaudio-snmp"
 version = "0.1.0"
 dependencies = [
+ "apkaudio-contracts",
  "pyo3",
 ]
 
@@ -416,6 +480,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "apkaudio-trendnet"
+version = "0.1.0"
+dependencies = [
+ "apkaudio-contracts",
+ "clap",
+ "rumqttc 0.24.0",
+ "serde_json",
+]
+
+[[package]]
 name = "apkaudio-visa"
 version = "0.1.0"
 dependencies = [
@@ -429,6 +503,13 @@ dependencies = [
  "serde_json",
  "serialport",
  "tokio",
+]
+
+[[package]]
+name = "apkaudio-websocket"
+version = "0.1.0"
+dependencies = [
+ "apkaudio-contracts",
 ]
 
 [[package]]

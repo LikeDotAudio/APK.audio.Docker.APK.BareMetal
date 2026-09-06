@@ -1309,7 +1309,9 @@ const CONTROLLABLE_DIGEST_KEY: &str = "\u{0}Controllable";
 /// `_row_state` is DERIVED here and is the widget's three-value colour, not a
 /// fourth state word. `partial` maps to `unknown` — amber — because a half-open
 /// capture is honestly neither online nor offline, and that is the distinction
-/// the `partial` word was added to the vocabulary to preserve.
+/// the `partial` word was added to the vocabulary to preserve. `under_test`
+/// maps there too, for the same reason and not the same cause: an agent on the
+/// workbench can see perfectly well and is not to be believed.
 fn build_hunter_rows(agents: &Agents) -> Vec<Fields> {
     agents
         .iter()
@@ -1318,6 +1320,12 @@ fn build_hunter_rows(agents: &Agents) -> Vec<Fields> {
             let row_state = match AgentState::parse(&word) {
                 Some(AgentState::Listening) => "online",
                 Some(AgentState::Unavailable) => "offline",
+                // Withdrawn onto the workbench — amber BY NAME rather than by
+                // falling off the end of the match. It is neither online nor
+                // offline, and it is not the contract-violation case either:
+                // somebody put it there on purpose (PLAN-459.01). The `state`
+                // column carries the word itself, so the row says which.
+                Some(AgentState::UnderTest) => "unknown",
                 // `partial`, and anything the contract does not admit.
                 _ => "unknown",
             };

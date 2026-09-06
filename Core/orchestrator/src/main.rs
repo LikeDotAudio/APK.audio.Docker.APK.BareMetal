@@ -28,6 +28,9 @@ mod discovered;
 mod instruments;
 mod mqtt;
 mod sys_monitor;
+/// The bus side of every module's self test — the two inputs, the withdrawal
+/// the first performs and the roster of all twenty-eight. PLAN-459.01.
+mod self_test;
 #[path = "visa_constants.rs"]
 mod visa_constants;
 
@@ -296,6 +299,18 @@ async fn main() {
              a public broker. --public-telemetry publishes it anyway; --local-only \
              keeps the whole run on the bench."
         );
+    }
+
+    // Every module can be withdrawn onto the workbench and tested from the bus.
+    //
+    // NOT behind `disclose_host`, unlike the monitor above: this publishes
+    // nothing about the machine. It answers questions asked of the twenty-eight
+    // modules, and the eleven that have no thread of their own are exactly the
+    // ones with no other way to be asked — so gating it on the broker being
+    // local would leave most of the workspace untestable on any bench that
+    // points at a shared one. PLAN-459.01.
+    if !args.no_mqtt {
+        self_test::spawn(mqtt_host.clone(), mqtt_port);
     }
 
     // Everything below starts now. Read the note above the imports for why the
