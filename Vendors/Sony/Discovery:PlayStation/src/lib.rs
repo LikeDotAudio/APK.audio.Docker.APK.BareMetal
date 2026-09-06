@@ -338,6 +338,29 @@ pub fn run_browse_agent(mqtt_host: &str, mqtt_port: u16, hosts: Option<&str>) {
                     continue;
                 };
                 let key = sanitize_segment(&host_id);
+
+                // Finish the row before publishing any of it. A swept reply has
+                // no round-trip time and no telemetry, and a default `Telemetry`
+                // on an AWAKE console does not read as "not asked yet" — it
+                // reads as `remote_play: closed`, which is a false statement
+                // about an open port. So ask this console the two questions the
+                // poll would ask, now, and publish one complete row instead of a
+                // wrong one followed ten seconds later by a right one.
+                let mut found = found;
+                if let Some((_, rtt_ms)) =
+                    probe.interrogate(found.address, found.family, Duration::from_millis(600))
+                {
+                    found.rtt_ms = Some(rtt_ms);
+                }
+                let telemetry = if found.response.power == Power::Ready {
+                    Telemetry {
+                        remote_play: status::remote_play(found.address, TELEMETRY_TIMEOUT),
+                        spotify: status::spotify(found.address, TELEMETRY_TIMEOUT),
+                    }
+                } else {
+                    Telemetry::default()
+                };
+
                 let entry = known.entry(found.address).or_insert(Known {
                     family: found.family,
                     key: key.clone(),
@@ -349,6 +372,7 @@ pub fn run_browse_agent(mqtt_host: &str, mqtt_port: u16, hosts: Option<&str>) {
                 entry.key = key;
                 entry.misses = 0;
                 entry.last = found;
+                entry.telemetry = telemetry;
             }
         } else {
             // The fast half: ask only the consoles already found.

@@ -19,6 +19,20 @@
 //! the sweep runs on a slow timer — see [`crate::run_browse_agent`] for the two
 //! cadences and why there are two.
 //!
+//! # The console answers on a 100 ms cadence, not immediately
+//!
+//! Measured six times in a row on the bench: 100.4, 100.4, 100.6, 100.4, 100.4,
+//! 100.4 ms. That is not the network — it is two hops on one switch — it is the
+//! console's discovery responder running on a timer. **So a wait shorter than
+//! about 150 ms finds nothing at all**, however healthy the console is, and
+//! anyone tightening [`Probe::interrogate`]'s window to make the poll snappier
+//! will silently turn a live console into an unresponsive one.
+//!
+//! It is also why `rtt_ms` is worth publishing at all: a figure that sits at
+//! 100 ms is the console behaving normally, and a figure that climbs away from
+//! it is the network between here and there, which is the fault an operator
+//! would otherwise have to go looking for.
+//!
 //! # In rest mode this UDP port is the only thing open
 //!
 //! Measured on the same console: with the console in `620 Server Standby`, TCP
@@ -145,9 +159,12 @@ impl Probe {
     /// Ask one console, and time it. Used on the fast timer, once discovery
     /// knows where it is.
     ///
-    /// The elapsed time is honest here because exactly one datagram is in
-    /// flight: it is the console's turnaround plus two network hops, which is
-    /// what a "is this console responding well" readout should mean.
+    /// This does NOT go through [`Probe::collect`], and the difference is the
+    /// whole point of the timing. `collect` listens until its deadline because
+    /// a sweep wants every reply; if this used it, the elapsed time would be
+    /// the deadline every single time — a `rtt_ms` field that published this
+    /// agent's own timeout as though it were a measurement of the console.
+    /// So this returns the instant the console answers.
     pub fn interrogate(
         &self,
         target: Ipv4Addr,
@@ -157,12 +174,25 @@ impl Probe {
         let datagram = ddp::search_datagram(family);
         let sent_at = Instant::now();
         self.socket.send_to(&datagram, (target, family.port())).ok()?;
-        let response = self
-            .collect(wait)
-            .into_iter()
-            .find(|f| f.address == target)
-            .map(|f| f.response)?;
-        Some((response, sent_at.elapsed().as_millis() as u64))
+
+        let deadline = sent_at + wait;
+        let mut buf = [0u8; 2048];
+        while Instant::now() < deadline {
+            let Ok((len, from)) = self.socket.recv_from(&mut buf) else {
+                continue;
+            };
+            let SocketAddr::V4(from) = from else { continue };
+            // Another console's reply can land on this socket mid-poll. Ignore
+            // it rather than timing it against the wrong send.
+            if *from.ip() != target {
+                continue;
+            }
+            let Some(response) = ddp::parse(&buf[..len]) else {
+                continue;
+            };
+            return Some((response, sent_at.elapsed().as_millis() as u64));
+        }
+        None
     }
 
     /// Send a datagram this module does not interpret — the control verbs.

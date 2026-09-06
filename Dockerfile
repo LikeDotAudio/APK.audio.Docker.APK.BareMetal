@@ -73,14 +73,20 @@ COPY ["APK:DOCKERS/APK:BareMetal", "./APK_BareMetal"]
 # A tree without it does not fail at runtime — it fails to build.
 COPY APK:DOCKERS/APK:BareMetal/Instruments:VISA/_komand/knownDevices.json ./Instruments:VISA/_komand/knownDevices.json
 
-# Three binaries, two workspaces, one build stage. komand is its own workspace
-# (its Cargo.toml says why), so it needs its own invocation rather than a -p.
+# Four binaries, three workspaces, one build stage. komand is its own workspace
+# (its Cargo.toml says why), so it needs its own invocation rather than a -p;
+# apkaudio-playstation lives in the protocol workspace and needs a third, which
+# it did not while the orchestrator still spawned it in-process as a library.
+# It is a roster entry now — see agents.json and the crate's src/main.rs.
 RUN cargo build --release \
       --manifest-path APK_BareMetal/Core/Cargo.toml \
       -p apkaudio-orchestrator \
       -p apkaudio-heartbeat \
  && cargo build --release \
-      --manifest-path "APK_BareMetal/APK:audio:komand/Cargo.toml"
+      --manifest-path "APK_BareMetal/APK:audio:komand/Cargo.toml" \
+ && cargo build --release \
+      --manifest-path APK_BareMetal/Cargo.toml \
+      -p apkaudio-playstation
 
 # The protocol config.ini files, and ONLY those, staged into the layout
 # `broker::backend_dir()` looks for. The orchestrator reads them to publish
@@ -88,8 +94,15 @@ RUN cargo build --release \
 # `publish_protocol_configs` publishes zero configs and `/api/config` answers
 # 404 for all 22 crates, silently. Copying the whole ComProtocols tree into the
 # runtime image would carry ~20 MB of Rust source to say the same thing.
+# The second glob is the vendor crates, which sit two levels deeper —
+# `Vendors/Sony/Discovery:PlayStation/`. They were missed entirely until
+# 2026-09-06, so `/api/config` answered 404 for appletv, chromecast and
+# playstation while the Discovered tab happily showed their devices. Flattening
+# to the basename is correct rather than lossy: `module_topic` keys on the
+# folder's `<Kind><sep><token>` and the section that names it, so
+# `Discovery:PlayStation` resolves to `[playstation]` at either depth.
 RUN set -eu; \
-    for crate in /src/APK_BareMetal/*/; do \
+    for crate in /src/APK_BareMetal/*/ /src/APK_BareMetal/Vendors/*/*/; do \
       [ -f "${crate}config.ini" ] || continue; \
       [ -f "${crate}Cargo.toml" ] || continue; \
       staged="/staged/APK:DOCKERS/APK:BareMetal/$(basename "$crate")"; \
@@ -133,6 +146,7 @@ WORKDIR /app
 COPY --from=build /src/target/release/apkaudio-orchestrator /usr/local/bin/
 COPY --from=build /src/target/release/apkaudio-heartbeat    /usr/local/bin/
 COPY --from=build /src/target/release/apkaudio-komand       /usr/local/bin/
+COPY --from=build /src/target/release/apkaudio-playstation  /usr/local/bin/
 COPY --from=build /staged/ /app/
 
 # AVDECC (AVB/Milan) is Layer 2: it needs raw packet capture. The container runs

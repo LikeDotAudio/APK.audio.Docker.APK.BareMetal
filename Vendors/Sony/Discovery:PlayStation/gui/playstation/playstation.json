@@ -257,6 +257,22 @@
               "font": 13
             }
           },
+          "rtt_ms": {
+            "type": "_TextInput",
+            "label": {
+              "En": "Response (ms)",
+              "Fr": "Response (ms)",
+              "De": "Response (ms)",
+              "Es": "Response (ms)"
+            },
+            "value_default": "---",
+            "device_state": "rtt_ms",
+            "read_only": true,
+            "layout": {
+              "width": "100%",
+              "font": 13
+            }
+          },
           "running_app": {
             "type": "_TextInput",
             "label": {
@@ -283,6 +299,216 @@
             },
             "value_default": "---",
             "device_state": "running_app_id",
+            "read_only": true,
+            "layout": {
+              "width": "100%",
+              "font": 13
+            }
+          }
+        }
+      },
+      "RemotePlay": {
+        "type": "OcaBlock",
+        "description": {
+          "En": "Remote Play",
+          "Fr": "Remote Play",
+          "De": "Remote Play",
+          "Es": "Remote Play",
+          "show_label": true
+        },
+        "layout_columns": 3,
+        "layout": {
+          "pady": 4,
+          "sticky": "nsew"
+        },
+        "fields": {
+          "remote_play": {
+            "type": "_TextInput",
+            "label": {
+              "En": "Port",
+              "Fr": "Port",
+              "De": "Port",
+              "Es": "Port"
+            },
+            "value_default": "---",
+            "device_state": "remote_play",
+            "read_only": true,
+            "layout": {
+              "width": "100%",
+              "font": 13
+            }
+          },
+          "rp_version": {
+            "type": "_TextInput",
+            "label": {
+              "En": "RP version",
+              "Fr": "RP version",
+              "De": "RP version",
+              "Es": "RP version"
+            },
+            "value_default": "---",
+            "device_state": "rp_version",
+            "read_only": true,
+            "layout": {
+              "width": "100%",
+              "font": 13
+            }
+          },
+          "rp_reason": {
+            "type": "_TextInput",
+            "label": {
+              "En": "Refusal code",
+              "Fr": "Refusal code",
+              "De": "Refusal code",
+              "Es": "Refusal code"
+            },
+            "value_default": "---",
+            "device_state": "rp_reason",
+            "read_only": true,
+            "layout": {
+              "width": "100%",
+              "font": 13
+            }
+          }
+        }
+      },
+      "Spotify": {
+        "type": "OcaBlock",
+        "description": {
+          "En": "Spotify Connect",
+          "Fr": "Spotify Connect",
+          "De": "Spotify Connect",
+          "Es": "Spotify Connect",
+          "show_label": true
+        },
+        "layout_columns": 3,
+        "layout": {
+          "pady": 4,
+          "sticky": "nsew"
+        },
+        "fields": {
+          "spotify_api": {
+            "type": "_TextInput",
+            "label": {
+              "En": "API",
+              "Fr": "API",
+              "De": "API",
+              "Es": "API"
+            },
+            "value_default": "---",
+            "device_state": "spotify_api",
+            "read_only": true,
+            "layout": {
+              "width": "100%",
+              "font": 13
+            }
+          },
+          "spotify_availability": {
+            "type": "_TextInput",
+            "label": {
+              "En": "App",
+              "Fr": "App",
+              "De": "App",
+              "Es": "App"
+            },
+            "value_default": "---",
+            "device_state": "spotify_availability",
+            "read_only": true,
+            "layout": {
+              "width": "100%",
+              "font": 13
+            }
+          },
+          "spotify_signed_in": {
+            "type": "_TextInput",
+            "label": {
+              "En": "Signed in",
+              "Fr": "Signed in",
+              "De": "Signed in",
+              "Es": "Signed in"
+            },
+            "value_default": "---",
+            "device_state": "spotify_signed_in",
+            "read_only": true,
+            "layout": {
+              "width": "100%",
+              "font": 13
+            }
+          },
+          "spotify_device_type": {
+            "type": "_TextInput",
+            "label": {
+              "En": "Device type",
+              "Fr": "Device type",
+              "De": "Device type",
+              "Es": "Device type"
+            },
+            "value_default": "---",
+            "device_state": "spotify_device_type",
+            "read_only": true,
+            "layout": {
+              "width": "100%",
+              "font": 13
+            }
+          },
+          "spotify_brand": {
+            "type": "_TextInput",
+            "label": {
+              "En": "Brand",
+              "Fr": "Brand",
+              "De": "Brand",
+              "Es": "Brand"
+            },
+            "value_default": "---",
+            "device_state": "spotify_brand",
+            "read_only": true,
+            "layout": {
+              "width": "100%",
+              "font": 13
+            }
+          },
+          "spotify_model": {
+            "type": "_TextInput",
+            "label": {
+              "En": "Model",
+              "Fr": "Model",
+              "De": "Model",
+              "Es": "Model"
+            },
+            "value_default": "---",
+            "device_state": "spotify_model",
+            "read_only": true,
+            "layout": {
+              "width": "100%",
+              "font": 13
+            }
+          },
+          "spotify_version": {
+            "type": "_TextInput",
+            "label": {
+              "En": "Connect version",
+              "Fr": "Connect version",
+              "De": "Connect version",
+              "Es": "Connect version"
+            },
+            "value_default": "---",
+            "device_state": "spotify_version",
+            "read_only": true,
+            "layout": {
+              "width": "100%",
+              "font": 13
+            }
+          },
+          "spotify_device_id": {
+            "type": "_TextInput",
+            "label": {
+              "En": "Device ID",
+              "Fr": "Device ID",
+              "De": "Device ID",
+              "Es": "Device ID"
+            },
+            "value_default": "---",
+            "device_state": "spotify_device_id",
             "read_only": true,
             "layout": {
               "width": "100%",

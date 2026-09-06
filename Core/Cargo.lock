@@ -307,7 +307,6 @@ dependencies = [
  "apkaudio-nmos",
  "apkaudio-nmos-control",
  "apkaudio-osc",
- "apkaudio-playstation",
  "apkaudio-printers",
  "apkaudio-ptp",
  "apkaudio-ravenna",
@@ -343,15 +342,6 @@ dependencies = [
  "serde",
  "serde_json",
  "tokio",
-]
-
-[[package]]
-name = "apkaudio-playstation"
-version = "0.1.0"
-dependencies = [
- "apkaudio-contracts",
- "apkaudio-maclookup",
- "rumqttc 0.24.0",
 ]
 
 [[package]]
