@@ -399,6 +399,20 @@
       "model": "N9340B",
       "dev": 0,
       "host": "192.168.1.188"
+    },
+    {
+      "resource": "ASRL/dev/ttyS0::INSTR",
+      "type": "Serial_Port",
+      "model": "ttyS0",
+      "dev": 0,
+      "host": "INSTR"
+    },
+    {
+      "resource": "ASRL/dev/ttyUSB0::INSTR",
+      "type": "Serial_Port",
+      "model": "ttyUSB0",
+      "dev": 0,
+      "host": "INSTR"
     }
   ]
 }
