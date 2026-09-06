@@ -241,7 +241,7 @@ pub fn run_browse_agent(mqtt_host: &str, mqtt_port: u16) {
             let model = if known.1.is_empty() { "Unknown".to_string() } else { known.1.clone() };
             // `values` below takes these by move; the DeviceRecord needs them too.
             let identity = (manufacturer.clone(), model.clone());
-            let service_list = services.clone();
+            let advertised_services = services.clone();
             let channel_count = channels_seen.get(&device).map(|c| c.len()).unwrap_or(0);
 
             // Channel advertisement: publish its own parameters UNDER the device,
@@ -323,7 +323,7 @@ pub fn run_browse_agent(mqtt_host: &str, mqtt_port: u16) {
                     .class("Audio Interface")
                     .made_by(&identity.0, &identity.1)
                     .notes(&format!(
-                        "{channel_count} channel(s) @ {host}; services: {service_list}"
+                        "{channel_count} channel(s) @ {host}; services: {advertised_services}"
                     ))
                     .status(DeviceRecordStatus::Identified);
                 if let Some(mac) = vendors.mac_of_any(addresses.iter().map(String::as_str)) {

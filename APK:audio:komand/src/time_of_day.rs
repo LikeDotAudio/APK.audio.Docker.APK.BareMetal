@@ -31,7 +31,7 @@
 //! one that drifts.
 //!
 //! MUST NOT MULTIPLY. The frequency leaves as a DECIMAL STRING and 13.0490335
-//! has no exact binary form, so `khz_string` shifts a decimal point through an
+//! has no exact binary form, so `khz_decimal` shifts a decimal point through an
 //! integer count of microhertz. `converters::apply_converter` learned this the
 //! hard way: 2057.515 MHz went out as `:FREQuency:CENTer 2057514999.9999998`.
 
@@ -67,15 +67,15 @@ impl Clock {
     /// Read a mark. Returns true when it moved the discipline, so the caller
     /// can say so once rather than on every pass.
     pub fn ingest_mark(&mut self, payload: &str) -> bool {
-        let doc: serde_json::Value = match serde_json::from_str(payload) {
+        let mark: serde_json::Value = match serde_json::from_str(payload) {
             Ok(d) => d,
             Err(_) => return false,
         };
         self.marks += 1;
         // Both halves, and both are required: an offset that was never measured
         // is the browser's own clock wearing NRC's name.
-        let measured = doc.get("measured").and_then(|v| v.as_bool()).unwrap_or(false);
-        let offset = doc.get("offsetMs").and_then(|v| v.as_f64());
+        let measured = mark.get("measured").and_then(|v| v.as_bool()).unwrap_or(false);
+        let offset = mark.get("offsetMs").and_then(|v| v.as_f64());
         let next = match (measured, offset) {
             (true, Some(ms)) => Some(ms.round() as i64),
             _ => None,
@@ -105,7 +105,7 @@ impl Clock {
     /// This instant as a frequency, in kHz, as the decimal string the panel's
     /// `khz_to_hz` converter expects — the same units the eighteen constant
     /// presets beside it publish.
-    pub fn khz_string(&self) -> String {
+    pub fn khz_decimal(&self) -> String {
         khz_from_micro_hz(time_of_day_micro_hz(self.now_unix_ms(), self.utc_offset_minutes))
     }
 }
@@ -143,7 +143,7 @@ mod tests {
     /// converter the panel declares and arrive as the Hz the map promised.
     /// Two exact strings, no float anywhere between them.
     #[test]
-    fn the_khz_string_survives_the_panels_own_converter() {
+    fn the_khz_decimal_survives_the_panels_own_converter() {
         for (micro_hz, hz) in [
             (12_049_000_000i64, "12049"),
             (13_049_033_500, "13049.0335"),

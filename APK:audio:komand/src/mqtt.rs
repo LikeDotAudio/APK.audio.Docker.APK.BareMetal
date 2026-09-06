@@ -49,19 +49,19 @@ async fn send_time_of_day(
     config: &Config,
     repo: &KomandRepository,
     clock: &crate::time_of_day::Clock,
-    msg: &crate::models::IncomingMessage,
+    incoming: &crate::models::IncomingMessage,
     with_readback: bool,
 ) {
-    let mut msg = msg.clone();
-    if let Some(handler) = msg.komand_handler.as_mut() {
+    let mut message = incoming.clone();
+    if let Some(handler) = message.komand_handler.as_mut() {
         if !with_readback {
             handler.readback.clear();
         }
     }
-    if let Some(obj) = msg.extra.as_object_mut() {
-        obj.insert("value".to_string(), serde_json::Value::String(clock.khz_string()));
+    if let Some(obj) = message.extra.as_object_mut() {
+        obj.insert("value".to_string(), serde_json::Value::String(clock.khz_decimal()));
     }
-    verbs::set::handle(client, config, &msg, repo).await;
+    verbs::set::handle(client, config, &message, repo).await;
 }
 
 pub async fn start_mqtt_client(config: Config, repo: Arc<KomandRepository>) -> Result<(), Box<dyn std::error::Error>> {

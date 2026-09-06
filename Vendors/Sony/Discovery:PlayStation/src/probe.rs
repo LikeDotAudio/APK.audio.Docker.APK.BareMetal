@@ -176,9 +176,9 @@ impl Probe {
         self.socket.send_to(&datagram, (target, family.port())).ok()?;
 
         let deadline = sent_at + wait;
-        let mut buf = [0u8; 2048];
+        let mut received = [0u8; 2048];
         while Instant::now() < deadline {
-            let Ok((len, from)) = self.socket.recv_from(&mut buf) else {
+            let Ok((len, from)) = self.socket.recv_from(&mut received) else {
                 continue;
             };
             let SocketAddr::V4(from) = from else { continue };
@@ -187,7 +187,7 @@ impl Probe {
             if *from.ip() != target {
                 continue;
             }
-            let Some(response) = ddp::parse(&buf[..len]) else {
+            let Some(response) = ddp::parse(&received[..len]) else {
                 continue;
             };
             return Some((response, sent_at.elapsed().as_millis() as u64));
