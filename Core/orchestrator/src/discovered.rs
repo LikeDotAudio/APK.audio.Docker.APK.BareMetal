@@ -345,10 +345,22 @@ pub fn ingest(state: &mut State, topic: &str, payload: &str, retained: bool) {
                 .insert(key.to_string(), value.to_string());
             touched = Some((cat, block));
         }
-        "appletv" | "nmos" | "printers" => {
-            // All three are already merged to one entry per thing by their agent
+        "appletv" | "nmos" | "printers" | "playstation" => {
+            // All four are already merged to one entry per thing by their agent
             // (Apple TV by hostname, NMOS by host+port, printers by the Bonjour
-            // UUID), so this is a straight passthrough.
+            // UUID, PlayStation by host-id — which is the console's MAC), so
+            // this is a straight passthrough.
+            //
+            // `playstation` was missing here and the cost was invisible: the
+            // arm below is `_ => {}`, so an unlisted protocol is dropped in
+            // silence. `touched` stays None, no `_topic_prefix` is recorded,
+            // and `devices_from_collected` therefore has nothing to build a
+            // console from. The agent published all 29 fields correctly, the
+            // panel was authored and declared, `[discovered-gui] received by
+            // protocol` counted the messages arriving — and the device appeared
+            // in neither the Discovered table nor the console tree. Nothing
+            // logged a complaint, because from this match's point of view
+            // nothing had happened.
             if rest.len() != 2 {
                 return;
             }

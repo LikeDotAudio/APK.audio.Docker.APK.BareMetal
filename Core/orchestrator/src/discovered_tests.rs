@@ -32,6 +32,41 @@ fn visa_topic_becomes_a_row_with_its_write_prefix() {
     );
 }
 
+/// A PlayStation reaches the Discovered table and can therefore have a console.
+///
+/// THE REGRESSION THIS EXISTS FOR: `ingest`'s protocol match ends in `_ => {}`,
+/// so a family it does not name is dropped in total silence — no row, no
+/// `_topic_prefix`, and so nothing for `devices_from_collected` to build a
+/// console out of. `playstation` was missing from the passthrough arm while its
+/// agent published all 29 fields correctly and its panel was authored and
+/// declared. Measured on the bench: 184 discovered rows across 25 families and
+/// not one of them the PS5 that was sitting there answering every poll.
+///
+/// The topic shape below is verbatim from the live broker.
+#[test]
+fn a_playstation_becomes_a_row_with_its_topic_prefix() {
+    let mut state = State::default();
+    for (topic, payload) in [
+        ("APK.audio/System/Protocols/playstation/Device/B41F4D477C99/device", "PS5-760"),
+        ("APK.audio/System/Protocols/playstation/Device/B41F4D477C99/model", "PlayStation 5"),
+        ("APK.audio/System/Protocols/playstation/Device/B41F4D477C99/address", "44.44.44.157"),
+        ("APK.audio/System/Protocols/playstation/Device/B41F4D477C99/power", "on"),
+        ("APK.audio/System/Protocols/playstation/Device/B41F4D477C99/remote_play", "ready (RP 1.0)"),
+    ] {
+        ingest(&mut state, topic, payload, true);
+    }
+
+    let row = &state.collected["playstation"]["B41F4D477C99"];
+    assert_eq!(row["device"], "PS5-760");
+    assert_eq!(row["model"], "PlayStation 5");
+    assert_eq!(row["power"], "on");
+    // The field that decides whether it can have a console at all.
+    assert_eq!(
+        row["_topic_prefix"],
+        "APK.audio/System/Protocols/playstation/Device/B41F4D477C99"
+    );
+}
+
 #[test]
 fn ptp_segment_splits_from_the_right() {
     let mut state = State::default();
