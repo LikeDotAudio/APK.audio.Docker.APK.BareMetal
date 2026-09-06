@@ -132,7 +132,7 @@ fn an_explicit_null_is_absent_not_present() {
 }
 
 #[test]
-fn an_item_with_neither_side_is_refused() {
+fn an_event_with_neither_side_is_refused() {
     let empty = r#"{ "grain": { "topic": "/senders/", "data": [ { "path": "x" } ] } }"#;
     let error = parse_grain(empty).expect_err("says nothing happened");
     assert!(
@@ -178,12 +178,12 @@ fn wss_is_refused_before_the_handshake_and_says_why() {
 }
 
 #[test]
-fn the_spec_defaults_are_the_polite_ones() {
-    let spec = SubscriptionSpec::new("/senders");
-    assert_eq!(spec.resource_path, "/senders");
-    assert_eq!(spec.max_update_rate_ms, 100, "the figure IS-04-04 uses");
+fn the_specification_defaults_are_the_polite_ones() {
+    let specification = SubscriptionSpecification::new("/senders");
+    assert_eq!(specification.resource_path, "/senders");
+    assert_eq!(specification.max_update_rate_ms, 100, "the figure IS-04-04 uses");
     assert!(
-        !spec.persist,
+        !specification.persist,
         "a controller that crashes must not leave state on somebody else's registry"
     );
 }

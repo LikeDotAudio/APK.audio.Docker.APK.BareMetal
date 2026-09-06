@@ -12,7 +12,7 @@
 //! it can be run from a check without a timeout wrapper.
 
 use apkaudio_nmos_control::query::QueryClient;
-use apkaudio_nmos_control::subscription::{EventStream, SubscriptionSpec};
+use apkaudio_nmos_control::subscription::{EventStream, SubscriptionSpecification};
 use std::time::{Duration, Instant};
 
 fn main() {
@@ -37,8 +37,8 @@ fn main() {
         }
     };
 
-    let spec = SubscriptionSpec::new(&path);
-    let subscription = match client.subscribe(&spec) {
+    let specification = SubscriptionSpecification::new(&path);
+    let subscription = match client.subscribe(&specification) {
         Ok(s) => s,
         Err(why) => {
             eprintln!("subscribe {path} failed: {why}");

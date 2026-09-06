@@ -92,7 +92,7 @@ use tungstenite::{Message, WebSocket};
 /// `/senders`, `/receivers`. `params` is the same RQL/basic filter a `GET`
 /// would take, and an empty map means everything.
 #[derive(Debug, Clone)]
-pub struct SubscriptionSpec {
+pub struct SubscriptionSpecification {
     pub resource_path: String,
     pub params: Value,
     /// The floor on how often the registry will send. 100 ms is the figure the
@@ -105,7 +105,7 @@ pub struct SubscriptionSpec {
     pub persist: bool,
 }
 
-impl SubscriptionSpec {
+impl SubscriptionSpecification {
     pub fn new(resource_path: impl Into<String>) -> Self {
         Self {
             resource_path: resource_path.into(),
@@ -191,7 +191,7 @@ impl QueryClient {
     /// 200 and 201 are both success — see header point 1. Anything else is an
     /// error carrying the registry's own body, because a 400 here names the
     /// parameter it disliked and that is the only useful thing about it.
-    pub fn subscribe(&self, spec: &SubscriptionSpec) -> Result<Subscription, NmosError> {
+    pub fn subscribe(&self, spec: &SubscriptionSpecification) -> Result<Subscription, NmosError> {
         let url = format!("{}/x-nmos/query/{}/subscriptions", self.base(), API_VERSION);
         let body = json!({
             "max_update_rate_ms": spec.max_update_rate_ms,
