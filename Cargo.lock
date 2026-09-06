@@ -230,7 +230,9 @@ dependencies = [
 name = "apkaudio-netgear"
 version = "0.2.0"
 dependencies = [
+ "apkaudio-contracts",
  "clap",
+ "rumqttc 0.24.0",
  "serde_json",
  "ureq",
 ]

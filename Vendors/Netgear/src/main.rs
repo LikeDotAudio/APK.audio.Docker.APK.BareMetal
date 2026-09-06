@@ -21,7 +21,7 @@
 //! Nothing here touches MQTT. This is a CLI, not yet a bus agent — see
 //! Cargo.toml and PLAN-365.01.
 
-mod api;
+use apkaudio_netgear::api;
 
 use clap::{Args, Parser, Subcommand};
 use serde_json::Value;

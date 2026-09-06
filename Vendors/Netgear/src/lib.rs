@@ -1,0 +1,19 @@
+//! The Netgear M4350 half of this bench, as a library, so the two binaries
+//! beside it cannot drift into two ideas of what a switch says.
+//!
+//! WHAT THIS OWNS. One authenticated session (`api`) and one topic grammar
+//! plus payload envelope (`publish`). Nothing else: no inventory, no
+//! credentials, no scheduling. Those belong to whoever launched a process.
+//!
+//! WHY A LIBRARY AT ALL. `netgear-cli` answers one question and exits;
+//! `netgear-agent` holds a session and puts what it learns on the DataBus.
+//! Both must reach the wire through the SAME `api::Client`, because `api.rs`'s
+//! header states the reason — a 200 is not a success, the `resp` envelope is
+//! the verdict — and a second HTTP path is a second place to get that wrong.
+//! A `#[path]`-included module would have compiled the same source twice and
+//! given the tests nowhere to live; this gives both one.
+//!
+//! The CLI's subcommand surface is a public contract with
+//! `APK:OS/netgear_switches.py`. Nothing here may move it.
+pub mod api;
+pub mod publish;

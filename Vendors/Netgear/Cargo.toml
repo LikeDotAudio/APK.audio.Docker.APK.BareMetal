@@ -9,12 +9,17 @@ edition.workspace = true
 # Switch front end at APK:Softapps/Networking/Switch -- reaches the wire by
 # running this binary and reading JSON off its stdout.
 #
-# It is a CLI and not yet a bus agent. There is no rumqttc here and no
-# apkaudio-contracts: nothing this crate learns reaches the DataBus, so a switch
-# port going down is invisible to every other display. That is a known gap with
-# a plan against it, not an oversight -- see PLAN-365.01. Adding the publisher
-# is additive; the CLI surface below is what server.py calls and must not move
-# under it.
+# TWO BINARIES AND ONE LIBRARY, since PLAN-365.01. `netgear-cli` is the CLI
+# server.py calls; `netgear-agent` is the long-lived publisher that puts the
+# port, PoE and neighbour tables on the DataBus under
+# `APK.audio/System/Protocols/netgear/Device/{host}/`. They share `src/lib.rs`
+# so both reach the wire through the SAME `api::Client` -- a second HTTP path
+# would be a second place for "a 200 is not a success" to be got wrong, which is
+# the defect `api.rs`'s header was written against.
+#
+# The CLI surface below is what server.py calls and must not move under it. The
+# agent is additive: it grew no flag on `netgear-cli`, and it reads no
+# credential off argv.
 [dependencies]
 # ureq rather than reqwest, for the reason `apkaudio-maclookup` and
 # `apkaudio-nmos-control` both already give: this is a blocking process that
@@ -37,6 +42,26 @@ serde_json = "1"
 # broken route there.
 clap = { version = "4.5", features = ["derive"] }
 
+# rumqttc 0.24 and the contracts crate: signals 1 and 2 of the Generation-B
+# taxonomy in `APK:BareMetal/Cargo.toml`, which move together and which this
+# crate had neither of. The topic strings and the agent-state vocabulary are
+# NOT hand-rolled here -- that is signal 1's whole point, and it is why
+# `publish.rs` can assert its topics PARSE rather than assert they look right.
+rumqttc = "0.24"
+apkaudio-contracts = { path = "../../contracts/rust" }
+
+[lib]
+name = "apkaudio_netgear"
+path = "src/lib.rs"
+
 [[bin]]
 name = "netgear-cli"
 path = "src/main.rs"
+
+# The bus half. A SEPARATE BINARY and not a `--daemon` flag: `netgear-cli`'s
+# subcommand names are a contract with APK:OS/netgear_switches.py's COMMANDS
+# allow-list, and a long-lived mode hiding inside them is a second program
+# wearing the first one's name.
+[[bin]]
+name = "netgear-agent"
+path = "src/agent.rs"

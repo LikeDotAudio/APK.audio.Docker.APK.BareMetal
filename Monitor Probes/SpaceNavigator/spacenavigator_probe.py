@@ -480,33 +480,42 @@ class SpaceNavigatorProbe:
         longer exists anywhere."""
         text = payload.decode(errors="replace").strip() if payload else ""
         if not text:
+            # Clearing takes the SAME tail as adopting, and that is the whole
+            # point of not returning early here. An earlier version returned
+            # after apply_pacing, which left three of the four effects of a
+            # configuration still standing after the document was withdrawn:
+            # the node stayed grabbed, the last frame kept its old shape, and
+            # the retained status went on advertising `settings_from` and a
+            # `full_scale` nobody had asked for since. Measured on 2026-09-06 —
+            # clearing the topic left the retained status reading
+            # `settings_from: "PLAN-368.01 bench exercise"` indefinitely, which
+            # is exactly the "tuned by a document that no longer exists"
+            # this docstring promises cannot happen. See PLAN-368.01.
             self.settings = DEFAULT_SETTINGS
             self.settings_from = "default"
             print("⚙️ [SpaceNavigator] configuration cleared — back to defaults")
-            self.apply_pacing()
-            return
+        else:
+            try:
+                doc = json.loads(text)
+            except ValueError as exc:
+                print(f"⚠️ [SpaceNavigator] configuration ignored, it does not parse — {exc}")
+                return
 
-        try:
-            doc = json.loads(text)
-        except ValueError as exc:
-            print(f"⚠️ [SpaceNavigator] configuration ignored, it does not parse — {exc}")
-            return
+            incoming = doc.get("settings", doc)
+            if not isinstance(incoming, dict):
+                print("⚠️ [SpaceNavigator] configuration ignored, it is not an object")
+                return
 
-        incoming = doc.get("settings", doc)
-        if not isinstance(incoming, dict):
-            print("⚠️ [SpaceNavigator] configuration ignored, it is not an object")
-            return
+            self.settings = merge(DEFAULT_SETTINGS, incoming)
+            self.settings_from = doc.get("by") or "bus"
 
-        self.settings = merge(DEFAULT_SETTINGS, incoming)
-        self.settings_from = doc.get("by") or "bus"
-
-        # What arrived that this probe cannot act on, said once and by name. A
-        # setting accepted and quietly not applied is worse than one refused,
-        # because the window that sent it shows it taking effect.
-        ignored = [group for group in UNHONOURED if group in incoming]
-        print(f"⚙️ [SpaceNavigator] configuration adopted from {self.settings_from}")
-        for group in ignored:
-            print(f"   • '{group}' not applied — {UNHONOURED[group]}")
+            # What arrived that this probe cannot act on, said once and by name. A
+            # setting accepted and quietly not applied is worse than one refused,
+            # because the window that sent it shows it taking effect.
+            ignored = [group for group in UNHONOURED if group in incoming]
+            print(f"⚙️ [SpaceNavigator] configuration adopted from {self.settings_from}")
+            for group in ignored:
+                print(f"   • '{group}' not applied — {UNHONOURED[group]}")
 
         self.apply_pacing()
         self.apply_grab()
@@ -829,6 +838,166 @@ class SpaceNavigatorProbe:
             self.fd = None
 
 
+# ------------------------------------------------------- confirming the sense
+#
+# `sense_confirmed` is published false because AXIS_CONVENTION is a decision and
+# not a measurement, and PLAN-368.01 is the plan that says so. That plan's step 1
+# is "put a hand on the puck and record it", and it correctly says the step needs
+# a person rather than a script — but a person still needs somewhere to put the
+# answer, and until this mode existed there was nowhere. So this is the script
+# the person runs: it does not replace the hand, it gives the hand a form to
+# fill in.
+#
+# It touches NO broker. Confirming which way a puck pushes is a bench
+# measurement of a device, not a thing to publish while it is half done, and a
+# partially-confirmed convention on a retained topic is worse than an
+# unconfirmed one.
+#
+# It also does not set `sense_confirmed`, and must not be made to. PLAN-368.01's
+# first "must not be broken" is that the flag is only ever moved by a human
+# reading a recorded observation; a mode that flipped it automatically would
+# make the flag mean "this mode ran" instead of "somebody checked".
+#
+# WHAT IT CHECKS IS WIDER THAN THE SENSE. For each prompt it records the axis
+# with the largest deflection, not merely the sign of the expected one. A sign
+# error and an ORDER error look identical on the wire — a puck whose roll and
+# pitch are transposed publishes six plausible numbers — and AXIS_NAMES has
+# never been confirmed against a hand either. So the report names both.
+
+# Counts, out of FULL_SCALE, that count as a deliberate push rather than a
+# resting hand or a knocked desk. The puck's own deadband is 4.
+CONFIRM_THRESHOLD = 60
+CONFIRM_TIMEOUT_S = 20.0
+
+
+def confirm_sense(node=None):
+    """Walk a person through the six axes and report observed against declared.
+
+    Returns 0 if every axis was observed and every one agreed with
+    AXIS_CONVENTION, 1 otherwise — so it can gate something later without
+    anybody having to read the table."""
+    if node is None:
+        node, identity = find_puck()
+        if not node:
+            print("❌ No 3Dconnexion device found. Plug the puck in, or pass --node.")
+            return 1
+    else:
+        identity = {"model": "declared by --node", "name": node}
+
+    try:
+        fd = os.open(node, os.O_RDONLY | os.O_NONBLOCK)
+    except OSError as exc:
+        print(f"❌ Cannot read {node} — {exc}")
+        return 1
+
+    print(f"🕹️ Confirming the axis sense of {identity['model']} on {node}")
+    print(f"   Declared frame: {AXIS_FRAME}")
+    print("   Six prompts. Push and HOLD, firmly, then let the puck centre.")
+    print(f"   Each prompt gives up after {CONFIRM_TIMEOUT_S:.0f}s and is recorded as not observed.\n")
+
+    results = []
+    for index, name in enumerate(AXIS_NAMES):
+        convention = AXIS_CONVENTION[name]
+        print(f"  [{index + 1}/6] {name:5s} — {convention['motion']}. "
+              f"Push {convention['positive'].upper()}.")
+
+        # Drain whatever is already queued, so the previous axis's release does
+        # not answer this prompt.
+        while True:
+            try:
+                if not os.read(fd, EVENT_SIZE * 64):
+                    break
+            except (BlockingIOError, OSError):
+                break
+
+        peak = [0] * len(AXIS_NAMES)
+        deadline = time.time() + CONFIRM_TIMEOUT_S
+        last_event = None
+        while time.time() < deadline:
+            ready, _, _ = select.select([fd], [], [], 0.2)
+            if ready:
+                try:
+                    data = os.read(fd, EVENT_SIZE * 64)
+                except (BlockingIOError, OSError):
+                    data = b""
+                for offset in range(0, len(data) - EVENT_SIZE + 1, EVENT_SIZE):
+                    _, _, etype, code, value = struct.unpack(
+                        EVENT_FORMAT, data[offset:offset + EVENT_SIZE])
+                    if etype == EV_ABS and code < len(AXIS_NAMES):
+                        if abs(value) > abs(peak[code]):
+                            peak[code] = value
+                        if value:
+                            last_event = time.time()
+            # Over the bar, and then half a second of stillness: the hand has
+            # come off and the gesture is complete. Ending on the gesture rather
+            # than on the clock is what makes six prompts take a minute instead
+            # of two, which is the difference between a check somebody runs and
+            # one they mean to run.
+            if (last_event is not None
+                    and max(abs(v) for v in peak) >= CONFIRM_THRESHOLD
+                    and time.time() - last_event > 0.5):
+                break
+
+        loudest = max(range(len(AXIS_NAMES)), key=lambda i: abs(peak[i]))
+        if abs(peak[loudest]) < CONFIRM_THRESHOLD:
+            print("        ⏭️  not observed — nothing moved\n")
+            results.append((name, None, None, None))
+            continue
+
+        results.append((name, AXIS_NAMES[loudest], peak[loudest], peak[index]))
+        moved = AXIS_NAMES[loudest]
+        sign = "+" if peak[loudest] > 0 else "−"
+        note = "" if moved == name else f"  ⚠️ that is {moved}, not {name}"
+        print(f"        saw {sign}{abs(peak[loudest])} on {moved}{note}\n")
+
+    os.close(fd)
+    return _report_sense(results, node)
+
+
+def _report_sense(results, node):
+    """The table a person reads, and the paragraph they paste into the plan."""
+    print("─" * 72)
+    print(f"  axis    declared positive                      observed        verdict")
+    print("─" * 72)
+
+    ok = True
+    for name, moved, value, own in results:
+        declared = AXIS_CONVENTION[name]["positive"]
+        if moved is None:
+            verdict = "NOT OBSERVED"
+            observed = "—"
+            ok = False
+        elif moved != name:
+            verdict = f"WRONG AXIS ({moved})"
+            observed = f"{'+' if value > 0 else '−'}{abs(value)}"
+            ok = False
+        elif value > 0:
+            verdict = "agrees"
+            observed = f"+{value}"
+        else:
+            verdict = "INVERTED"
+            observed = f"−{abs(value)}"
+            ok = False
+        print(f"  {name:6s}  {declared:38s} {observed:>8s}  {verdict}")
+
+    print("─" * 72)
+    if ok:
+        print("\n✅ All six agree with AXIS_CONVENTION as declared.")
+        print("   This is the recorded observation PLAN-368.01 step 2 asks for.")
+        print("   `sense_confirmed` is STILL published false: flipping it is a")
+        print("   deliberate edit by the person who watched this run, not")
+        print("   something this mode does on its own.")
+    else:
+        print("\n⚠️  The declaration and the puck disagree, or an axis went unseen.")
+        print("   An INVERTED axis is corrected by `invert: true` on that axis in")
+        print("   the retained config — one place, every subscriber at once — and")
+        print("   NOT by a sign flip in a consumer.")
+        print("   A WRONG AXIS result is an AXIS_NAMES ordering fault and is not")
+        print("   fixable from the config at all.")
+    print(f"\n   node {node} · {datetime.now().isoformat()}")
+    return 0 if ok else 1
+
+
 def main():
     parser = argparse.ArgumentParser(description="APK:BareMetal 3Dconnexion SpaceNavigator MQTT probe")
     parser.add_argument("--broker", help="MQTT broker host (default: discover)")
@@ -839,10 +1008,17 @@ def main():
     parser.add_argument("--deadband", type=int, default=4, help="Counts below which the puck is at rest")
     parser.add_argument("--once", action="store_true", help="Publish one reading and exit")
     parser.add_argument("--find", action="store_true", help="Report the device and exit, touching no broker")
+    parser.add_argument("--confirm-sense", action="store_true",
+                        help="Walk the six axes with a hand on the puck and report observed "
+                             "against AXIS_CONVENTION. Touches no broker, and does NOT set "
+                             "sense_confirmed -- see PLAN-368.01.")
     parser.add_argument("--synthetic", action="store_true",
                         help="Publish generated axes with no puck attached. The subscribers "
                              "cannot tell the difference and that is the point -- see PLAN-105.03.")
     args = parser.parse_args()
+
+    if args.confirm_sense:
+        return confirm_sense(node=args.node)
 
     if args.find:
         node, identity = find_puck()
