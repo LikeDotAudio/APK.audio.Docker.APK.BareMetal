@@ -42,7 +42,7 @@ adding.
 `state.json` has a fourth reader and it is the awkward one: **three browsers that
 cannot import anything.** The widget engine loads plain JSX with no bundler, the OS
 shell loads plain JS, and SCAN's Web_Front has no dependency on this package. Each
-carries a copy of the thirteen words and the three hexes, and `check.sh statewords`
+carries a copy of the sixteen words and the three hexes, and `check.sh statewords`
 fails when any of them disagrees with the token — the same arrangement `check.sh
 brand` holds the accent under, for the same reason. That check also **censuses** the
 tracked JSON for status words the token does not name; those draw amber, which is
