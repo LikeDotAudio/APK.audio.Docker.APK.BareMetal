@@ -48,25 +48,36 @@ fn an_explicit_address_is_used_as_given() {
 /// passed its own marker while naming a directory that carried none of the four
 /// trees below. The binary went on serving from it: `frontend_root` made an
 /// unserved `FrontEnd/` that `create_dir_all` was happy to create, `library_root`
-/// found no templates, `os_root` and `softapps_root` mounted nothing. The five
+/// found no templates, and the served trees mounted nothing. The five
 /// tests that failed were reading the same wrong root, and repointing only those
 /// would have left the binary wrong and silent (PLAN-302.01).
 ///
 /// So this asserts the resolution the process actually performs, on the tree it
 /// was compiled out of. It is skipped rather than failed where that tree is gone
 /// — the container, which resolves `None` here and falls back to `/app`.
+///
+/// **It walks `SERVED_TREES`.** It used to call `os_root` and `softapps_root` —
+/// accessors the binary had stopped using — so it checked two trees by a route
+/// the process does not take and never named the third, which turned out to be
+/// broken. PLAN-343.01.
 #[test]
 fn the_resolved_root_carries_every_tree_this_process_serves() {
     let Some(root) = super::compiled_repository_root() else {
         return; // no source checkout under this binary; the container's case.
     };
+    let served = crate::served_trees::SERVED_TREES
+        .iter()
+        .map(|(directory, _mount)| {
+            super::tree_in_root(&root, directory).unwrap_or_else(|| root.join(directory))
+        });
     for resolved in [
         super::frontend_root(&root),
         super::library_root(&root),
-        crate::served_trees::os_root(&root),
-        crate::served_trees::softapps_root(&root),
         super::broker::node_directory(&root),
-    ] {
+    ]
+    .into_iter()
+    .chain(served)
+    {
         assert!(
             resolved.is_dir(),
             "{} is not on disk — the root resolved to a directory that does not hold it",

@@ -18,6 +18,15 @@ edition.workspace = true
 ureq = { version = "2.12", features = ["json"] }
 serde_json = "1"
 
+# THE SUBSCRIPTION HALF. `tungstenite` and not `tokio-tungstenite`, for the same
+# reason `ureq` and not `reqwest`: this is a blocking crate with no runtime, and
+# an IS-04 subscription is one long-lived socket read in one thread rather than
+# a thousand concurrent ones. `default-features = false` keeps the TLS stacks
+# out -- `handshake` is what the client actually needs. See `subscription.rs` on
+# what that costs: `wss://` is not reachable, and the module says so rather than
+# failing at runtime with a transport error nobody can read.
+tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
+
 # The agent half — `registry_agent.rs` reads the Query API and publishes what it
 # holds onto the DataBus, which is what puts a registered Device on the NMOS
 # panel. The crate stays a controller: rumqttc is a PUBLISHER here and nothing

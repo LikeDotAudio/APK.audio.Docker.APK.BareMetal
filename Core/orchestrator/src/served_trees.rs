@@ -24,28 +24,6 @@ use tower_http::services::ServeDir;
 
 use crate::tree_in_root;
 
-/// The APK OS shell: `<root>/APK:OS`, the desktop and every window it opens.
-///
-/// Served rather than merely present, because the OS calls this process's own
-/// `/api` and a page fetched from a second origin does not get to. Before the
-/// container carried it, the only way to see the desktop was the Python server
-/// in that tree — a second server, on a second port, with its own idea of where
-/// the repository is.
-pub fn os_root(root: &Path) -> PathBuf {
-    tree_in_root(root, "APK:OS").unwrap_or_else(|| root.join("APK:OS"))
-}
-
-/// The Soft Apps: `<root>/APK:Softapps` — SCAN, SAMPLE and PLAY, TOUCH, TIME,
-/// GAMES, DXF and the rest.
-///
-/// These are what the OS windows open. An image with `APK:OS` and without this
-/// tree is a desktop of tiles that all 404, which is worse than a desktop that
-/// is not there: the shell paints, so it reads as a broken app rather than a
-/// missing one.
-pub fn softapps_root(root: &Path) -> PathBuf {
-    tree_in_root(root, "APK:Softapps").unwrap_or_else(|| root.join("APK:Softapps"))
-}
-
 /// The trees served beside the front end: the directory as the repository spells
 /// it, and the colon-free prefix it is actually mounted at.
 ///
@@ -66,7 +44,12 @@ pub fn softapps_root(root: &Path) -> PathBuf {
 /// binary and in `Protocol-visa`; the bytes moved beside them, and the mount
 /// followed rather than being dropped, because the panels a browser fetches are
 /// still files under a crate's `gui/`.
-const SERVED_TREES: [(&str, &str); 3] = [
+/// **The only statement of which trees are served, and the only one there may
+/// be.** `os_root` and `softapps_root` sat above this: accessors for two of the
+/// three names, dead since `mount_tree` began going through this table, kept
+/// alive by a test that called them. Deleted under PLAN-343.01. A per-tree
+/// accessor added back would be a second list to keep in step.
+pub(crate) const SERVED_TREES: [(&str, &str); 3] = [
     ("APK:OS", "/OS"),
     ("APK:Softapps", "/Softapps"),
     ("APK:BareMetal", "/BareMetal"),

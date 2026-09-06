@@ -23,21 +23,30 @@
 //!
 //! # Scope, stated the way the sibling crate states its own
 //!
-//! IS-04 Query (read) and IS-05 Connection (stage, activate, read back) are here.
-//! The Query WebSocket subscription is NOT — that is PLAN-319.01 step 4, and a
-//! controller without it is a poller rather than a subscriber. Say `poller`, not
-//! `complete`.
+//! IS-04 Query (read), IS-05 Connection (stage, activate, read back) and the
+//! IS-04 Query **WebSocket subscription** are here — the last of them landed as
+//! PLAN-319.01 step 4, which is where a controller stops being a script.
+//!
+//! What is still absent is the AMWA testing FACADE: `IS-04-04` does not read an
+//! API and grade the answers the way `IS-04-01` grades a node — it stands up
+//! mock nodes and DRIVES a controller under test, reaching it through a facade
+//! on `:5001` that asks questions and expects the controller to perform them.
+//! Until that exists nothing can grade this crate. So `subscriber`, not
+//! `complete`: the reading and the routing are real and the crate has never been
+//! measured against the suite that would say so.
 
 pub mod connection;
 pub mod query;
 pub mod registry_agent;
+pub mod subscription;
 
 pub use registry_agent::run_registry_agent;
 
-/// Implementation state. Read paths and connection management are real; the
-/// Query WebSocket subscription is not, so this is deliberately not the word
-/// "complete" — the same discipline `apkaudio-nmos::STATUS` keeps.
-pub const STATUS: &str = "poller";
+/// Implementation state. Read paths, connection management and the Query
+/// WebSocket subscription are real; the AMWA testing facade is not, so nothing
+/// has graded any of it. Deliberately not the word "complete" — the same
+/// discipline `apkaudio-nmos::STATUS` keeps.
+pub const STATUS: &str = "subscriber";
 
 /// Everything that can go wrong reaching an NMOS API, as one type.
 ///

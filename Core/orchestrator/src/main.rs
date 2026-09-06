@@ -83,7 +83,8 @@ pub(crate) const CONTAINER_SPLIT: &str = "APK:DOCKERS";
 /// serves, not a folder this crate happens to sit inside.
 const REPOSITORY_MARKER: &str = "APK:FrontEnd/Gui_Frames";
 
-/// `<root>/<tree>` if it is there, otherwise the same tree one stack across —
+/// `<root>/<tree>` if it is there, otherwise `<root>/APK:DOCKERS/<tree>` where
+/// the tree is itself a stack, otherwise the same tree one stack across —
 /// `<root>/APK:DOCKERS/<stack>/<tree>`.
 ///
 /// THE REORG PUT A DIRECTORY BETWEEN THE ROOT AND EVERY TREE THIS PROCESS READS.
@@ -112,6 +113,9 @@ pub(crate) fn tree_in_root(root: &Path, tree: &str) -> Option<PathBuf> {
         .map(|entry| entry.path())
         .collect();
     stacks.sort();
+    // A TREE MAY BE A STACK ITSELF -- `APK:BareMetal` is not filed inside a
+    // stack, it IS one -- so `/BareMetal` mounted a path no checkout has.
+    stacks.insert(0, root.join(CONTAINER_SPLIT));
     stacks.iter().map(|stack| joined(stack)).find(|candidate| candidate.is_dir())
 }
 

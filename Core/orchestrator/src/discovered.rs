@@ -1154,16 +1154,6 @@ fn write_scan_panel(root: &Path, collected: &Collected, device_count: usize, sca
     Ok(())
 }
 
-/// Delete category folders whose devices vanished, or that moved group after a
-/// knowledge-base fix.
-///
-/// Pruning walks INSIDE the group folders: a top-level sweep would see the group
-/// names, fail to find them in `collected`, and delete every tab on each run.
-fn prune(_root: &Path, _collected: &Collected) {
-    // Retain all existing category panels so outputs are present all the time
-    return;
-}
-
 const IDENTITY_FIELDS: [&str; 6] = ["resource", "addresses", "source", "host", "model", "device"];
 
 /// Seed `state.collected` from an earlier run's panels. A row with none of
@@ -1327,6 +1317,11 @@ fn build_hunter_rows(agents: &Agents) -> Vec<Fields> {
 
 /// Write one panel per category. Returns how many were written.
 ///
+/// NOTHING IS PRUNED: a category panel stays on disk after its devices stop
+/// answering. There was a `prune()` here whose doc described deleting them and
+/// whose body returned immediately; PLAN-343.01 deleted it and states the rule
+/// here instead.
+///
 /// `agents` is carried alongside `collected` because an empty device table is
 /// ambiguous on its own. `apkaudio-ptp` publishes `state=unavailable` with the
 /// permission error in `detail` when it cannot open a socket, and publishes
@@ -1339,8 +1334,6 @@ pub fn write_panels(
     agents: &Agents,
     scanning: bool,
 ) -> std::io::Result<usize> {
-    prune(root, collected);
-
     // The union, not just what was discovered: an always-present category with
     // no devices still gets its (empty) panel, so its tab is there to fill in.
     let empty = Blocks::new();
@@ -1683,7 +1676,7 @@ impl Mirror {
             .map(|mut g| std::mem::take(&mut g.stale_gui_config).into_iter().collect())
             .unwrap_or_default();
         for topic in &stale {
-            let _ = client_publish_empty(&self.client, topic);
+            let _ = publishing::client_publish_empty(&self.client, topic);
         }
         if !stale.is_empty() {
             println!("[discovered-gui] cleared {} stale /config topic(s)", stale.len());
@@ -1789,11 +1782,6 @@ impl Mirror {
             last = seen;
         }
     }
-}
-
-/// Delete a retained topic: MQTT does this with an empty retained payload.
-fn client_publish_empty(client: &rumqttc::Client, topic: &str) -> Result<(), rumqttc::ClientError> {
-    client.publish(topic, rumqttc::QoS::AtLeastOnce, true, Vec::<u8>::new())
 }
 
 #[cfg(test)]

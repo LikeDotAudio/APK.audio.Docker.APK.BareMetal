@@ -61,6 +61,20 @@ impl QueryClient {
         self
     }
 
+    /// The base URL, for the sibling modules that build their own endpoints on
+    /// it. `pub(crate)` rather than public: the base is an implementation
+    /// detail of "where this registry is", and a caller who has it can bypass
+    /// `list()` -- which is the one thing this type exists to stop.
+    pub(crate) fn base(&self) -> &str {
+        &self.base
+    }
+
+    /// The agent, so `subscription.rs` posts through the same configured client
+    /// -- one place for timeouts and proxies rather than two.
+    pub(crate) fn agent(&self) -> &ureq::Agent {
+        &self.agent
+    }
+
     fn url(&self, resource: &str) -> String {
         format!("{}/x-nmos/query/{}/{}", self.base, API_VERSION, resource)
     }

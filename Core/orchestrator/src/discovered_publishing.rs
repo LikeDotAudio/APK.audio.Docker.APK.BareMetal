@@ -234,3 +234,15 @@ pub(super) fn narrate_changes(
         }
     }
 }
+
+/// Delete a retained topic: MQTT does this with an empty retained payload.
+///
+/// Here rather than in `discovered.rs` because this file is where this module
+/// publishes; PLAN-343.01 moved it, and it is `pub(super)` so its reach is what
+/// it was.
+pub(super) fn client_publish_empty(
+    client: &rumqttc::Client,
+    topic: &str,
+) -> Result<(), rumqttc::ClientError> {
+    client.publish(topic, rumqttc::QoS::AtLeastOnce, true, Vec::<u8>::new())
+}
