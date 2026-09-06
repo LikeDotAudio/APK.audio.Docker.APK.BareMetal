@@ -1,7 +1,44 @@
+//! `netgear-cli` — one question to one Netgear M4350, answered as JSON on stdout.
+//!
+//! This binary is the wire. APK:OS/server.py's `/api/netgear/*` routes run it as
+//! a subprocess and hand what comes back to the Switch front end unchanged, so
+//! the SUBCOMMAND NAMES AND FLAG SPELLINGS BELOW ARE A PUBLIC CONTRACT: renaming
+//! `port-status` or `-H` breaks a route in another language that no compiler
+//! here will check. `netgear_command()` in server.py is the allow-list that
+//! mirrors this enum.
+//!
+//! The output contract is equally load-bearing:
+//!   success -> pretty JSON on **stdout**, exit 0
+//!   failure -> `{"error": "..."}` on **stderr**, exit 1
+//! server.py reads stdout on 0 and parses stderr as JSON on non-zero. A
+//! diagnostic printed to stdout would be handed to the browser as switch data.
+//!
+//! What this does NOT do: cache, retry, discover switches, or hold credentials.
+//! One process, one login, one answer, exit. The inventory lives in
+//! `APK:Softapps/Networking/Switch/config/switches.json` and the password
+//! arrives on argv from whoever launched this.
+//!
+//! Nothing here touches MQTT. This is a CLI, not yet a bus agent — see
+//! Cargo.toml and PLAN-357.01.
+
 mod api;
 
-use clap::{Parser, Subcommand};
+use clap::{Args, Parser, Subcommand};
+use serde_json::Value;
 use std::process;
+
+/// The three arguments every subcommand takes. Flattened rather than repeated
+/// eleven times: the flags a caller types are identical either way, and one
+/// definition is one place for `-H` to stay `-H`.
+#[derive(Args)]
+struct Access {
+    #[arg(short = 'H', long)]
+    host: String,
+    #[arg(short, long)]
+    username: String,
+    #[arg(short, long)]
+    password: String,
+}
 
 #[derive(Parser)]
 #[command(name = "netgear-cli")]
@@ -15,102 +52,58 @@ struct Cli {
 enum Commands {
     /// Login and verify credentials
     Login {
-        #[arg(short = 'H', long)]
-        host: String,
-        #[arg(short, long)]
-        username: String,
-        #[arg(short, long)]
-        password: String,
+        #[command(flatten)]
+        access: Access,
     },
     /// Get device info (model, firmware, fans, sensors, cpu, memory)
     DeviceInfo {
-        #[arg(short = 'H', long)]
-        host: String,
-        #[arg(short, long)]
-        username: String,
-        #[arg(short, long)]
-        password: String,
+        #[command(flatten)]
+        access: Access,
     },
     /// Get port configuration
     Ports {
-        #[arg(short = 'H', long)]
-        host: String,
-        #[arg(short, long)]
-        username: String,
-        #[arg(short, long)]
-        password: String,
+        #[command(flatten)]
+        access: Access,
     },
     /// Get port descriptions and detailed status
     PortStatus {
-        #[arg(short = 'H', long)]
-        host: String,
-        #[arg(short, long)]
-        username: String,
-        #[arg(short, long)]
-        password: String,
+        #[command(flatten)]
+        access: Access,
     },
     /// Get neighbor table (LLDP + ARP MAC addresses)
     Neighbors {
-        #[arg(short = 'H', long)]
-        host: String,
-        #[arg(short, long)]
-        username: String,
-        #[arg(short, long)]
-        password: String,
+        #[command(flatten)]
+        access: Access,
     },
     /// Get PoE port status
     Poe {
-        #[arg(short = 'H', long)]
-        host: String,
-        #[arg(short, long)]
-        username: String,
-        #[arg(short, long)]
-        password: String,
+        #[command(flatten)]
+        access: Access,
     },
     /// Get LAG (Link Aggregation) configuration
     Lag {
-        #[arg(short = 'H', long)]
-        host: String,
-        #[arg(short, long)]
-        username: String,
-        #[arg(short, long)]
-        password: String,
+        #[command(flatten)]
+        access: Access,
+    },
+    /// Get VLAN definitions and per-port assignments
+    Vlans {
+        #[command(flatten)]
+        access: Access,
+    },
+    /// Get QoS profile templates and port assignments
+    Qos {
+        #[command(flatten)]
+        access: Access,
     },
     /// Get full running configuration (device + ports + poe + neighbors + lag)
     Config {
-        #[arg(short = 'H', long)]
-        host: String,
-        #[arg(short, long)]
-        username: String,
-        #[arg(short, long)]
-        password: String,
-    },
-    /// Get VLAN definitions and policies
-    Vlans {
-        #[arg(short = 'H', long)]
-        host: String,
-        #[arg(short, long)]
-        username: String,
-        #[arg(short, long)]
-        password: String,
-    },
-    /// Get QoS profiles and port assignments
-    Qos {
-        #[arg(short = 'H', long)]
-        host: String,
-        #[arg(short, long)]
-        username: String,
-        #[arg(short, long)]
-        password: String,
+        #[command(flatten)]
+        access: Access,
     },
     /// POST data to any API endpoint
     Set {
-        #[arg(short = 'H', long)]
-        host: String,
-        #[arg(short, long)]
-        username: String,
-        #[arg(short, long)]
-        password: String,
+        #[command(flatten)]
+        access: Access,
         /// API endpoint path (e.g. /api/v1/swcfg_port)
         #[arg(short, long)]
         endpoint: String,
@@ -120,134 +113,121 @@ enum Commands {
     },
 }
 
+/// Port status is paged and the page size is not a detail: `pageSize=200` is
+/// above the port count of every M4350 in the catalogue, so one page is the
+/// whole switch. A smaller number would silently truncate the port table.
+const PORT_STATUS: &str = "/api/v1/swcfg_ports_status?indexPage=1&pageSize=200";
+
+/// The neighbour table is not bounded by port count — every MAC the switch has
+/// learned is a row — so it asks for a page large enough that paging never
+/// begins, the same number the upstream tool has always used.
+const NEIGHBORS: &str = "/api/v1/neighbor?indexPage=1&pageSize=9999";
+
 fn main() {
     let cli = Cli::parse();
 
-    let result = match cli.command {
-        Commands::Login { host, username, password } => run_login(&host, &username, &password),
-        Commands::DeviceInfo { host, username, password } => run_device_info(&host, &username, &password),
-        Commands::Ports { host, username, password } => run_ports(&host, &username, &password),
-        Commands::PortStatus { host, username, password } => run_port_status(&host, &username, &password),
-        Commands::Neighbors { host, username, password } => run_neighbors(&host, &username, &password),
-        Commands::Poe { host, username, password } => run_poe(&host, &username, &password),
-        Commands::Lag { host, username, password } => run_lag(&host, &username, &password),
-        Commands::Config { host, username, password } => run_config(&host, &username, &password),
-        Commands::Vlans { host, username, password } => run_vlans(&host, &username, &password),
-        Commands::Qos { host, username, password } => run_qos(&host, &username, &password),
-        Commands::Set { host, username, password, endpoint, data } => run_set(&host, &username, &password, &endpoint, &data),
+    let result = match &cli.command {
+        Commands::Login { access } => run_login(access),
+        Commands::DeviceInfo { access } => run_get(access, "/api/v1/device_info"),
+        Commands::Ports { access } => run_get(access, "/api/v1/swcfg_port"),
+        Commands::PortStatus { access } => run_get(access, PORT_STATUS),
+        Commands::Neighbors { access } => run_get(access, NEIGHBORS),
+        Commands::Poe { access } => run_get(access, "/api/v1/swcfg_poe"),
+        Commands::Lag { access } => run_get(access, "/api/v1/sw_lag_cfg"),
+        Commands::Vlans { access } => run_vlans(access),
+        Commands::Qos { access } => run_qos(access),
+        Commands::Config { access } => run_config(access),
+        Commands::Set {
+            access,
+            endpoint,
+            data,
+        } => run_set(access, endpoint, data),
     };
 
     if let Err(e) = result {
-        eprintln!("{}", serde_json::json!({"error": e}));
+        eprintln!("{}", serde_json::json!({ "error": e }));
         process::exit(1);
     }
 }
 
-fn print_json(value: &serde_json::Value) {
+fn connect(access: &Access) -> Result<api::Client, String> {
+    api::Client::login(&access.host, &access.username, &access.password)
+}
+
+fn print_json(value: &Value) {
     println!("{}", serde_json::to_string_pretty(value).unwrap());
 }
 
-fn run_login(host: &str, username: &str, password: &str) -> Result<(), String> {
-    let client = api::Client::login(host, username, password)?;
+fn run_login(access: &Access) -> Result<(), String> {
+    let client = connect(access)?;
+    let token = client.token();
     print_json(&serde_json::json!({
         "status": "ok",
-        "host": host,
+        "host": access.host,
         "authenticated": true,
-        "token_preview": &client.token()[..std::cmp::min(16, client.token().len())]
+        // A prefix, never the token. This goes to stdout, which server.py
+        // forwards to a browser; enough to tell two sessions apart and not
+        // enough to reuse one.
+        "token_preview": &token[..std::cmp::min(16, token.len())]
     }));
     Ok(())
 }
 
-fn run_device_info(host: &str, username: &str, password: &str) -> Result<(), String> {
-    let client = api::Client::login(host, username, password)?;
-    print_json(&client.get("/api/v1/device_info")?);
+/// Every read that is one endpoint and nothing else.
+fn run_get(access: &Access, path: &str) -> Result<(), String> {
+    let client = connect(access)?;
+    print_json(&client.get(path)?);
     Ok(())
 }
 
-fn run_ports(host: &str, username: &str, password: &str) -> Result<(), String> {
-    let client = api::Client::login(host, username, password)?;
-    print_json(&client.get("/api/v1/swcfg_port")?);
-    Ok(())
-}
-
-fn run_port_status(host: &str, username: &str, password: &str) -> Result<(), String> {
-    let client = api::Client::login(host, username, password)?;
-    print_json(&client.get("/api/v1/swcfg_ports_status?indexPage=1&pageSize=200")?);
-    Ok(())
-}
-
-fn run_neighbors(host: &str, username: &str, password: &str) -> Result<(), String> {
-    let client = api::Client::login(host, username, password)?;
-    print_json(&client.get("/api/v1/neighbor?indexPage=1&pageSize=9999")?);
-    Ok(())
-}
-
-fn run_poe(host: &str, username: &str, password: &str) -> Result<(), String> {
-    let client = api::Client::login(host, username, password)?;
-    print_json(&client.get("/api/v1/swcfg_poe")?);
-    Ok(())
-}
-
-fn run_lag(host: &str, username: &str, password: &str) -> Result<(), String> {
-    let client = api::Client::login(host, username, password)?;
-    print_json(&client.get("/api/v1/sw_lag_cfg")?);
-    Ok(())
-}
-
-fn run_vlans(host: &str, username: &str, password: &str) -> Result<(), String> {
-    let client = api::Client::login(host, username, password)?;
-    let networks = client.get("/api/v1/profile/list")?;
-    let port_status = client.get("/api/v1/swcfg_ports_status?indexPage=1&pageSize=200")?;
-
+fn run_vlans(access: &Access) -> Result<(), String> {
+    let client = connect(access)?;
+    // A VLAN is only half a fact without the ports carrying it, and the two
+    // live at different endpoints. Fetched together so the front end never
+    // draws a profile list against a stale port table.
     print_json(&serde_json::json!({
-        "host": host,
-        "networks": networks,
-        "port_status": port_status
+        "host": access.host,
+        "networks": client.get("/api/v1/profile/list")?,
+        "port_status": client.get(PORT_STATUS)?
     }));
     Ok(())
 }
 
-fn run_qos(host: &str, username: &str, password: &str) -> Result<(), String> {
-    let client = api::Client::login(host, username, password)?;
-    let profiles = client.get("/api/v1/profile")?;
-    let networks = client.get("/api/v1/profile/list")?;
-    let port_status = client.get("/api/v1/swcfg_ports_status?indexPage=1&pageSize=200")?;
-
+fn run_qos(access: &Access) -> Result<(), String> {
+    let client = connect(access)?;
     print_json(&serde_json::json!({
-        "host": host,
-        "profile_templates": profiles,
-        "networks": networks,
-        "port_status": port_status
+        "host": access.host,
+        "profile_templates": client.get("/api/v1/profile")?,
+        "networks": client.get("/api/v1/profile/list")?,
+        "port_status": client.get(PORT_STATUS)?
     }));
     Ok(())
 }
 
-fn run_set(host: &str, username: &str, password: &str, endpoint: &str, data: &str) -> Result<(), String> {
-    let client = api::Client::login(host, username, password)?;
-    let body: serde_json::Value = serde_json::from_str(data)
-        .map_err(|e| format!("Invalid JSON data: {}", e))?;
-    print_json(&client.post(endpoint, &body)?);
-    Ok(())
-}
-
-fn run_config(host: &str, username: &str, password: &str) -> Result<(), String> {
-    let client = api::Client::login(host, username, password)?;
-    let device = client.get("/api/v1/device_info")?;
-    let ports = client.get("/api/v1/swcfg_port")?;
-    let port_status = client.get("/api/v1/swcfg_ports_status?indexPage=1&pageSize=200")?;
-    let neighbors = client.get("/api/v1/neighbor?indexPage=1&pageSize=9999")?;
-    let poe = client.get("/api/v1/swcfg_poe")?;
-    let lag = client.get("/api/v1/sw_lag_cfg")?;
-
+fn run_config(access: &Access) -> Result<(), String> {
+    let client = connect(access)?;
+    // Six requests on one login. This is what the front end asks for when it
+    // wants the whole switch at once; each key holds exactly what the matching
+    // subcommand would have printed on its own.
     print_json(&serde_json::json!({
-        "host": host,
+        "host": access.host,
         "type": "full_config",
-        "device_info": device,
-        "port_config": ports,
-        "port_status": port_status,
-        "neighbors": neighbors,
-        "poe_config": poe,
-        "lag_config": lag
+        "device_info": client.get("/api/v1/device_info")?,
+        "port_config": client.get("/api/v1/swcfg_port")?,
+        "port_status": client.get(PORT_STATUS)?,
+        "neighbors": client.get(NEIGHBORS)?,
+        "poe_config": client.get("/api/v1/swcfg_poe")?,
+        "lag_config": client.get("/api/v1/sw_lag_cfg")?
     }));
+    Ok(())
+}
+
+fn run_set(access: &Access, endpoint: &str, data: &str) -> Result<(), String> {
+    // Parsed before the login, so a typo in the body costs nothing on the wire
+    // and reports as a JSON error rather than an authentication one.
+    let body: Value =
+        serde_json::from_str(data).map_err(|e| format!("Invalid JSON data: {}", e))?;
+    let client = connect(access)?;
+    print_json(&client.post(endpoint, &body)?);
     Ok(())
 }

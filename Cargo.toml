@@ -125,4 +125,5 @@ members = [
     "Protocol-websocket",
     "Vendors/Apple/Discovery:AppleTV",
     "Vendors/Google/Discovery:ChromeCast",
+    "Vendors/Netgear",
 ]
