@@ -32,6 +32,16 @@
 #                     here, 147 are in crates carrying `apkaudio-contracts`
 #                     and 21 more are in `apkaudio-MacLookup`. The nine
 #                     crates with neither hold THREE tests between them.
+#
+#                     SIGNAL 1 IS RETIRED as of 2026-09-06. PLAN-459.01 gave
+#                     every member a `src/self_test.rs`, so all 28 now depend
+#                     on `apkaudio-contracts` and all 28 carry at least three
+#                     tests. What signal 1 was really measuring -- whether a
+#                     crate shares the house types on the WIRE -- is now read
+#                     off whether it uses `topics` / `device_publish` /
+#                     `agent_state`, not off the dependency line. Signal 5
+#                     still separates them: a self test is a floor, not a
+#                     test suite.
 #   6. Edition        was the sixth signal -- 11 crates on 2021, 12 on 2024 --
 #                     and it is now retired: every crate inherits 2024 from
 #                     `[workspace.package]` below, so this one cannot drift
@@ -43,7 +53,19 @@
 #
 # The lane that holds all of this is `./.apk.scripts/check.sh comprotocols`.
 # It runs --all-features on purpose: `apkaudio-visa` keeps 7 tests behind its
-# `python` feature, and without that flag they compile nowhere.
+# `python` feature, and without that flag they compile nowhere. Since
+# PLAN-459.01 it also runs `check_selftest_census.py` FIRST -- pure Python,
+# milliseconds -- which asserts every member below still declares a self test
+# and is still in the orchestrator's roster. There is no baseline behind it:
+# a module without one has an input on the bus that does nothing.
+#
+# ONE TARGET DIRECTORY, TWO LOCKFILES. This workspace and `Core/` share
+# `/target` (`.cargo/config.toml` says why) and each keeps its own `Cargo.lock`.
+# Since the self-test roster, `Core/orchestrator` exchanges TYPES with the
+# members below, so a lockfile skew anywhere under `apkaudio-contracts` makes it
+# two compiled units and the roster stops compiling -- with a message that names
+# neither the lockfile nor the workspace. Read the note in `.cargo/config.toml`
+# before reaching for `cargo update` in either.
 
 # ── The four topic keys, and who actually reads them ───────────────────────
 #

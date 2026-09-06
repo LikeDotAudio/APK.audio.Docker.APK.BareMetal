@@ -170,6 +170,61 @@ The talker/listener model moved into the hub on 2026-08-29 and is
 
 ---
 
+## 🧪 Every Module Can Be Taken Off The Bench
+
+**All 28 workspace members have a self test, and it is reached the same way for
+every one of them** — including the eleven that link no MQTT client and the
+three that are 34-line placeholders. PLAN-459.01.
+
+It is two inputs, in that order, on the landing spots PLAN-336 already gave
+every module:
+
+```
+APK.audio/System/Protocols/<module>/outgoing/selftest       engaged | off      retained
+APK.audio/System/Protocols/<module>/outgoing/selftest_run   self|bus|device|all  never retained
+APK.audio/System/Protocols/<module>/incoming/selftest        what the agent believes
+APK.audio/System/Protocols/<module>/incoming/selftest_result idle|running|pass|fail|refused
+APK.audio/System/Protocols/<module>/incoming/selftest_report the per-check table, JSON
+```
+
+**Engaging takes the module out of service before anything runs.** `Agent/state`
+goes to `under_test` — the fourth word in the `AgentState` vocabulary, and the
+only one that is not about health — and every device the module was asserting is
+moved off the `-1` presence sentinel onto a real stamp. **A run against a module
+still in service is refused**, and the refusal says which input fixes it.
+
+```bash
+mosquitto_pub -t 'APK.audio/System/Protocols/ptp/outgoing/selftest'     -r -m engaged
+mosquitto_pub -t 'APK.audio/System/Protocols/ptp/outgoing/selftest_run'    -m all
+mosquitto_sub -t 'APK.audio/System/Protocols/ptp/incoming/selftest_report' -C 1
+mosquitto_pub -t 'APK.audio/System/Protocols/ptp/outgoing/selftest'     -r -m off
+```
+
+Releasing does **not** put the device back online and does not claim the agent
+is listening again. The hunter that owns the device says so on its own next
+announcement; this layer never asserts a sighting it did not make.
+
+| Depth | What it touches | Passable with nothing plugged in |
+|---|---|---|
+| `self` | the crate's own machinery — config, topics, codecs | ✅ |
+| `bus` | the broker session the press arrived over | needs a broker |
+| `device` | the real hardware | needs the hardware |
+| `all` | every depth the crate implements; the rest read `skipped` | partly |
+
+A check that did not run reads `skipped` and **never** `pass`. An all-skipped
+report is `idle`.
+
+- **The contract** — vocabulary, retain classes, the ordering, the withdrawal:
+  `contracts/rust/src/self_test.rs`
+- **Each crate's checks** — `<crate>/src/self_test.rs`, a plain function with no
+  broker in it, so `cargo test` runs it too
+- **The bus side** — `Core/orchestrator/src/self_test.rs`, which holds the
+  roster of all 28 and the one session
+- **The gate** — `./.apk.scripts/check.sh comprotocols`, which runs
+  `check_selftest_census.py`. No baseline: the correct count is every member.
+
+---
+
 ## 🚀 Common Commands
 
 ```bash
@@ -177,6 +232,8 @@ The talker/listener model moved into the hub on 2026-08-29 and is
 ./rust.py run                   # build, apply setcap, supervise
 ./test.py                       # full Python test suite
 ./standalone_test.py --help     # isolated per-component checks
+cargo test --workspace self_test        # every module's self test, no broker
+python3 ../../.apk.scripts/check_selftest_census.py   # ...and that they all have one
 
 cd firmware/ESP32_Beskar2d2 && pio run -t upload    # flash a board
 cd contracts && npm install && npm run validate     # verify contracts

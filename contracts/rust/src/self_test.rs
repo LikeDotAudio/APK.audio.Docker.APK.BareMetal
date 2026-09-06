@@ -653,7 +653,7 @@ mod tests {
 
     /// The rule the whole contract exists to hold: engage, THEN run.
     #[test]
-    fn a_run_against_an_item_in_service_is_refused_and_says_why() {
+    fn a_run_against_a_module_in_service_is_refused_and_says_why() {
         let register = Engagement::new();
         let refusal = register.permit("dnssd", Depth::Own).unwrap_err();
         assert_eq!(refusal.verdict(), Verdict::Refused);
@@ -662,7 +662,7 @@ mod tests {
     }
 
     #[test]
-    fn a_run_against_a_withdrawn_item_is_permitted() {
+    fn a_run_against_a_withdrawn_module_is_permitted() {
         let mut register = Engagement::new();
         register.set("dnssd", Engaged::Engaged).unwrap();
         assert!(register.permit("dnssd", Depth::Own).is_ok());
@@ -698,7 +698,7 @@ mod tests {
     /// Engaging takes the item out of service on the one topic three consumers
     /// read, and moves its devices off the presence sentinel.
     #[test]
-    fn engaging_withdraws_the_item_and_its_devices() {
+    fn engaging_withdraws_the_module_and_its_devices() {
         let mut register = Engagement::new();
         let w = register.set("appletv", Engaged::Engaged).unwrap().unwrap();
 
