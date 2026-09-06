@@ -1072,6 +1072,18 @@ pub fn build_connection_map_rows(collected: &Collected, scanning: bool) -> Vec<F
             map_entry.insert("status".to_string(), status);
             map_entry.insert("last_seen".to_string(), last_seen);
             map_entry.insert("_row_state".to_string(), row_state);
+            // CARRIED, NOT DROPPED. This is a pivot of `rows_for`'s output into
+            // seven named columns, and the seven were chosen for what a reader
+            // wants to see -- so the underscore-prefixed keys, which OcaTable
+            // reads and never draws, were lost with everything else unnamed.
+            // `_topic_prefix` is the one that costs something: it is what the
+            // GO column joins on, so the table that lists EVERY discovered
+            // device was the one table on the desk from which none of them
+            // could be opened. Absent on a row that never had one, which is
+            // how the column decides whether to appear at all.
+            if let Some(prefix) = row.get("_topic_prefix") {
+                map_entry.insert("_topic_prefix".to_string(), prefix.clone());
+            }
 
             map_rows.push(map_entry);
         }
@@ -1272,6 +1284,17 @@ const HUNTERS_TOPIC: &str = "APK.audio/Gui/Hunters";
 /// protocol could have, because the map is shared with the device tables.
 const HUNTERS_DIGEST_KEY: &str = "\u{0}Hunters";
 
+/// The live table behind the Protocols strip's `Controllable` tab.
+///
+/// Beside `Gui/Hunters` for the same reason and under the same root: it is an
+/// AUTHORED panel's table, and authored tables go under `APK.audio/Gui/`.
+const CONTROLLABLE_TOPIC: &str = "APK.audio/Gui/Controllable";
+
+/// Its digest key. A leading NUL for the same reason `HUNTERS_DIGEST_KEY` has
+/// one — `live_table_digests` is keyed by category, and no category can spell
+/// this.
+const CONTROLLABLE_DIGEST_KEY: &str = "\u{0}Controllable";
+
 /// One row per agent that has reported, for the `Hunters` live table.
 ///
 /// THE KEYS HERE ARE THE COLUMN NAMES and the only statement of them left in
@@ -1313,6 +1336,96 @@ fn build_hunter_rows(agents: &Agents) -> Vec<Fields> {
             ])
         })
         .collect()
+}
+
+/// Everything discovered that can actually be DRIVEN, on one topic.
+///
+/// `Discovered` answers *what is out there*, twenty-three tabs at a time.
+/// `Hunters` answers *who is looking*. Neither answers the question somebody
+/// standing at the bench actually has — **which of these can I open and turn a
+/// knob on** — and it is not a filter over either of them, because the fact
+/// that settles it is in a third place: whether a console was authored for the
+/// device's kind, which is a file on disk and not a field on the row.
+///
+/// So the join is made here, from the two halves already on hand: the collected
+/// mirror, and `instruments::console_types` — the SAME resolution
+/// `devices_from_collected` uses to decide what to stamp, asked rather than
+/// re-derived. A row appears here if and only if a console was generated for
+/// that device, which is what makes the tab's claim true rather than hopeful.
+///
+/// `_topic_prefix` is carried and is the whole point: it is what OcaTable's GO
+/// column joins on, so every row here opens the panel that drives it. A device
+/// whose ingest recorded no prefix is NOT controllable by this definition —
+/// there is no topic to write to — and is left out rather than listed with a
+/// button that could never do anything.
+///
+/// Sorted by console kind then by name, so the eight 34401As arrive together.
+/// The order is load-bearing beyond reading: the payload is hashed to decide
+/// whether to publish at all, and an unstable order would republish the whole
+/// table on every pass while claiming it had changed.
+fn build_controllable_rows(root: &Path, collected: &Collected, scanning: bool) -> Vec<Fields> {
+    let types = crate::instruments::console_types(root, collected.keys().cloned());
+
+    let mut out: Vec<Fields> = Vec::new();
+    for (category, blocks) in collected.iter() {
+        let Some(console) = types.get(category) else { continue };
+        let (_headers, rows) = rows_for(category, blocks, scanning);
+        for row in rows {
+            let Some(prefix) = row.get("_topic_prefix").cloned() else { continue };
+
+            // The families disagree about what "what is this called" is called:
+            // a meter has a `model`, a Cast speaker a `friendly_name`, an Apple
+            // TV a `device`, a printer a `printer`. Same list as
+            // `instruments::first_field` asks in, because the name on this row
+            // and the name on the panel it opens should be the same word.
+            let device = ["model", "friendly_name", "device", "service", "printer",
+                          "stream", "instance"]
+                .iter()
+                .find_map(|k| row.get(*k).filter(|v| !v.trim().is_empty()))
+                .cloned()
+                .unwrap_or_else(|| prefix.rsplit('/').next().unwrap_or("").to_string());
+
+            let address = ["resource", "addresses", "address", "hostname", "host",
+                           "source", "mac"]
+                .iter()
+                .find_map(|k| row.get(*k).filter(|v| !v.trim().is_empty()))
+                .cloned()
+                .unwrap_or_else(|| "N/A".to_string());
+
+            out.push(Fields::from([
+                ("device".to_string(), device),
+                ("console".to_string(), console.clone()),
+                ("family".to_string(), category.clone()),
+                ("address".to_string(), address),
+                (
+                    "status".to_string(),
+                    row.get("status").cloned().unwrap_or_else(|| "unknown".to_string()),
+                ),
+                (
+                    "last_seen".to_string(),
+                    row.get("last_seen").cloned().unwrap_or_default(),
+                ),
+                (
+                    "_row_state".to_string(),
+                    row.get("_row_state").cloned().unwrap_or_else(|| "unknown".to_string()),
+                ),
+                ("_topic_prefix".to_string(), prefix),
+            ]));
+        }
+    }
+
+    out.sort_by(|a, b| {
+        let key = |r: &Fields| {
+            (
+                r.get("console").cloned().unwrap_or_default(),
+                r.get("device").cloned().unwrap_or_default(),
+                r.get("address").cloned().unwrap_or_default(),
+                r.get("_topic_prefix").cloned().unwrap_or_default(),
+            )
+        };
+        key(a).cmp(&key(b))
+    });
+    out
 }
 
 /// Write one panel per category. Returns how many were written.
@@ -1666,7 +1779,7 @@ impl Mirror {
 
         // Seed the live topics too, so a panel written now has rows the instant
         // it loads rather than waiting for the watcher's first change.
-        publish_live_tables(&self.client, &collected, &agents, scanning, &self.state);
+        publish_live_tables(&self.client, &self.root, &collected, &agents, scanning, &self.state);
 
         // Drop the retained `<category>/config` leftovers. MQTT deletes retained
         // state by publishing an empty payload to the exact topic.
@@ -1743,7 +1856,7 @@ impl Mirror {
                     continue;
                 }
                 last = fingerprint;
-                let n = publish_live_tables(&mirror.client, &collected, &agents, scanning, &mirror.state);
+                let n = publish_live_tables(&mirror.client, &mirror.root, &collected, &agents, scanning, &mirror.state);
                 narrate_changes(&mirror.client, &seen, &current);
                 seen = current;
                 println!("[discovered-gui] live update: {n} table(s)");

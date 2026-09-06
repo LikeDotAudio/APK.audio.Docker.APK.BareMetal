@@ -1182,6 +1182,47 @@ fn first_field(fields: &Fields, keys: &[&str]) -> Option<String> {
     None
 }
 
+/// Which authored console template serves each of these categories.
+///
+/// A VISA category is its own type, so it names its template directly.
+/// Everything else is one protocol family spread across several categories —
+/// the four `cast_*` tabs are all Google Cast — so the family names the
+/// template and one authored console serves the lot. Category is tried FIRST
+/// so a single tab can still be specialised without giving every other tab in
+/// its family a copy of the panel.
+///
+/// A CATEGORY ABSENT FROM THE RESULT HAS NO CONSOLE, and that is the ordinary
+/// case rather than a fault — most families have none. It is also the whole
+/// definition of "controllable" on this bench, which is why the resolution is
+/// stated here once and asked for twice: `devices_from_collected` stamps a
+/// panel per device from it, and `discovered::build_controllable_rows` lists
+/// exactly the devices it stamped. Two copies of this precedence would be two
+/// answers to one question the first time either moved, and the table would
+/// then promise consoles that were never generated.
+///
+/// The manifest is read ONCE per call and the callers pass every category they
+/// have. It is the disk read in this module that sits on the publish path.
+pub fn console_types(
+    root: &Path,
+    categories: impl Iterator<Item = String>,
+) -> BTreeMap<String, String> {
+    let manifest = read_manifest(root);
+    let authored = |key: &str| manifest.as_ref().and_then(|m| m.get(key)).is_some();
+
+    let mut types = BTreeMap::new();
+    for category in categories {
+        if authored(&category) {
+            types.insert(category.clone(), category);
+        } else {
+            let family = crate::discovered::family_of(&category);
+            if authored(family) {
+                types.insert(category, family.to_string());
+            }
+        }
+    }
+    types
+}
+
 /// Adapt the discovery mirror's `collected` map to `build`'s device list.
 ///
 /// VISA categories ARE the knowledge-base type (DMM, Spectrum, …), so the
@@ -1196,29 +1237,11 @@ fn first_field(fields: &Fields, keys: &[&str]) -> Option<String> {
 /// anyone has AUTHORED a console for its kind — an unauthored family is
 /// reported and skipped, the same way an unauthored instrument type is.
 pub fn devices_from_collected(root: &Path, collected: &Collected) -> Vec<Device> {
-    let manifest = read_manifest(root);
-    let authored = |key: &str| manifest.as_ref().and_then(|m| m.get(key)).is_some();
+    let types = console_types(root, collected.keys().cloned());
     let mut devices = Vec::new();
-    let mut unauthored: BTreeSet<String> = BTreeSet::new();
 
     for (category, blocks) in collected {
-        // A VISA category is its own type, so it names its template directly.
-        // Everything else is one protocol family spread across several
-        // categories — the four `cast_*` tabs are all Google Cast — so the
-        // family names the template and one authored console serves the lot.
-        // Category is tried FIRST so a single tab can still be specialised
-        // without giving every other tab in the family a copy of the panel.
-        let dtype = if authored(category) {
-            category.clone()
-        } else {
-            let family = crate::discovered::family_of(category);
-            if authored(family) {
-                family.to_string()
-            } else {
-                unauthored.insert(category.clone());
-                continue;
-            }
-        };
+        let Some(dtype) = types.get(category) else { continue };
 
         for (block, fields) in blocks {
             let Some(prefix) = fields.get("_topic_prefix") else {
@@ -1241,7 +1264,9 @@ pub fn devices_from_collected(root: &Path, collected: &Collected) -> Vec<Device>
         }
     }
 
-    for category in unauthored {
+    // `collected` is a BTreeMap, so its keys are already unique and sorted --
+    // the BTreeSet this used to collect into was saying so a second time.
+    for category in collected.keys().filter(|c| !types.contains_key(*c)) {
         println!("[instrument-gui] no console authored for '{category}' — its devices are                   listed in Discovered but have no control surface");
     }
     devices

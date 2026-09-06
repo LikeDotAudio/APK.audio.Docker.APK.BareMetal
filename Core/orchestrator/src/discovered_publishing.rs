@@ -16,8 +16,13 @@
 use super::*;
 
 /// Publish each category's rows to its live topic. Returns categories sent.
+///
+/// `root` is here for the Controllable table alone: whether a device can be
+/// driven is settled by an authored console on disk, so that one table cannot
+/// be built from the bus mirror by itself.
 pub fn publish_live_tables(
     client: &rumqttc::Client,
+    root: &Path,
     collected: &Collected,
     agents: &Agents,
     scanning: bool,
@@ -25,6 +30,12 @@ pub fn publish_live_tables(
 ) -> usize {
     use std::collections::hash_map::DefaultHasher;
     use std::hash::{Hash, Hasher};
+
+    // BUILT BEFORE THE LOCK, because this one reads the console manifest off
+    // disk. The three phases below exist to keep the state lock off the publish
+    // path; putting a file read under it would be the same fault with a slower
+    // hold, and the eventloop thread takes that lock on every incoming publish.
+    let controllable_rows = build_controllable_rows(root, collected, scanning);
 
     // Decide, publish, then record — three short phases rather than one long
     // one, so the state lock is never held across `client.publish`. The lock is
@@ -86,6 +97,24 @@ pub fn publish_live_tables(
                 pending.push((
                     HUNTERS_DIGEST_KEY.to_string(),
                     HUNTERS_TOPIC.to_string(),
+                    payload,
+                    digest,
+                ));
+            }
+        }
+
+        // The controllable set. Published empty for the same reason the hunters
+        // are: an empty array says "nothing here can be driven", which is a
+        // finding, where an absent topic leaves the panel showing whatever was
+        // retained before this orchestrator started.
+        if let Ok(payload) = serde_json::to_vec(&controllable_rows) {
+            let mut hasher = DefaultHasher::new();
+            payload.hash(&mut hasher);
+            let digest = hasher.finish();
+            if guard.live_table_digests.get(CONTROLLABLE_DIGEST_KEY) != Some(&digest) {
+                pending.push((
+                    CONTROLLABLE_DIGEST_KEY.to_string(),
+                    CONTROLLABLE_TOPIC.to_string(),
                     payload,
                     digest,
                 ));
