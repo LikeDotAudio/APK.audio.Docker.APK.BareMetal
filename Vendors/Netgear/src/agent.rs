@@ -25,6 +25,12 @@
 //! `netgear_switches.py`'s `credentials()` already resolves, with `SWITCH_*`
 //! read as the second spelling for the same reason it reads them.
 //!
+//! THE EXIT CODE IS ABOUT THE AGENT, NOT THE SWITCH. A switch that refuses a
+//! login is a fact this process successfully published, so it exits 0 with
+//! `reachable: false` on the bus. Only a missing credential -- the one failure
+//! where nothing useful could be said at all -- exits 1, and it does so the way
+//! `netgear-cli` does: `{"error": "..."}` on stderr.
+//!
 //! ONE PROCESS, ONE SWITCH. The inventory is not read here. Three switches are
 //! three processes with three `--host` arguments, so an unreachable one cannot
 //! stall the other two inside a shared loop, and so a supervisor can restart
@@ -156,9 +162,15 @@ fn main() {
         std::thread::sleep(Duration::from_secs(cli.interval.max(1)));
     }
 
-    // A one-shot run has to let the outgoing publishes reach the socket before
-    // the process exits; `Client::disconnect` is queued behind them, so the
-    // drain thread sees it only after the last payload has gone out.
+    // MEASURED, not assumed: `Agent/state` ends this run at `unavailable`, and
+    // that is the LAST WILL firing rather than a clean goodbye. `disconnect()`
+    // queues behind the outgoing publishes so the payloads do go out, but the
+    // process leaves before a DISCONNECT packet reaches the broker, so the will
+    // is delivered. That is the honest answer for both shapes: after a `--once`
+    // run nobody is asking this switch anything, and after a killed daemon
+    // nobody is either. The switch's own five leaves stay retained underneath
+    // -- what stopped being true is that an agent is watching, not what the
+    // switch last said.
     let _ = client.disconnect();
     std::thread::sleep(Duration::from_millis(500));
 }
