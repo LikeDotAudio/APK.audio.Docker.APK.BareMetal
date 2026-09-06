@@ -40,6 +40,15 @@ pub struct Found {
     pub address: Ipv4Addr,
     pub family: Family,
     pub response: Response,
+    /// Round-trip time of the datagram that produced this, in milliseconds.
+    ///
+    /// `None` after a sweep, and that is not an oversight: [`Probe::sweep`]
+    /// sends to every address before it listens to any of them, so the elapsed
+    /// time for the twentieth reply includes the nineteen sends in front of it.
+    /// That number would be a measurement of this agent, not of the console.
+    /// [`Probe::interrogate`] sends one datagram and times that one, so the
+    /// fast poll fills this in a beat later with a figure that means something.
+    pub rtt_ms: Option<u64>,
 }
 
 /// This host's primary IPv4 address.
@@ -133,14 +142,27 @@ impl Probe {
         self.collect(listen_for)
     }
 
-    /// Ask one console. Used on the fast timer, once discovery knows where it is.
-    pub fn interrogate(&self, target: Ipv4Addr, family: Family, wait: Duration) -> Option<Response> {
+    /// Ask one console, and time it. Used on the fast timer, once discovery
+    /// knows where it is.
+    ///
+    /// The elapsed time is honest here because exactly one datagram is in
+    /// flight: it is the console's turnaround plus two network hops, which is
+    /// what a "is this console responding well" readout should mean.
+    pub fn interrogate(
+        &self,
+        target: Ipv4Addr,
+        family: Family,
+        wait: Duration,
+    ) -> Option<(Response, u64)> {
         let datagram = ddp::search_datagram(family);
+        let sent_at = Instant::now();
         self.socket.send_to(&datagram, (target, family.port())).ok()?;
-        self.collect(wait)
+        let response = self
+            .collect(wait)
             .into_iter()
             .find(|f| f.address == target)
-            .map(|f| f.response)
+            .map(|f| f.response)?;
+        Some((response, sent_at.elapsed().as_millis() as u64))
     }
 
     /// Send a datagram this module does not interpret — the control verbs.
@@ -175,6 +197,7 @@ impl Probe {
                 address: *from.ip(),
                 family,
                 response,
+                rtt_ms: None,
             });
         }
         found.into_values().collect()
