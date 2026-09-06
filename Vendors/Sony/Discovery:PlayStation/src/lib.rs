@@ -54,6 +54,7 @@
 pub mod control;
 pub mod ddp;
 pub mod probe;
+pub mod status;
 
 pub use control::run_control_agent;
 
@@ -105,6 +106,27 @@ const DEVICE_KEYS: [&str; 16] = [
     // is a false statement, and this agent has the fact needed to avoid it.
     "running_app",
     "running_app_id",
+    // Round-trip time of one DDP datagram, in milliseconds. `-` after a sweep
+    // and a number a beat later — see `probe::Found::rtt_ms` for why a swept
+    // reply is not timed.
+    "rtt_ms",
+    // The Remote Play port answers even to an agent it will not register, and
+    // what it says is worth publishing: whether the port is open at all, the
+    // protocol version, and the code it refused with. See `status`.
+    "remote_play",
+    "rp_version",
+    "rp_reason",
+    // Spotify Connect — an unauthenticated, read-only `getInfo` on TCP 41800,
+    // which the console advertises on mDNS while it is awake.
+    "spotify_api",
+    "spotify_availability",
+    // Whether somebody is signed in. NEVER who: see `status`.
+    "spotify_signed_in",
+    "spotify_device_type",
+    "spotify_brand",
+    "spotify_model",
+    "spotify_version",
+    "spotify_device_id",
     "request_port",
     "protocol_version",
     "status",
@@ -166,8 +188,18 @@ pub fn configured_targets(spec: Option<&str>) -> Vec<Ipv4Addr> {
     }
 }
 
-/// What the fifteen-plus-one retained values are for one console, in
-/// `DEVICE_KEYS` order.
+/// Everything an awake console will tell you, gathered in one place.
+///
+/// Empty for a console that is resting or gone: in `620 Server Standby` every
+/// TCP port on the console is refused, so there is nothing here to read and
+/// nothing published claims otherwise.
+#[derive(Clone, Debug, Default)]
+pub struct Telemetry {
+    pub remote_play: status::RemotePlay,
+    pub spotify: status::Spotify,
+}
+
+/// The retained values for one console, in `DEVICE_KEYS` order.
 ///
 /// Split out from the publish loop so the field mapping can be tested against a
 /// real capture without a broker — the loop below is I/O, this is the contract.
@@ -176,6 +208,7 @@ pub fn attributes(
     vendor: Option<&str>,
     online_since: u64,
     reachable: bool,
+    telemetry: &Telemetry,
 ) -> Vec<String> {
     let r: &Response = &found.response;
     let host_id = r.host_id().unwrap_or_default();
@@ -199,6 +232,23 @@ pub fn attributes(
         // Blank the title the moment the console is not running one.
         if on { dash(r.running_app()) } else { "-".to_string() },
         if on { dash(r.running_app_id()) } else { "-".to_string() },
+        match found.rtt_ms {
+            Some(ms) if reachable => ms.to_string(),
+            _ => "-".to_string(),
+        },
+        if on { telemetry.remote_play.label() } else { "-".to_string() },
+        if on { dash(telemetry.remote_play.version.as_deref()) } else { "-".to_string() },
+        if on { dash(telemetry.remote_play.reason.as_deref()) } else { "-".to_string() },
+        if on && telemetry.spotify.reachable { "yes".to_string() } else if on { "no".to_string() } else { "-".to_string() },
+        if on { dash(telemetry.spotify.availability.as_deref()) } else { "-".to_string() },
+        if on && telemetry.spotify.reachable {
+            if telemetry.spotify.signed_in { "yes".to_string() } else { "no".to_string() }
+        } else { "-".to_string() },
+        if on { dash(telemetry.spotify.device_type.as_deref()) } else { "-".to_string() },
+        if on { dash(telemetry.spotify.brand.as_deref()) } else { "-".to_string() },
+        if on { dash(telemetry.spotify.model.as_deref()) } else { "-".to_string() },
+        if on { dash(telemetry.spotify.version.as_deref()) } else { "-".to_string() },
+        if on { dash(telemetry.spotify.device_id.as_deref()) } else { "-".to_string() },
         dash(r.header("host-request-port")),
         dash(r.header("device-discovery-protocol-version")),
         if reachable { "identified".to_string() } else { "unresponsive".to_string() },
