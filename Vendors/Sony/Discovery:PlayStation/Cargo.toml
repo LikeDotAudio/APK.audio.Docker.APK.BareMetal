@@ -18,7 +18,17 @@ rumqttc = "0.24"
 # fact that this is a PlayStation.
 apkaudio-maclookup = { path = "../../../Protocol-MacLookup" }
 
-# No mdns-sd, unlike every other Discovery: crate here. A PlayStation advertises
-# nothing on mDNS and does not answer SSDP — both were tried on the bench and
-# both found nothing while the console sat there answering DDP. Depending on a
-# browse library to find one would be depending on it to find nothing.
+# For the Spotify Connect `getInfo` body, and nothing else. No HTTP client
+# beside it: the interesting half of the Remote Play answer is a header on a
+# 403, which most clients treat as an error rather than a document, so `status`
+# hand-rolls one small GET and both surfaces share it.
+serde_json = "1"
+
+# No mdns-sd, unlike every other Discovery: crate here, and the reason is
+# measured rather than assumed. A RESTING console advertises nothing and answers
+# no SSDP. AWAKE, it advertises exactly one service — `_spotify-connect._tcp` —
+# whose type, instance and TXT all say Spotify and never PlayStation, and which
+# vanishes again when it rests. A browse library would find this console only
+# while it is switched on and could not say what it had found, so discovery does
+# not depend on that record existing; `src/status.rs` only uses the port it
+# points at, once DDP has already identified the console.

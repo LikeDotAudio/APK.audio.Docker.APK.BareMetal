@@ -276,6 +276,7 @@ dependencies = [
  "apkaudio-contracts",
  "apkaudio-maclookup",
  "rumqttc 0.24.0",
+ "serde_json",
 ]
 
 [[package]]

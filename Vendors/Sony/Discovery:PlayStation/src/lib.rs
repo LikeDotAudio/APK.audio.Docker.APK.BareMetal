@@ -8,12 +8,22 @@
 //!
 //! # Why this is not the DNS-SD agent's job
 //!
-//! It cannot be. A PlayStation advertises **nothing** on mDNS — `apkaudio-dnssd`
-//! browses every service type on this network and a PS5 in rest mode appears in
-//! none of them. It does not answer SSDP either. The only thing it says about
-//! itself, it says when asked directly on UDP 9302, and only then. That is why
-//! this agent polls where the others listen, and it is the whole reason it
-//! exists as a separate crate rather than a TXT decoder bolted onto a browse.
+//! A **resting** console advertises nothing at all: `apkaudio-dnssd` browses
+//! every service type on this network and a PS5 in `620 Server Standby` appears
+//! in none of them, and it answers no SSDP either. Everything it will say about
+//! itself in that state, it says when asked directly on UDP 9302.
+//!
+//! **Awake, it advertises exactly one service**, and it is not a console
+//! service: `_spotify-connect._tcp`, instance `SpZc-477C99`, host
+//! `PS5-477C99.local`, port 41800. Nothing in the type, the instance or the TXT
+//! record says PlayStation — the name is Spotify's, keyed on three bytes of the
+//! MAC — and the whole record disappears the moment the console goes back to
+//! rest. A browse would therefore find this console only while somebody happens
+//! to have it switched on, and could not tell you what it had found.
+//!
+//! So the browse is not the discovery path, and this agent polls where the
+//! others listen. What that record is genuinely good for is the API it points
+//! at, which [`status`] reads *after* discovery has identified the console.
 //!
 //! # What this reaches, stated plainly
 //!
@@ -81,6 +91,13 @@ pub const SWEEP_EVERY: Duration = Duration::from_secs(300);
 /// `power` readout worth looking at.
 pub const POLL_EVERY: Duration = Duration::from_secs(10);
 
+/// How long either HTTP probe in [`status`] may take.
+///
+/// Short on purpose: both endpoints are on the same LAN segment and answered in
+/// single-digit milliseconds on the bench, so a second is already generous, and
+/// two of these sit inside a ten-second poll.
+const TELEMETRY_TIMEOUT: Duration = Duration::from_secs(1);
+
 /// Missed polls before a console is called unresponsive rather than resting.
 ///
 /// Three and not one: a dropped datagram is normal on UDP and calling a console
@@ -88,7 +105,7 @@ pub const POLL_EVERY: Duration = Duration::from_secs(10);
 const MISSES_BEFORE_UNRESPONSIVE: u32 = 3;
 
 /// Retained attribute keys, in the order the Discovered tab renders them.
-const DEVICE_KEYS: [&str; 16] = [
+const DEVICE_KEYS: [&str; 28] = [
     "device",
     "model",
     "host_type",
@@ -263,6 +280,8 @@ struct Known {
     key: String,
     misses: u32,
     last: Found,
+    /// Refreshed only while the console is awake — see [`Telemetry`].
+    telemetry: Telemetry,
 }
 
 /// Blocking discovery loop — run this on a dedicated thread.
@@ -321,6 +340,7 @@ pub fn run_browse_agent(mqtt_host: &str, mqtt_port: u16, hosts: Option<&str>) {
                     key: key.clone(),
                     misses: 0,
                     last: found.clone(),
+                    telemetry: Telemetry::default(),
                 });
                 entry.family = found.family;
                 entry.key = key;
@@ -333,10 +353,22 @@ pub fn run_browse_agent(mqtt_host: &str, mqtt_port: u16, hosts: Option<&str>) {
                 known.values().map(|k| (k.last.address, k.family)).collect();
             for (address, family) in addresses {
                 match probe.interrogate(address, family, Duration::from_millis(600)) {
-                    Some(response) => {
+                    Some((response, rtt_ms)) => {
+                        // Only an awake console has anything to ask. Resting, it
+                        // refuses every TCP port, so probing would buy two
+                        // timeouts per poll and publish the same blanks.
+                        let telemetry = if response.power == Power::Ready {
+                            Telemetry {
+                                remote_play: status::remote_play(address, TELEMETRY_TIMEOUT),
+                                spotify: status::spotify(address, TELEMETRY_TIMEOUT),
+                            }
+                        } else {
+                            Telemetry::default()
+                        };
                         if let Some(entry) = known.get_mut(&address) {
                             entry.misses = 0;
-                            entry.last = Found { address, family, response };
+                            entry.last = Found { address, family, response, rtt_ms: Some(rtt_ms) };
+                            entry.telemetry = telemetry;
                         }
                     }
                     None => {
@@ -358,7 +390,7 @@ pub fn run_browse_agent(mqtt_host: &str, mqtt_port: u16, hosts: Option<&str>) {
             // rather than a wrong value nailed down forever.
             let vendor = mac.as_deref().and_then(|m| vendors.vendor(m));
             let online_since = arrived.since(&entry.key, now_secs());
-            let values = attributes(&entry.last, vendor.as_deref(), online_since, reachable);
+            let values = attributes(&entry.last, vendor.as_deref(), online_since, reachable, &entry.telemetry);
             let prefix = format!("{TOPIC_ROOT}{}", entry.key);
 
             let mut wrote = 0usize;
@@ -449,6 +481,24 @@ mod tests {
             address: Ipv4Addr::new(44, 44, 44, 157),
             family: Family::Ps5,
             response: ddp::parse(status).expect("capture must parse"),
+            rtt_ms: Some(3),
+        }
+    }
+
+    /// Exactly what the console returned on the two endpoints while awake.
+    fn bench_telemetry() -> Telemetry {
+        Telemetry {
+            remote_play: status::RemotePlay {
+                reachable: true,
+                version: Some("1.0".into()),
+                reason: Some("80108bff".into()),
+            },
+            spotify: status::parse_spotify(
+                r#"{"activeUser":"","availability":"NOT-INSTALLED","brandDisplayName":"sony_tv",
+"deviceID":"e3dafda526b306c19b576e0cbcb6d81c4077c143","deviceType":"GAMECONSOLE",
+"modelDisplayName":"ps5","remoteName":"PS5-760","version":"2.7.1"}"#,
+            )
+            .expect("the bench body must parse"),
         }
     }
 
@@ -458,8 +508,8 @@ system-version:13600007\n\n";
 
     /// Every value the Discovered tab shows for the console on this bench.
     #[test]
-    fn the_bench_console_maps_onto_its_sixteen_fields() {
-        let values = attributes(&bench_console(STANDBY), Some("Sony Interactive Entertainment"), 1_700_000_000, true);
+    fn the_bench_console_maps_onto_every_declared_field() {
+        let values = attributes(&bench_console(STANDBY), Some("Sony Interactive Entertainment"), 1_700_000_000, true, &Telemetry::default());
         assert_eq!(values.len(), DEVICE_KEYS.len());
         let by_key: HashMap<&str, String> =
             DEVICE_KEYS.iter().copied().zip(values).collect();
@@ -483,7 +533,7 @@ system-version:13600007\n\n";
     /// last title it ran.
     #[test]
     fn a_resting_console_reports_no_title() {
-        let values = attributes(&bench_console(STANDBY), None, 0, true);
+        let values = attributes(&bench_console(STANDBY), None, 0, true, &Telemetry::default());
         let by_key: HashMap<&str, String> = DEVICE_KEYS.iter().copied().zip(values).collect();
         assert_eq!(by_key["running_app"], "-");
         assert_eq!(by_key["running_app_id"], "-");
@@ -495,18 +545,46 @@ system-version:13600007\n\n";
     fn a_powered_console_reports_the_title_on_screen() {
         let awake = b"HTTP/1.1 200 Ok\nhost-id:B41F4D477C99\nhost-type:PS5\nhost-name:PS5-760\n\
 running-app-name:Astro's Playroom\nrunning-app-titleid:PPSA01325\nsystem-version:13600007\n\n";
-        let values = attributes(&bench_console(awake), None, 0, true);
+        let values = attributes(&bench_console(awake), None, 0, true, &bench_telemetry());
         let by_key: HashMap<&str, String> = DEVICE_KEYS.iter().copied().zip(values).collect();
         assert_eq!(by_key["power"], "on");
         assert_eq!(by_key["running_app"], "Astro's Playroom");
         assert_eq!(by_key["running_app_id"], "PPSA01325");
+
+        // And the two surfaces only an awake console exposes.
+        assert_eq!(by_key["rtt_ms"], "3");
+        assert_eq!(by_key["remote_play"], "ready (RP 1.0)");
+        assert_eq!(by_key["rp_version"], "1.0");
+        assert_eq!(by_key["rp_reason"], "80108bff");
+        assert_eq!(by_key["spotify_api"], "yes");
+        assert_eq!(by_key["spotify_availability"], "NOT-INSTALLED");
+        assert_eq!(by_key["spotify_signed_in"], "no");
+        assert_eq!(by_key["spotify_device_type"], "GAMECONSOLE");
+        assert_eq!(by_key["spotify_brand"], "sony_tv");
+        assert_eq!(by_key["spotify_model"], "ps5");
+        assert_eq!(by_key["spotify_version"], "2.7.1");
+    }
+
+    /// A resting console refuses every TCP port, so every telemetry column is a
+    /// dash — never the value from the last time it was awake.
+    #[test]
+    fn a_resting_console_publishes_no_stale_telemetry() {
+        let values = attributes(&bench_console(STANDBY), None, 0, true, &bench_telemetry());
+        let by_key: HashMap<&str, String> = DEVICE_KEYS.iter().copied().zip(values).collect();
+        for key in [
+            "remote_play", "rp_version", "rp_reason", "spotify_api",
+            "spotify_availability", "spotify_signed_in", "spotify_device_type",
+            "spotify_brand", "spotify_model", "spotify_version", "spotify_device_id",
+        ] {
+            assert_eq!(by_key[key], "-", "{key} survived the console going to sleep");
+        }
     }
 
     /// A console that stopped answering is unreachable — which is NOT "off" and
     /// NOT "rest". The agent cannot see the difference and does not claim to.
     #[test]
     fn an_unreachable_console_says_so_rather_than_guessing_at_rest() {
-        let values = attributes(&bench_console(STANDBY), None, 42, false);
+        let values = attributes(&bench_console(STANDBY), None, 42, false, &Telemetry::default());
         let by_key: HashMap<&str, String> = DEVICE_KEYS.iter().copied().zip(values).collect();
         assert_eq!(by_key["power"], "unreachable");
         assert_eq!(by_key["status"], "unresponsive");
