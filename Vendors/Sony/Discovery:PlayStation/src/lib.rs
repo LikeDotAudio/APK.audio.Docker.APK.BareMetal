@@ -142,22 +142,23 @@ fn now_secs() -> u64 {
 
 /// Addresses to sweep.
 ///
-/// `APK_PLAYSTATION_HOSTS` is the ONLY knob, and it is read here. It takes
-/// addresses and `a.b.c.0/24` blocks, comma separated. Unset — the normal case —
-/// the sweep is the /24 this host is on, which is where a console served by the
-/// same DHCP server will be.
+/// `spec` takes addresses and `a.b.c.0/24` blocks, comma separated. `None` — the
+/// normal case — sweeps the /24 this host is on, which is where a console served
+/// by the same DHCP server will be.
 ///
-/// It is an environment variable rather than a `config.ini` key on purpose: this
-/// agent is started in-process by the orchestrator and is never handed the path
-/// to its own config file, so a `hosts =` line beside this crate would be a key
-/// no function loads. `config.ini` says so where the key would have gone.
-pub fn configured_targets() -> Vec<Ipv4Addr> {
-    if let Ok(spec) = std::env::var("APK_PLAYSTATION_HOSTS") {
-        let explicit = probe::parse_targets(&spec);
+/// The value arrives as an argument rather than being read from the environment
+/// here, because this crate's process is [`crate::main`] and the roster's rule is
+/// that the Rust binaries read the environment through clap `env =`. One reader,
+/// in `main.rs`, named on the flag that carries it — so `--hosts` on the command
+/// line and `APK_PLAYSTATION_HOSTS` in `agents.json` are the same knob rather
+/// than two that can disagree.
+pub fn configured_targets(spec: Option<&str>) -> Vec<Ipv4Addr> {
+    if let Some(spec) = spec.map(str::trim).filter(|s| !s.is_empty()) {
+        let explicit = probe::parse_targets(spec);
         if !explicit.is_empty() {
             return explicit;
         }
-        eprintln!("   ⚠️  [PLAYSTATION] APK_PLAYSTATION_HOSTS={spec:?} named no usable address — falling back to this host's /24");
+        eprintln!("   ⚠️  [PLAYSTATION] hosts={spec:?} named no usable address — falling back to this host's /24");
     }
     match probe::local_ipv4() {
         Some(me) => probe::subnet_hosts(me),
@@ -215,7 +216,7 @@ struct Known {
 }
 
 /// Blocking discovery loop — run this on a dedicated thread.
-pub fn run_browse_agent(mqtt_host: &str, mqtt_port: u16) {
+pub fn run_browse_agent(mqtt_host: &str, mqtt_port: u16, hosts: Option<&str>) {
     let mut opts = rumqttc::MqttOptions::new("apkaudio-playstation", mqtt_host, mqtt_port);
     opts.set_keep_alive(Duration::from_secs(30));
     if let Some((username, password)) = apkaudio_contracts::broker_auth::credentials() {
@@ -253,7 +254,7 @@ pub fn run_browse_agent(mqtt_host: &str, mqtt_port: u16) {
 
         if due_for_sweep {
             last_sweep = Some(Instant::now());
-            let targets = configured_targets();
+            let targets = configured_targets(hosts);
             if targets.is_empty() {
                 eprintln!("   ⚠️  [PLAYSTATION] no address to sweep — is there an IPv4 route?");
             }
