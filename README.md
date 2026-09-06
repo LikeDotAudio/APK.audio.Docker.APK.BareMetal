@@ -136,6 +136,25 @@ beside a `gui/manifest.json` declaring its tab and tree. The orchestrator's
 `template_roots` merges every one of them with this manifest into one table, so
 a family is declared exactly once, by the code that talks to it.
 
+**Two more families are declared by `Protocol-visa/gui/`, and belong there.**
+`Serial_Port` and `Unknown_Instrument` are not instrument classes — they are what
+that crate's own sweep publishes when a port is mute (`src/serial_publish/`) or
+an `*IDN?` reply is not in the knowledge base (`src/known_devices.rs`). Declaring
+them here would fail `check_instrument_manifest.py`, which asserts this file and
+these folders name the same thirteen. Both had been swept, retained and tabled
+under `0_discovered/` with no console authored anywhere, so every serial port on
+the bench was found and drawn nowhere.
+
+**A class needs a panel, not just an entry.** `manifest.json` named `Counter`,
+`DAQ`, `SMU` and `VNA` and no `<Type>/<Type>.json` sat beside their 36 models, so
+`instruments/mod.rs` printed `no template for type 'VNA'` and a discovered
+analyser produced an empty tab. `check_instrument_manifest.py` compares the
+manifest to the FOLDERS and passed throughout; `check.sh deviceguis` is the lane
+that compares it to the PANELS, and to what the discovery snapshot actually
+holds. All four are read-only on purpose: every model in them declares
+`"vocabulary": "none"` and carries no `.komand` table, so there is no command a
+control could name.
+
 The talker/listener model moved into the hub on 2026-08-29 and is
 [MANUAL PROCESSED - TALKER_LISTENER.md](../../APK:Documentation/003_Manual%20and%20Artifacts/APK%3ALibraries/Instruments/MANUAL%20PROCESSED%20-%20TALKER_LISTENER.md).
 
