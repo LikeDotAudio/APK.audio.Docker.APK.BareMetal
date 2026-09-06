@@ -122,10 +122,10 @@ edition = "2024"
 [workspace]
 resolver = "2"
 members = [
-    "Audio:AES70",
-    "Audio:Dante",
-    "Audio:MILAN",
-    "CLOCK:PTP",
+    "AUDIO/Audio:AES70",
+    "AUDIO/Audio:Dante",
+    "AUDIO/Audio:MILAN",
+    "CLOCK/CLOCK:PTP",
     "Discovery:printers",
     "Discovery:dnssd",
     "Discovery:mdns",

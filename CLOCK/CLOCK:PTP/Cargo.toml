@@ -7,7 +7,7 @@ edition.workspace = true
 # (EtherType 0x88F7 for gPTP). libc is needed directly for AF_PACKET, which std
 # does not expose; socket2 for SO_REUSEPORT on the shared UDP ports.
 [dependencies]
-apkaudio-contracts = { path = "../contracts/rust" }
+apkaudio-contracts = { path = "../../contracts/rust" }
 libc = "0.2"
 socket2 = "0.6"
 rumqttc = "0.24"
@@ -15,7 +15,7 @@ rumqttc = "0.24"
 # A clock identity is a MAC with FF:FE inserted, so the OUI in it names the
 # manufacturer. Non-blocking by contract — see the crate docs; this agent
 # resolves from a capture thread.
-apkaudio-maclookup = { path = "../Protocol-MacLookup" }
+apkaudio-maclookup = { path = "../../Protocol-MacLookup" }
 
 parking_lot = { version = "0.12", optional = true }
 pyo3 = { version = "0.21.2", optional = true }
