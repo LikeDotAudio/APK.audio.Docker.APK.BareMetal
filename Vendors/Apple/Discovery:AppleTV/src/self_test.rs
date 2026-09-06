@@ -62,7 +62,7 @@ pub fn self_test(depth: Depth) -> Report {
         Depth::Own,
         "AppleTV14,1 is named rather than echoed",
         {
-            let decoded = crate::airplay::decode_model("AppleTV14,1");
+            let decoded = crate::decode_model("AppleTV14,1");
             if decoded != "AppleTV14,1" && !decoded.is_empty() {
                 Ok(())
             } else {
@@ -75,7 +75,7 @@ pub fn self_test(depth: Depth) -> Report {
         Depth::Own,
         "an unrecognised identifier still says something",
         {
-            let decoded = crate::airplay::decode_model("AppleTV99,9");
+            let decoded = crate::decode_model("AppleTV99,9");
             if !decoded.is_empty() {
                 Ok(())
             } else {
@@ -88,8 +88,8 @@ pub fn self_test(depth: Depth) -> Report {
         Depth::Own,
         "cn=0,1,2,3 and md=0,1,2 both yield a list",
         {
-            let codecs = crate::airplay::decode_codecs("0,1,2,3");
-            let metadata = crate::airplay::decode_metadata("0,1,2");
+            let codecs = crate::decode_codecs("0,1,2,3");
+            let metadata = crate::decode_metadata("0,1,2");
             if !codecs.is_empty() && !metadata.is_empty() {
                 Ok(())
             } else {

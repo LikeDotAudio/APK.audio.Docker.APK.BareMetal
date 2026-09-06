@@ -75,7 +75,7 @@ pub fn self_test(depth: Depth) -> Report {
         "an_http_reply_is_read",
         Depth::Own,
         "a status line and one header come back",
-        match crate::probe::parse_http("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n{}") {
+        match crate::status::parse_http("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n{}") {
             Some(_) => Ok(()),
             None => Err("a well-formed HTTP reply was not read".to_string()),
         },
