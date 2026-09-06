@@ -55,6 +55,20 @@ use rumqttc::{Client, MqttOptions, QoS};
 
 /// Every module's self test, by the name it is known by on the bus.
 ///
+/// THIS TABLE CROSSES A WORKSPACE BOUNDARY BY TYPE, and it is the first thing
+/// in the tree that does. `apkaudio_contracts::self_test::Report` is produced
+/// in the `APK:BareMetal` workspace and consumed here in `Core`; the two share
+/// one `target/` (see `.cargo/config.toml`) and have SEPARATE lockfiles. Let
+/// those lockfiles drift anywhere below `apkaudio-contracts` and it becomes two
+/// compiled units, and this line stops compiling with a message that names
+/// neither the lockfile nor the workspace:
+///
+///     expected fn pointer `fn(Depth) -> Report`, found fn item
+///     note: there are multiple different versions of crate `apkaudio_contracts`
+///
+/// `.cargo/config.toml` carries the fix. It is recorded there rather than only
+/// here because the error can surface from any of the four workspaces.
+///
 /// THE ORDER IS THE WORKSPACE'S and the count is asserted below: this table and
 /// `Cargo.toml`'s `members` are the same set, and a crate added to one without
 /// the other is a module whose self-test input silently does nothing. That is
