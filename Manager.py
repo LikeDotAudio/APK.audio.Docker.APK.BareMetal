@@ -46,6 +46,7 @@ Non-obvious constraints:
 from __future__ import annotations
 
 import argparse
+import inspect
 import json
 import os
 import sys
@@ -168,18 +169,58 @@ def run_interfaces(args) -> int:
         argv.append("--stdout")
     if args.out:
         argv += ["--out", args.out]
-    return interfaces_report.main(argv) if hasattr(interfaces_report, "main") \
-        else _report_fallback(interfaces_report, argv)
+    return (interfaces_report.main(argv) if _takes_argv(interfaces_report)
+            else _report_fallback(interfaces_report, argv))
+
+
+def _takes_argv(module) -> bool:
+    """Does this module's `main` ACCEPT an argument list, or read `sys.argv`?
+
+    THE QUESTION IS ARITY, NOT EXISTENCE. `hasattr(module, "main")` is true of
+    both shapes, so a guard written that way always takes the argv-passing arm —
+    and `interfaces_report.main()` accepts none. Measured 2026-09-05: the agent
+    exited 1 on `TypeError: main() takes 0 positional arguments but 1 was given`
+    within a second of every start, on a `every 3600s` policy, for the whole life
+    of the container. It had never once produced a report. The fallback that
+    handles exactly this shape sits directly below and was unreachable.
+
+    A callable with no introspectable signature — a builtin, a C extension — is
+    reported as NOT taking argv, so the fallback runs and sets `sys.argv`, which
+    is the safe direction: the wrong guess there calls `main()` with no arguments
+    rather than raising the TypeError this exists to end.
+    """
+    main = getattr(module, "main", None)
+    if main is None:
+        return False
+    try:
+        parameters = inspect.signature(main).parameters.values()
+    except (TypeError, ValueError):
+        return False
+    positional = (inspect.Parameter.POSITIONAL_ONLY,
+                  inspect.Parameter.POSITIONAL_OR_KEYWORD,
+                  inspect.Parameter.VAR_POSITIONAL)
+    return any(parameter.kind in positional for parameter in parameters)
 
 
 def _report_fallback(module, argv):
     """`interfaces_report` drives itself from `sys.argv`. Rather than duplicate
-    its argument table here, hand it the arguments it expects."""
+    its argument table here, hand it the arguments it expects.
+
+    TWO THINGS THIS RETURNS THAT IT USED TO SWALLOW. A module with no `main` at
+    all was `else None` and then a hard `return 0` — a report that never ran,
+    reported as having run, which is the same defect as the guard above one level
+    quieter. And `main()`'s own return value was discarded, so `interfaces_report`
+    exiting non-zero reached the supervisor as a success.
+    """
+    main = getattr(module, "main", None)
+    if main is None:
+        print(f"{module.__name__} has no main() to call", file=sys.stderr)
+        return 1
     saved = sys.argv
     try:
-        sys.argv = ["interfaces_report"] + argv
-        module.main() if hasattr(module, "main") else None
-        return 0
+        sys.argv = [module.__name__] + argv
+        outcome = main()
+        return 0 if outcome is None else int(outcome)
     finally:
         sys.argv = saved
 
