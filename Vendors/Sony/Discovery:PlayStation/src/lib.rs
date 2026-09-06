@@ -631,3 +631,9 @@ running-app-name:Astro's Playroom\nrunning-app-titleid:PPSA01325\nsystem-version
         assert_eq!(sanitize_segment("B41F4D477C99"), "B41F4D477C99");
     }
 }
+
+/// This crate's own self test — what it can prove about itself with nothing
+/// plugged in. Reached from the bus through `outgoing/selftest_run`; see
+/// `apkaudio_contracts::self_test` for the two inputs and the withdrawal the
+/// first of them performs. PLAN-459.01.
+pub mod self_test;

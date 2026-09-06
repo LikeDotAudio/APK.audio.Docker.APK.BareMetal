@@ -109,3 +109,25 @@ pub fn oaaes70core_rs(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<OcaParser>()?;
     Ok(())
 }
+
+/// Read one OCP.1 PDU header, for `crate::self_test`.
+///
+/// The parser proper is reachable only through `#[pymethods]`, which needs an
+/// interpreter; this is the same `parse_pdu` behind a plain Rust door so the
+/// crate can prove its reader still works with no Python in the process.
+pub(crate) fn self_test_parse(pdu: &[u8]) -> Result<(), String> {
+    match parse_pdu(pdu) {
+        Ok((_, parsed)) => {
+            if parsed.message_count as usize == parsed.messages.len() {
+                Ok(())
+            } else {
+                Err(format!(
+                    "the header declares {} messages and {} were read",
+                    parsed.message_count,
+                    parsed.messages.len()
+                ))
+            }
+        }
+        Err(e) => Err(format!("{e:?}")),
+    }
+}

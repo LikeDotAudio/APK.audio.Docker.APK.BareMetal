@@ -416,3 +416,9 @@ fn ravenna_sighting(host: &RavennaHost) -> Sighting {
         ))
         .status(DeviceRecordStatus::Identified)
 }
+
+/// This crate's own self test — what it can prove about itself with nothing
+/// plugged in. Reached from the bus through `outgoing/selftest_run`; see
+/// `apkaudio_contracts::self_test` for the two inputs and the withdrawal the
+/// first of them performs. PLAN-459.01.
+pub mod self_test;

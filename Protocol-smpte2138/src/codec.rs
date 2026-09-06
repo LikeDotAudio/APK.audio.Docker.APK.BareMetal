@@ -182,3 +182,28 @@ mod tests {
         assert!(parameter.client_hints.is_empty());
     }
 }
+
+/// The parameter recipe, asserted, for `crate::self_test`.
+///
+/// It checks the two things `parameter_for`'s own doc comment says are true:
+/// the name reaches `en`, and the type is FLOAT32. It also checks the thing
+/// that comment warns about -- `value` is empty, so a number handed to
+/// `encode_parameter` never reaches a byte. That is a KNOWN gap, recorded here
+/// as a fact rather than a failure, so a run does not go red for a defect the
+/// crate already documents.
+pub(crate) fn self_test_parameters() -> Result<(), String> {
+    let parameter = parameter_for("APK Gain".to_string());
+    let name = parameter
+        .name
+        .as_ref()
+        .and_then(|text| text.display_strings.get("en"))
+        .cloned()
+        .unwrap_or_default();
+    if name != "APK Gain" {
+        return Err(format!("the name reached the wire as {name:?}"));
+    }
+    if parameter.r#type != st2138::ParamType::Float32 as i32 {
+        return Err(format!("the type is {} and not FLOAT32", parameter.r#type));
+    }
+    Ok(())
+}

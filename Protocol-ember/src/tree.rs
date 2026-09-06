@@ -276,3 +276,26 @@ mod tests {
         // today; it is written down because nothing else says it.
     }
 }
+
+/// Read one BER TLV, for `crate::self_test`.
+///
+/// Same door as `ocp1::self_test_parse`, and for the same reason: the walker is
+/// otherwise reachable only through `#[pymethods]`, and a crate that can only
+/// be tested with an interpreter attached cannot be tested by its supervisor.
+pub(crate) fn self_test_tlv(bytes: &[u8]) -> Result<(), String> {
+    match parse_ber_tlv(bytes) {
+        Ok((rest, tlv)) => {
+            if !rest.is_empty() {
+                return Err(format!("{} trailing bytes after one TLV", rest.len()));
+            }
+            match tlv.value {
+                BerValue::Primitive(value) if !value.is_empty() => Ok(()),
+                BerValue::Primitive(_) => Err("the TLV carried no value".to_string()),
+                BerValue::Constructed(_) => {
+                    Err("a primitive tag was read as constructed".to_string())
+                }
+            }
+        }
+        Err(e) => Err(format!("{e:?}")),
+    }
+}

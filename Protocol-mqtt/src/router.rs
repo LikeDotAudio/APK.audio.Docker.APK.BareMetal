@@ -231,3 +231,35 @@ mod tests {
         assert!(!matches("sport", "sport/tennis"));
     }
 }
+
+/// The wildcard rule, asserted, for `crate::self_test`.
+///
+/// `mqtt_filter_to_regex` is where this crate is easiest to get subtly wrong --
+/// its own doc comment records a substitution version that read a failed
+/// compile as "matched nothing" -- so the self test asks it the questions that
+/// distinguish the two wildcards rather than merely calling it.
+pub(crate) fn self_test_filter() -> Result<(), String> {
+    let cases: [(&str, &str, bool); 6] = [
+        ("a/+/c", "a/b/c", true),
+        ("a/+/c", "a/b/x/c", false),
+        ("a/#", "a/b/c/d", true),
+        ("a/#", "a", true),
+        ("a/#", "b/c", false),
+        // A topic level carrying a regex metacharacter is a topic level, not a
+        // pattern. This is the case the substitution version got wrong.
+        ("a/b.c", "a/bXc", false),
+    ];
+    for (filter, topic, want) in cases {
+        let pattern = mqtt_filter_to_regex(filter);
+        let compiled = regex::Regex::new(&pattern)
+            .map_err(|e| format!("filter {filter:?} compiled to {pattern:?}: {e}"))?;
+        if compiled.is_match(topic) != want {
+            return Err(format!(
+                "filter {filter:?} {} {topic:?} and should {}",
+                if want { "refused" } else { "matched" },
+                if want { "have matched" } else { "not have" }
+            ));
+        }
+    }
+    Ok(())
+}
