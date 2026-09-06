@@ -1,0 +1,42 @@
+[package]
+name = "apkaudio-netgear"
+version = "0.2.0"
+edition.workspace = true
+
+# The bare-metal half of the Netgear switch manager. This crate is the ONLY
+# thing in the repository that authenticates to an M4350 and speaks its REST
+# API; everything above it -- APK:OS/server.py's /api/netgear/* routes and the
+# Switch front end at APK:Softapps/Networking/Switch -- reaches the wire by
+# running this binary and reading JSON off its stdout.
+#
+# It is a CLI and not yet a bus agent. There is no rumqttc here and no
+# apkaudio-contracts: nothing this crate learns reaches the DataBus, so a switch
+# port going down is invisible to every other display. That is a known gap with
+# a plan against it, not an oversight -- see PLAN-357.01. Adding the publisher
+# is additive; the CLI surface below is what server.py calls and must not move
+# under it.
+[dependencies]
+# ureq rather than reqwest, for the reason `apkaudio-maclookup` and
+# `apkaudio-nmos-control` both already give: this is a blocking process that
+# runs, asks one question and exits. There is no runtime to borrow and a
+# handful of GETs does not justify pulling tokio and hyper into this workspace.
+# `json` for `into_json` / `send_json` -- the login body and every write is
+# JSON, and hand-rolling the serialization plus Content-Type is two more places
+# to get it subtly wrong.
+#
+# No TLS feature, and that is a statement rather than an omission: the M4350
+# serves its REST API on plain HTTP port 80 and that is the only transport
+# `api.rs` builds a URL for. A switch reachable only over https is out of scope
+# here and will fail with a transport error rather than silently downgrade.
+ureq = { version = "2.12", features = ["json"] }
+serde_json = "1"
+
+# The house CLI crate -- `apkaudio-komand`, `heartbeat` and `orchestrator` all
+# derive their arguments the same way. The derive surface is the contract
+# server.py's subprocess call is written against, so a renamed flag here is a
+# broken route there.
+clap = { version = "4.5", features = ["derive"] }
+
+[[bin]]
+name = "netgear-cli"
+path = "src/main.rs"
