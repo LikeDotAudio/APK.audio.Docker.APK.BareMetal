@@ -89,8 +89,10 @@ pub mod debug_toggler;
 pub mod log_processor;
 pub mod manifest_gen;
 
-#[path = "../DataMigration/mod.rs"]
-pub mod data_migration;
+// The importers were extracted to APK:Softapps/DataMigration/ (PLAN-603.01):
+// they parse somebody else's report format and touch no hardware. Re-exported
+// under the name they were compiled in as, so callers did not have to move.
+pub use apkaudio_data_migration as data_migration;
 
 #[pymodule]
 // Inline comment: Logic for oaRustCore

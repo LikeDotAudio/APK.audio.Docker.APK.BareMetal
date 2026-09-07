@@ -208,6 +208,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "apkaudio-data-migration"
+version = "0.1.0"
+dependencies = [
+ "apkaudio-contracts",
+ "csv",
+ "rumqttc 0.24.0",
+ "scraper",
+ "serde",
+ "serde_json",
+ "zip",
+]
+
+[[package]]
 name = "apkaudio-dnssd"
 version = "0.1.0"
 dependencies = [
@@ -2533,6 +2546,7 @@ version = "0.1.0"
 dependencies = [
  "apkaudio-aes70",
  "apkaudio-contracts",
+ "apkaudio-data-migration",
  "apkaudio-ember",
  "apkaudio-midi",
  "apkaudio-mqtt",
