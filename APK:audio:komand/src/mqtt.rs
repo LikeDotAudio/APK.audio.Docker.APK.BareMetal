@@ -41,11 +41,15 @@ fn is_truthy_trigger(v: &serde_json::Value) -> bool {
     }
 }
 
-/// One time-of-day write, on the path every other frequency press takes.
+/// One time-of-day write, on the path every other press on that control takes.
 ///
-/// The value goes in as kHz because that is what the eighteen constant presets
-/// beside it publish and what the control's `khz_to_hz` converter expects — the
-/// TIME OF DAY button changes where the number comes from, never how it travels.
+/// The value goes in as the control's OWN quantity — kHz for a frequency input,
+/// because that is what the eighteen constant presets beside it publish and what
+/// `khz_to_hz` expects; an SCPI function name for a shape input. Arming changes
+/// where the value comes from, never how it travels.
+///
+/// A control whose input the clock does not know is never armed (see the arming
+/// branch), so the `unwrap_or_default` below is unreachable rather than lenient.
 async fn send_time_of_day(
     client: &AsyncClient,
     config: &Config,
@@ -60,10 +64,22 @@ async fn send_time_of_day(
             handler.readback.clear();
         }
     }
+    let input = incoming.komand_handler.as_ref()
+        .map(|h| h.input_name.clone())
+        .unwrap_or_default();
+    let spoken = clock.value_for_input(&input).unwrap_or_default();
     if let Some(obj) = message.extra.as_object_mut() {
-        obj.insert("value".to_string(), serde_json::Value::String(clock.khz_decimal()));
+        obj.insert("value".to_string(), serde_json::Value::String(spoken));
     }
     verbs::set::handle(client, config, &message, repo).await;
+}
+
+/// One armed control: which tier it speaks on, the interval it last spoke in,
+/// and the message that armed it — replayed with a fresh value on every fire.
+struct ArmedControl {
+    tier: crate::time_of_day::Tier,
+    slot: i64,
+    msg: crate::models::IncomingMessage,
 }
 
 pub async fn start_mqtt_client(config: Config, repo: Arc<KomandRepository>) -> Result<(), Box<dyn std::error::Error>> {
@@ -191,7 +207,12 @@ pub async fn start_mqtt_client(config: Config, repo: Arc<KomandRepository>) -> R
     // The generators currently reading the clock out loud, keyed by the GUI
     // topic that armed them. One entry per instrument, so two generators can
     // say the time at once and a third can stay on 1 kHz.
-    let mut armed: HashMap<String, crate::models::IncomingMessage> = HashMap::new();
+    //
+    // `slot` is the tier interval this entry last spoke in, seeded at the arming
+    // write. The tick below fires on a CHANGE of it rather than on a boundary
+    // instant, so a 15-minute tier cannot be missed by a free-running interval
+    // that drifted past :00 without ever landing on it — see `Tier::slot`.
+    let mut armed: HashMap<String, ArmedControl> = HashMap::new();
 
     // Last value seen on every GUI topic.
     //
@@ -225,8 +246,14 @@ pub async fn start_mqtt_client(config: Config, repo: Arc<KomandRepository>) -> R
             // Only while something is armed — an idle agent has no business
             // waking once a second.
             _ = ticker.tick(), if !armed.is_empty() => {
-                for msg in armed.values() {
-                    send_time_of_day(&client, &config, &repo, &clock, msg, false).await;
+                let now = clock.micro_hz();
+                for entry in armed.values_mut() {
+                    let slot = entry.tier.slot(now);
+                    if slot == entry.slot {
+                        continue;
+                    }
+                    entry.slot = slot;
+                    send_time_of_day(&client, &config, &repo, &clock, &entry.msg, false).await;
                 }
                 continue;
             }
@@ -438,25 +465,61 @@ pub async fn start_mqtt_client(config: Config, repo: Arc<KomandRepository>) -> R
                             // a mode that needs a second button to leave is a
                             // mode somebody gets stuck in.
                             if komand_type == "set" {
-                                let armed_here = msg.extra.get("value").and_then(|v| v.as_str())
-                                    == Some(crate::time_of_day::ARM_VALUE);
-                                if armed_here {
-                                    eprintln!("   🕰️  [KOMAND TIME] {} is now reading the clock out loud \
-                                               (offset {} min, clock {})",
-                                              p.topic, config.utc_offset_minutes,
-                                              if clock.measured() { "measured" } else { "unmeasured" });
-                                    // The arming write carries its readback, so
-                                    // the panel gets one honest answer about
-                                    // what actually stuck. The ticks after it do
-                                    // not: a query per second per instrument
-                                    // doubles the traffic on a shared GPIB bus
-                                    // to confirm a number this agent computed.
-                                    send_time_of_day(&client, &config, &repo, &clock, &msg, true).await;
-                                    armed.insert(p.topic.to_string(), msg);
-                                    continue;
-                                }
-                                if armed.remove(&p.topic.to_string()).is_some() {
-                                    eprintln!("   🕰️  [KOMAND TIME] {} has stopped telling the time", p.topic);
+                                let word = msg.extra.get("value").and_then(|v| v.as_str());
+                                match word.and_then(crate::time_of_day::read_arm) {
+                                    Some(crate::time_of_day::Arm::On(tier)) => {
+                                        // WHAT THE CLOCK WOULD SAY TO THIS INPUT,
+                                        // asked before arming rather than after.
+                                        // `tod` on an amplitude control is a
+                                        // control this agent has no answer for,
+                                        // and arming it anyway would put the time
+                                        // on the bench as VOLTS once a second.
+                                        let input = komand.input_name.clone();
+                                        if clock.value_for_input(&input).is_none() {
+                                            eprintln!("   🕰️  [KOMAND TIME] {} armed '{}' on input '{}' — \
+                                                       the clock has nothing to say to that input; refused",
+                                                      p.topic, tier.word(), input);
+                                            continue;
+                                        }
+                                        eprintln!("   🕰️  [KOMAND TIME] {} is now reading the clock out loud \
+                                                   every {} on '{}' (offset {} min, clock {})",
+                                                  p.topic, tier.word(), input, config.utc_offset_minutes,
+                                                  if clock.measured() { "measured" } else { "unmeasured" });
+                                        // The arming write carries its readback, so
+                                        // the panel gets one honest answer about
+                                        // what actually stuck. The ticks after it do
+                                        // not: a query per second per instrument
+                                        // doubles the traffic on a shared GPIB bus
+                                        // to confirm a number this agent computed.
+                                        send_time_of_day(&client, &config, &repo, &clock, &msg, true).await;
+                                        armed.insert(p.topic.to_string(), ArmedControl {
+                                            tier,
+                                            slot: tier.slot(clock.micro_hz()),
+                                            msg,
+                                        });
+                                        continue;
+                                    }
+                                    // DISARMED, AND NOTHING SENT. A checkbox has no
+                                    // other value to publish: unticking it would
+                                    // otherwise have to name a frequency, and the
+                                    // instrument would go there.
+                                    Some(crate::time_of_day::Arm::Off) => {
+                                        if armed.remove(&p.topic.to_string()).is_some() {
+                                            eprintln!("   🕰️  [KOMAND TIME] {} has stopped telling the time", p.topic);
+                                        }
+                                        continue;
+                                    }
+                                    // Any OTHER value disarms too: the operator
+                                    // pressing 1 kHz, or moving the knob, has said
+                                    // what they want the generator to emit, and a
+                                    // mode that needs a second button to leave is a
+                                    // mode somebody gets stuck in. That write then
+                                    // goes on to be sent, which is the point of it.
+                                    None => {
+                                        if armed.remove(&p.topic.to_string()).is_some() {
+                                            eprintln!("   🕰️  [KOMAND TIME] {} has stopped telling the time", p.topic);
+                                        }
+                                    }
                                 }
                             }
 

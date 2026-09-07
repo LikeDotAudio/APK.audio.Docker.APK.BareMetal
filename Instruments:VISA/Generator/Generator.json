@@ -1021,6 +1021,63 @@
             "units": "kHz",
             "komand_domain": "freq",
             "komand_listen": "generator_settings/frequency"
+          },
+          "Time_Of_Day": {
+            "type": "_ClockSync",
+            "AES70": "OcaSwitch",
+            "label": {
+              "En": "Time of day",
+              "Fr": "Heure du jour",
+              "De": "Tageszeit",
+              "Es": "Hora del d\u00eda",
+              "show_label": true
+            },
+            "layout": {
+              "height": 44,
+              "width": "100%",
+              "stretch": "width",
+              "font": 10,
+              "padx": 2,
+              "pady": 2
+            },
+            "komand_seed": false,
+            "komand_handler": {
+              "enable": true,
+              "komand_type": "set",
+              "sub_path": "Generator",
+              "command": "Set_Frequency",
+              "input_name": "freq",
+              "converter": "khz_to_hz",
+              "readback": "generator_settings"
+            },
+            "shape_arm": {
+              "leaf": "Shape",
+              "komand_handler": {
+                "enable": true,
+                "komand_type": "set",
+                "sub_path": "Generator",
+                "command": "Set_Function_Shape",
+                "input_name": "shape",
+                "converter": "",
+                "readback": "generator_settings"
+              }
+            },
+            "style": {
+              "active": {
+                "font_size": 10,
+                "text_color": "#00FFFF",
+                "bg_color": "#000000",
+                "border_color": "#00FFFF",
+                "border_thickness": 2
+              },
+              "inactive": {
+                "font_size": 10,
+                "text_color": "#888888",
+                "bg_color": "#2b2b2b",
+                "border_color": "#555555",
+                "border_thickness": 2
+              }
+            }
           }
         }
       },

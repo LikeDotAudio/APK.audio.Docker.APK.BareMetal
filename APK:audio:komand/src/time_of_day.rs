@@ -2,11 +2,11 @@
 // MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 //! The generator that says what time it is.
 //!
-//! OWNS two things and no wire: the agent's idea of the OFFICIAL clock, and the
-//! decimal string that turns an instant into a frequency the way PLAN-458.01
-//! defines it. It holds no MQTT client, sends no SCPI, and knows nothing about
-//! instruments — `mqtt.rs` subscribes, `verbs::set` sends, and this decides
-//! what number.
+//! OWNS the agent's idea of the OFFICIAL clock, the arming vocabulary a panel
+//! publishes (`read_arm`, `Tier`), and what the clock says to each input it
+//! knows — a frequency the way PLAN-458.01 defines it, or the hour's waveform.
+//! It holds no MQTT client, sends no SCPI and knows nothing about instruments:
+//! `mqtt.rs` subscribes and gates the tiers, `verbs::set` sends, this decides.
 //!
 //! WHERE THE TIME COMES FROM. `APK:Softapps/TIME/NRC Time Signal` is the only
 //! thing on this bench that has measured its own clock against NRC's, and since
@@ -50,7 +50,100 @@ pub const MARK_TOPIC: &str = "APK.audio/Time/Mark";
 /// The value a `Frequency_Presets` button publishes to ARM this. Not a
 /// frequency, so it never reaches `khz_to_hz`; `mqtt.rs` takes it out of the
 /// SET path before a converter ever sees it.
+///
+/// The bare word is the one-second tier, which is what it has always meant and
+/// what the nineteenth preset still publishes. `read_arm` below is the whole
+/// vocabulary.
 pub const ARM_VALUE: &str = "tod";
+
+/// HOW OFTEN THE CLOCK IS SAID OUT LOUD, and it is not always once a second.
+///
+/// A generator reading the time every second is a control voltage that never
+/// settles: a measurement taken across it is taken across a sweep. The coarser
+/// tiers exist so the emitted frequency is a CONSTANT between boundaries and
+/// the instrument is left alone in between — 15 minutes of one tone, then a
+/// step. `Tier::Second` is the original behaviour and stays the default.
+///
+/// The tier is not a period this module sleeps for. `mqtt.rs` wakes once a
+/// second whatever is armed and asks `slot` which interval the instant falls
+/// in; a tier fires when that number CHANGES. A 1 Hz `interval` is free-running
+/// rather than phase-locked to the wall clock, so testing `second == 0` would
+/// miss a minute boundary the first time the two drifted past each other, once,
+/// silently, and the tone would then be an hour stale.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Tier {
+    Second,
+    Minute,
+    Quarter,
+    Hour,
+}
+
+/// What a `tod` word on a control means: follow the clock at this tier, or stop.
+///
+/// STOPPING NEEDS A WORD OF ITS OWN. Any other value already disarms — pressing
+/// 1 kHz says what the generator should emit — but a CHECKBOX has no other
+/// value to send: unticking it would have to publish some frequency, and the
+/// instrument would go there. `tod:off` disarms and emits nothing at all.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Arm {
+    On(Tier),
+    Off,
+}
+
+/// THE WAVEFORM THE HOUR IS WEARING, and it is a cycle rather than a count.
+///
+/// Indexed by the hour itself, so every panel on the bench agrees without any
+/// of them keeping a counter: a browser opened at 14:00 knows the shape as well
+/// as one that has been watching since midnight, and an agent restart does not
+/// put the rotation back to the beginning.
+///
+/// SCPI function names, because that is what `Set_Function_Shape` sends and
+/// what `generator_settings/function` reads back. `RAMP` is the triangle.
+pub const SHAPE_CYCLE: [&str; 3] = ["SQU", "SIN", "RAMP"];
+
+/// Read a control's value as an arming instruction, or `None` when it is not
+/// one — an ordinary frequency, a preset, anything the operator typed.
+pub fn read_arm(value: &str) -> Option<Arm> {
+    match value.trim() {
+        ARM_VALUE | "tod:1s" => Some(Arm::On(Tier::Second)),
+        "tod:1m" => Some(Arm::On(Tier::Minute)),
+        "tod:15m" => Some(Arm::On(Tier::Quarter)),
+        "tod:1h" => Some(Arm::On(Tier::Hour)),
+        "tod:off" => Some(Arm::Off),
+        _ => None,
+    }
+}
+
+impl Tier {
+    /// Which interval of this tier the instant falls in, counted from midnight.
+    ///
+    /// Read back out of the encoded frequency rather than computed from the
+    /// epoch a second time: `time_of_day_micro_hz` already places the decimal
+    /// fields, and a second copy of that day arithmetic is the drift PLAN-458.01
+    /// spent its length avoiding.
+    pub fn slot(&self, micro_hz: i64) -> i64 {
+        let hour = micro_hz / 1_000_000_000;
+        let minute = (micro_hz / 1_000_000) % 1000;
+        let second = (micro_hz / 1000) % 1000;
+        let of_day = hour * 3600 + minute * 60 + second;
+        match self {
+            Tier::Second => of_day,
+            Tier::Minute => of_day / 60,
+            Tier::Quarter => of_day / 900,
+            Tier::Hour => of_day / 3600,
+        }
+    }
+
+    /// The word a panel publishes to ask for this tier.
+    pub fn word(&self) -> &'static str {
+        match self {
+            Tier::Second => "tod:1s",
+            Tier::Minute => "tod:1m",
+            Tier::Quarter => "tod:15m",
+            Tier::Hour => "tod:1h",
+        }
+    }
+}
 
 pub struct Clock {
     /// Official minus local, in milliseconds. `None` until a mark says it was
@@ -111,7 +204,38 @@ impl Clock {
     /// `khz_to_hz` converter expects — the same units the eighteen constant
     /// presets beside it publish.
     pub fn khz_decimal(&self) -> String {
-        khz_from_micro_hz(time_of_day_micro_hz(self.now_unix_ms(), self.utc_offset_minutes))
+        khz_from_micro_hz(self.micro_hz())
+    }
+
+    /// This instant as the encoded quantity every reader below shares.
+    pub fn micro_hz(&self) -> i64 {
+        time_of_day_micro_hz(self.now_unix_ms(), self.utc_offset_minutes)
+    }
+
+    /// The waveform this hour wears. See `SHAPE_CYCLE`.
+    pub fn shape(&self) -> &'static str {
+        let hour = self.micro_hz() / 1_000_000_000;
+        SHAPE_CYCLE[(hour as usize) % SHAPE_CYCLE.len()]
+    }
+
+    /// WHAT THE CLOCK SAYS TO THIS INPUT — and `None` when it has nothing to
+    /// say to it.
+    ///
+    /// The arming word is the same on every control: `tod:1h` means "follow the
+    /// clock, hourly". What that MEANS is a property of the input it is armed
+    /// on — a frequency input hears the time as a frequency, a shape input
+    /// hears the hour's waveform. The alternative was a second vocabulary per
+    /// quantity, and a panel author choosing between them.
+    ///
+    /// AN UNKNOWN INPUT IS REFUSED RATHER THAN GUESSED AT. `tod` on an
+    /// amplitude control would otherwise arm something that then sends the time
+    /// as VOLTS, once a second, at whatever is plugged into the generator.
+    pub fn value_for_input(&self, input: &str) -> Option<String> {
+        match input {
+            "freq" => Some(self.khz_decimal()),
+            "shape" => Some(self.shape().to_string()),
+            _ => None,
+        }
     }
 }
 
@@ -170,6 +294,75 @@ mod tests {
     #[test]
     fn the_topic_this_subscribes_is_the_one_the_contract_declares() {
         assert_eq!(MARK_TOPIC, apkaudio_contracts::topics::time_mark());
+    }
+
+    /// The whole arming vocabulary, including the two words that mean the same
+    /// tier: the nineteenth preset publishes the bare `tod` and a checkbox
+    /// publishes `tod:1s`, and an agent that armed one and not the other would
+    /// leave the older button dead with nothing to say so.
+    #[test]
+    fn the_arming_words_are_the_ones_the_panels_publish() {
+        assert_eq!(read_arm("tod"), Some(Arm::On(Tier::Second)));
+        assert_eq!(read_arm("tod:1s"), Some(Arm::On(Tier::Second)));
+        assert_eq!(read_arm("tod:1m"), Some(Arm::On(Tier::Minute)));
+        assert_eq!(read_arm("tod:15m"), Some(Arm::On(Tier::Quarter)));
+        assert_eq!(read_arm("tod:1h"), Some(Arm::On(Tier::Hour)));
+        assert_eq!(read_arm("tod:off"), Some(Arm::Off));
+        // A frequency is not an arming word, and neither is a near miss.
+        assert_eq!(read_arm("1"), None);
+        assert_eq!(read_arm("13.0490335"), None);
+        assert_eq!(read_arm("tod:2h"), None);
+        // Every tier round-trips through the word a panel would publish.
+        for tier in [Tier::Second, Tier::Minute, Tier::Quarter, Tier::Hour] {
+            assert_eq!(read_arm(tier.word()), Some(Arm::On(tier)), "{:?}", tier);
+        }
+    }
+
+    /// A TIER FIRES ON A CHANGE OF SLOT, NOT ON `second == 0`.
+    ///
+    /// The four instants below are one second apart across 14:14:59 → 14:15:00.
+    /// Second moves every time, Minute and Quarter move once, Hour not at all —
+    /// and the quarter boundary is found without anything having to observe the
+    /// exact instant, which is what a free-running 1 Hz interval cannot promise.
+    #[test]
+    fn a_tier_moves_only_when_its_interval_does() {
+        let at = |h: i64, m: i64, s: i64| h * 1_000_000_000 + m * 1_000_000 + s * 1000;
+        let before = at(14, 14, 59);
+        let after = at(14, 15, 0);
+        assert_ne!(Tier::Second.slot(before), Tier::Second.slot(after));
+        assert_ne!(Tier::Minute.slot(before), Tier::Minute.slot(after));
+        assert_ne!(Tier::Quarter.slot(before), Tier::Quarter.slot(after));
+        assert_eq!(Tier::Hour.slot(before), Tier::Hour.slot(after));
+        // Within one quarter, the coarse tiers hold still while Second runs.
+        let mid = at(14, 7, 30);
+        assert_eq!(Tier::Quarter.slot(at(14, 0, 0)), Tier::Quarter.slot(mid));
+        assert_ne!(Tier::Second.slot(at(14, 0, 0)), Tier::Second.slot(mid));
+        // Midnight is slot zero of every tier, and the milliseconds do not move it.
+        assert_eq!(Tier::Hour.slot(at(0, 0, 0) + 999), 0);
+        assert_eq!(Tier::Quarter.slot(at(23, 59, 59) + 999), 95);
+    }
+
+    /// The clock answers a frequency input and a shape input, and REFUSES
+    /// everything else — an arm it cannot answer must not become volts.
+    #[test]
+    fn the_clock_only_speaks_to_inputs_it_knows() {
+        let c = Clock::new(0);
+        assert!(c.value_for_input("freq").is_some());
+        assert!(SHAPE_CYCLE.contains(&c.value_for_input("shape").unwrap().as_str()));
+        assert_eq!(c.value_for_input("amp"), None);
+        assert_eq!(c.value_for_input("offset"), None);
+        assert_eq!(c.value_for_input(""), None);
+    }
+
+    /// The rotation is read off the hour rather than counted, so every panel
+    /// agrees the moment it opens and a restart does not rewind it.
+    #[test]
+    fn the_hour_decides_the_waveform() {
+        assert_eq!(SHAPE_CYCLE, ["SQU", "SIN", "RAMP"]);
+        // Midnight square, 01:00 sine, 02:00 triangle, 03:00 square again.
+        for (hour, shape) in [(0, "SQU"), (1, "SIN"), (2, "RAMP"), (3, "SQU"), (23, "RAMP")] {
+            assert_eq!(SHAPE_CYCLE[hour % SHAPE_CYCLE.len()], shape, "{hour}:00");
+        }
     }
 
     /// The retained-mark trap, asserted rather than described: an unmeasured

@@ -55,6 +55,12 @@ export const EXACT_LEAF_TYPES = new Set([
   // reach 'leaf' through the substring cascade ('link', 'keyboard') and `GCA` is
   // listed above, so CrossMatrix was the only one of the four unreachable.
   'CrossMatrix',
+  // Added 2026-09-07 with the widget. FieldComponent.jsx dispatches `clockSync`
+  // to window.ClockSync, widgetDispatch.js declares the type, ClockSync.jsx sets
+  // that global and both shells load it — the fourth time this list has had to
+  // follow a widget that already renders. `check.sh clocksync` is the lane that
+  // now holds the whole vocabulary together, this entry included.
+  '_ClockSync', 'ClockSync',
 ])
 
 /** FieldComponent.jsx substring cascade (first match wins), lowercase. */
