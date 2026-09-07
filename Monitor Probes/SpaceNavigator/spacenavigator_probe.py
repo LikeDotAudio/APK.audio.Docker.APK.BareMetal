@@ -32,6 +32,14 @@ probe that wrote its own rows would be a second truth.
     APK.audio/System/BareMetal/HID/SpaceNavigator/<host>/control     ping | poll | zero
     APK.audio/System/BareMetal/HID/SpaceNavigator/<host>/config      retained, how it is tuned
 
+The subject in those topics is the HOST, and the MQTT client id is not: it is
+`APK_SpaceNavigator_<host>_<eventN>`, unique per connection because a broker is
+obliged to evict a session when a second client presents an id already in use.
+One subject may therefore be served by only one probe, and a second one on a
+subject the retained status says is taken is REFUSED rather than allowed to
+fight over the one retained document. See `derive_client_id` and
+`subject_holder`.
+
 The fourth topic is the newest and is the reason the other three now have
 settings rather than literals. A puck has far more settings than it has axes —
 which body, read through which transport, decoded with which report map,
@@ -58,6 +66,7 @@ this as root.
 """
 
 import os
+import re
 import sys
 import time
 import json
@@ -463,12 +472,20 @@ def find_puck():
 
 class SpaceNavigatorProbe:
     def __init__(self, broker=None, port=None, topic_base=None, client_id=None,
-                 rate=20, deadband=4, node=None, synthetic=False):
+                 rate=20, deadband=4, node=None, synthetic=False, take_over=False):
         self.hostname = socket.gethostname()
         self.broker = broker
         self.port = port
         self.topic_base = topic_base or DEFAULT_TOPIC_BASE
-        self.client_id = client_id or f"APK_SpaceNavigator_{self.hostname}"
+
+        # An override stands as given and is never re-derived; anything else is
+        # derived from the resolved event node in `derive_client_id`, which
+        # cannot run until `open_puck` has said which node this is. Held as None
+        # until then rather than as the host-only id, so nothing can connect
+        # with a placeholder that happens to be the colliding value.
+        self.client_id = client_id
+        self.client_id_given = bool(client_id)
+        self.take_over = take_over
 
         self.probe_topic = f"{self.topic_base}/HID/SpaceNavigator/{self.hostname}"
         self.telemetry_topic = f"{self.probe_topic}/telemetry"
@@ -532,6 +549,109 @@ class SpaceNavigatorProbe:
         self.published_at = 0.0
         self.zeroed = True
         self.grabbed = False
+        # CONNACK timestamps, for `note_connect`. An eviction loop is the only
+        # thing that fills this list.
+        self.connects = []
+        self.evicted = False
+
+    # ----------------------------------------------------------- who this is
+    #
+    # AN MQTT CLIENT ID IS UNIQUE PER CONNECTION, NOT PER HOST. MQTT-3.1.4-2
+    # obliges a broker to disconnect the existing session when a second client
+    # presents an id already in use, so two probes carrying one id do not
+    # coexist -- they take the id off each other, forever. Measured on this
+    # bench 2026-09-07 with a containerised probe on `/dev/input/event0` and a
+    # checkout probe on `/dev/input/event9`: 15 reconnects and 61 retained
+    # status messages -- 31 `online`, 30 `offline` -- in a 30 second window, the
+    # `offline` being each Will firing as the other client took the id back.
+    # `--topic-base` does not separate them; the id was `APK_SpaceNavigator_
+    # <hostname>` and the hostname is the same on every branch. PLAN-781.01.
+    #
+    # THE DISCRIMINATOR IS THE EVENT NODE, and the property that decided it is
+    # STABILITY ACROSS A RESTART OF THE SAME PROBE. A PID or a random suffix is
+    # unique per connection and changes every time the process comes back, which
+    # detaches the Last Will and the retained status from the probe they
+    # describe -- the one thing this must not break. The node does not change
+    # when the process restarts, and it differs between two probes because two
+    # probes on one host are two probes on two nodes.
+    #
+    # WHAT THAT TRADES: the node number is a kernel allocation, not a device
+    # identity. Unplug the puck and plug it back in and it may return as
+    # `event10`, and the id changes with it. That is accepted deliberately --
+    # a replug is a physical event that has genuinely re-identified the
+    # connection, whereas a process restart, which is the case the Will cares
+    # about, leaves the node where it was. The USB `phys` would survive a
+    # replug, and is the wrong answer here for a different reason: the container
+    # and the host see ONE physical puck under two node names, so `phys` would
+    # hand both probes the same id again and re-open the defect.
+    def derive_client_id(self):
+        """The id this connection presents, once the node is known.
+
+        Call after `open_puck`. An explicit `--client-id` is left alone."""
+        if self.client_id_given:
+            return self.client_id
+        tag = re.sub(r"[^A-Za-z0-9]", "", os.path.basename(self.node or "")) or "nonode"
+        self.client_id = f"APK_SpaceNavigator_{self.hostname}_{tag}"
+        return self.client_id
+
+    # THE TOPIC DELIBERATELY DID NOT MOVE. The id is per connection; the subject
+    # -- `.../SpaceNavigator/<host>/` -- stays per host, because PLAN-694.01's
+    # third constraint is one retained status document per subject and a
+    # per-node topic would make two of them for one puck on one bench. So a
+    # distinct id stops the two probes evicting each other at the transport, and
+    # leaves them contending for one retained document, which is not a thing to
+    # make work: two producers writing one status is last-writer-wins, and
+    # either one's Will marks the subject `offline` while the other is alive.
+    # That would be an `offline` that is not a death, which is the FIRST thing
+    # this must not break. So a second probe on a taken subject is refused.
+    def subject_holder(self):
+        """The client id holding this subject on the wire, or None.
+
+        Reads the retained `status` with a throwaway id -- never this probe's
+        own, which would evict the incumbent to ask whether it is there. A
+        retained `online` is trustworthy because the incumbent has a Will: if it
+        died, the broker replaced that document with `offline`."""
+        held = {}
+        probe_id = f"APK_SpaceNavigator_ask_{os.getpid()}_{int(time.time())}"
+        asker = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=probe_id)
+
+        def on_message(client, userdata, msg):
+            try:
+                held.update(json.loads(msg.payload.decode() or "{}"))
+            except (ValueError, UnicodeDecodeError):
+                pass
+
+        asker.on_message = on_message
+        try:
+            asker.connect(self.broker, self.port, 10)
+            asker.subscribe(self.status_topic, qos=1)
+            asker.loop_start()
+            # A retained message arrives on the SUBACK, not on a schedule. This
+            # is a bounded wait for one round trip, not a poll.
+            deadline = time.time() + 2.0
+            while time.time() < deadline and not held:
+                time.sleep(0.05)
+        except Exception as exc:
+            # The bus not answering is discover_broker's problem to report, not
+            # a reason to refuse to start.
+            print(f"⚠️ [SpaceNavigator] could not read the retained status — {exc}")
+            return None
+        finally:
+            try:
+                asker.loop_stop()
+                asker.disconnect()
+            except Exception:
+                pass
+
+        if held.get("state") != "online":
+            return None
+        holder = held.get("client_id")
+        if holder is None or holder == self.client_id:
+            # Our own id: this is the same probe restarting, which is exactly
+            # what the id was made stable for. A document with no `client_id`
+            # predates PLAN-781.01 and names nobody, so it cannot refuse anyone.
+            return None
+        return holder
 
     # ------------------------------------------------------------------ bus
     def discover_broker(self):
@@ -558,9 +678,51 @@ class SpaceNavigatorProbe:
         print("⚠️ No remote broker reachable. Defaulting to 127.0.0.1:1883...")
         return "127.0.0.1", 1883
 
+    # THE CHECK THAT CATCHES WHAT THE RETAINED STATUS CANNOT.
+    #
+    # `subject_holder` refuses a second probe by reading who holds the subject,
+    # and it has one blind spot by construction: two probes on the SAME event
+    # node derive the SAME id, so each reads its own id back off the retained
+    # status and correctly concludes it is looking at itself restarting. Neither
+    # refuses, and they evict each other exactly as before. That is not a
+    # hypothetical -- six probe processes were running on this bench while
+    # PLAN-781.01 was being measured, and two of them held
+    # `APK_SpaceNavigator_APK-Shop_event9` between them.
+    #
+    # An eviction loop has a shape no legitimate session has: repeated CONNACKs
+    # on a connection nobody asked to reconnect. MQTT 3.1.1 gives no reason code
+    # to read -- the broker simply drops the loser's socket -- so the rate is the
+    # only signal there is, and it is a sufficient one. A probe being evicted is
+    # not merely failing, it is LYING: every eviction fires its Will and marks
+    # the subject `offline` while a puck is plugged in and working. Stopping is
+    # the honest outcome; spinning is what produced 30 false `offline`
+    # transitions in thirty seconds.
+    EVICTION_CONNECTS = 3
+    EVICTION_WINDOW_S = 20.0
+
+    def note_connect(self):
+        """True when the connect rate says this id is being taken off us."""
+        now = time.time()
+        self.connects = [t for t in self.connects if now - t < self.EVICTION_WINDOW_S]
+        self.connects.append(now)
+        return len(self.connects) >= self.EVICTION_CONNECTS
+
     def on_connect(self, client, userdata, flags, rc, properties=None):
         if rc != 0:
             print(f"❌ [SpaceNavigator] Connection failed (rc={rc})")
+            return
+        if self.note_connect():
+            print(f"❌ [SpaceNavigator] Connected {len(self.connects)} times in "
+                  f"{self.EVICTION_WINDOW_S:.0f}s — another client is presenting "
+                  f"'{self.client_id}' and the broker is handing the session back "
+                  f"and forth.")
+            print("   Every one of those evictions fired this probe's Will and marked")
+            print(f"   {self.status_topic} offline with the puck plugged in and working.")
+            print("   Stopping rather than going on publishing that. Find the other probe")
+            print("   (it is probably on the same event node), or give this one its own")
+            print("   --client-id and --topic-base.")
+            self.evicted = True
+            self.running = False
             return
         print(f"✅ [SpaceNavigator] Connected to {self.broker}:{self.port}")
         client.subscribe(self.control_topic)
@@ -698,6 +860,13 @@ class SpaceNavigatorProbe:
             "probe": "SpaceNavigator",
             "host": self.hostname,
             "state": state,
+            # WHICH CONNECTION WROTE THIS. The host does not answer it -- two
+            # probes on one host was the whole of PLAN-781.01 -- and a
+            # subscriber that cannot tell one producer's `online` from
+            # another's is reading a document with no author. It is also what
+            # `subject_holder` reads to decide whether this subject is free,
+            # so it is load-bearing and not decoration.
+            "client_id": self.client_id,
             "device": self.identity,
             "node": self.node,
             "axes": AXIS_NAMES,
@@ -923,14 +1092,38 @@ class SpaceNavigatorProbe:
         if not self.broker or not self.port:
             self.broker, self.port = self.discover_broker()
 
+        # The node is resolved, so the id can be. Before this line there is no
+        # id at all -- see `derive_client_id` for why it is the node and what
+        # that trades.
+        self.derive_client_id()
+
+        holder = None if self.take_over else self.subject_holder()
+        if holder:
+            print(f"❌ [SpaceNavigator] {self.probe_topic} is already served by "
+                  f"'{holder}', and this probe is '{self.client_id}'.")
+            print("   One retained status document per subject: a second probe here would")
+            print("   overwrite it, and its Will would mark the subject offline while the")
+            print("   first probe is still alive. Refusing rather than racing.")
+            print("   Stop the other probe, or give this one its own subject with")
+            print("   --topic-base, or --take-over if the retained status is stale.")
+            return 1
+
         self.client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=self.client_id)
         self.client.on_connect = self.on_connect
         self.client.on_message = self.on_message
         # The bus is told the puck is gone even if this process is killed
         # outright, which is the case that matters — a probe that only says
         # goodbye when it exits cleanly never says goodbye.
+        # `client_id` in the Will as well as in the status, so the document that
+        # says the subject died names WHO died. Without it the two halves of the
+        # retained history are written by different authors and only one of them
+        # signs. `at` is the time the Will was COMPOSED, not the time of death —
+        # a Will is handed to the broker at CONNECT and fired later — which is
+        # why a consumer times out on the telemetry pacing rather than on this
+        # stamp. PLAN-694.01 put that pacing on the status for exactly that.
         self.client.will_set(self.status_topic,
                              json.dumps({"probe": "SpaceNavigator", "host": self.hostname,
+                                         "client_id": self.client_id,
                                          "state": "offline", "at": datetime.now().isoformat()}),
                              qos=1, retain=True)
 
@@ -968,7 +1161,10 @@ class SpaceNavigatorProbe:
             print("\n🛑 [SpaceNavigator] Stopping...")
         finally:
             self.shutdown()
-        return 0
+        # A probe that stopped because its id was taken did not succeed, and a
+        # supervisor that restarts it on a zero exit would restart it straight
+        # back into the loop it just detected.
+        return 1 if self.evicted else 0
 
     def shutdown(self):
         self.running = False
@@ -1169,6 +1365,14 @@ def main():
     parser.add_argument("--port", type=int, help="MQTT broker port")
     parser.add_argument("--topic-base", help=f"Topic base (default: {DEFAULT_TOPIC_BASE})")
     parser.add_argument("--node", help="Event node, e.g. /dev/input/event25 (default: find it)")
+    parser.add_argument("--client-id",
+                        help="MQTT client id (default: APK_SpaceNavigator_<host>_<eventN>). "
+                             "Unique per CONNECTION, not per host — two probes sharing one id "
+                             "evict each other forever. See PLAN-781.01.")
+    parser.add_argument("--take-over", action="store_true",
+                        help="Start even though the retained status says another probe holds "
+                             "this subject. For a status left stale by a broker restart, which "
+                             "fires no Will; not a way to run two probes on one subject.")
     parser.add_argument("--rate", type=int, default=20, help="Publish rate in Hz (default: 20)")
     parser.add_argument("--deadband", type=int, default=4, help="Counts below which the puck is at rest")
     parser.add_argument("--once", action="store_true", help="Publish one reading and exit")
@@ -1197,6 +1401,7 @@ def main():
 
     probe = SpaceNavigatorProbe(broker=args.broker, port=args.port,
                                 topic_base=args.topic_base, node=args.node,
+                                client_id=args.client_id, take_over=args.take_over,
                                 rate=args.rate, deadband=args.deadband,
                                 synthetic=args.synthetic)
     return probe.run(run_once=args.once)
