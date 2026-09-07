@@ -1,11 +1,17 @@
 // Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 // MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
-//! aes70's self test — the OCP.1 parser still reads a PDU it has always read.
+//! aes70's self test — the OCP.1 reader still reads frames off a real wire.
 //!
 //! Owns: the checks THIS crate can make about itself, and nothing about how
 //! they are asked for. The contract in `apkaudio_contracts::self_test` owns the
 //! two inputs, the withdrawal they perform and the words the answer may carry;
 //! this file owns what is actually true.
+//!
+//! THE FRAMES HERE ARE CAPTURED, AND THAT IS THE WHOLE POINT. This file used
+//! to build its own PDU by hand, to the same eight-byte header the parser
+//! read, so the check passed for the crate's life while the parser could not
+//! read a conformant device — a codec bug shared by both ends cancels out. Do
+//! not replace a captured frame with a hand-written one. PLAN-662.01.
 //!
 //! WHY IT IS A PLAIN FUNCTION AND NOT A BUS LOOP
 //!
@@ -59,29 +65,165 @@ pub fn self_test(depth: Depth) -> Report {
         config_declares_module(),
     ));
 
-    // One OCP.1 PDU, hand-built rather than captured, so the check is about
-    // this crate's reader and not about a fixture nobody can regenerate:
+    // THREE OCP.1 FRAMES, AND NOT ONE OF THEM WAS WRITTEN BY HAND.
     //
-    //   version 1 · pdu size 24 · 1 message
-    //   message size 16 (header only, no parameters)
-    //   handle 1 · target object number 0x64 · method 0x00040001 (GetValue)
-    const PDU: &[u8] = &[
-        0x00, 0x01, // version
-        0x00, 0x00, 0x00, 0x18, // pdu size
-        0x00, 0x01, // message count
-        0x00, 0x00, 0x00, 0x10, // message size — 16, so no parameters follow
-        0x00, 0x00, 0x00, 0x01, // handle
-        0x00, 0x00, 0x00, 0x64, // target object number
-        0x00, 0x04, 0x00, 0x01, // method id
+    // The constant this replaced was built here, in this file, to the same
+    // eight-byte header `parse_pdu` read -- no SyncVal, no PduType -- so the
+    // check was green for the crate's whole life while the parser could not
+    // read a conformant device. A codec bug shared by both ends cancels out.
+    // PLAN-662.01, and the provenance of every byte is in `crate::tests`.
+
+    // CommandRrq, GetModelDescription on OcaDeviceManager (ONo 1), methodID
+    // {3, 6}, handle 7. Encoded by the vendored upstream aes70py.
+    const COMMAND: &[u8] = &[
+        0x3b, 0x00, 0x01, 0x00, 0x00, 0x00, 0x1a, 0x01, 0x00, 0x01, 0x00, 0x00,
+        0x00, 0x11, 0x00, 0x00, 0x00, 0x07, 0x00, 0x00, 0x00, 0x01, 0x00, 0x03,
+        0x00, 0x06, 0x00,
     ];
+
+    // The answer to it, off a TCP socket from aes70_device.py: handle 7,
+    // OCASTATUS_OK, one parameter of 33 bytes holding three OcaStrings.
+    const RESPONSE: &[u8] = &[
+        0x3b, 0x00, 0x01, 0x00, 0x00, 0x00, 0x34, 0x03, 0x00, 0x01, 0x00, 0x00,
+        0x00, 0x2b, 0x00, 0x00, 0x00, 0x07, 0x00, 0x01, 0x00, 0x09, 0x41, 0x50,
+        0x4b, 0x2e, 0x61, 0x75, 0x64, 0x69, 0x6f, 0x00, 0x0d, 0x42, 0x65, 0x6e,
+        0x63, 0x68, 0x20, 0x46, 0x69, 0x78, 0x74, 0x75, 0x72, 0x65, 0x00, 0x05,
+        0x31, 0x2e, 0x30, 0x2e, 0x30,
+    ];
+
     report.record(Check::from_result(
-        "an_ocp1_pdu_round_trips_to_its_object_and_method",
+        "an_ocp1_command_frame_round_trips_to_its_object_and_method",
         Depth::Own,
-        "object 0x64, method 0x00040001, read back out of 24 bytes",
-        crate::ocp1::self_test_parse(PDU, 0x64, 0x0004_0001),
+        "object 1, method 0x00030006, read out of a 27-byte captured CommandRrq",
+        crate::self_test_parse_command(COMMAND, 1, 0x0003_0006),
+    ));
+    report.record(Check::from_result(
+        "an_ocp1_response_frame_round_trips_to_its_handle_and_status",
+        Depth::Own,
+        "handle 7, status 0, 33 parameter bytes, out of a 53-byte captured Response",
+        crate::self_test_parse_response(RESPONSE, 7, 0, 33),
+    ));
+    report.record(Check::from_result(
+        "a_frame_whose_sync_byte_is_wrong_is_refused",
+        Depth::Own,
+        "the same two frames, with byte 0 corrupted, are rejected rather than parsed",
+        sync_byte_is_enforced(COMMAND, RESPONSE),
+    ));
+
+    // Depth::Device. The tier this crate declared and never used: every check
+    // above grades the reader against bytes that are already in the binary, so
+    // none of them can notice the day a device stops agreeing with them. This
+    // one asks. `report.record` files it as `skipped` when the run did not ask
+    // for Device depth, so it costs a self-depth run nothing. PLAN-662.01.
+    report.record(Check::from_result(
+        "a_live_device_answers_and_this_crate_reads_the_answer",
+        Depth::Device,
+        "GetModelDescription round-tripped against the configured OCP.1 target",
+        if depth.covers(Depth::Device) {
+            device_answers_ocp1()
+        } else {
+            Ok(())
+        },
     ));
 
     report
+}
+
+/// The `host` and `port` this agent is pointed at, out of its own `config.ini`.
+///
+/// Read from the baked-in copy rather than from a literal, so a Device check
+/// and the running agent cannot be aimed at two different addresses -- which
+/// is how a green self test comes to certify something nobody is talking to.
+fn config_target() -> Result<(String, u16), String> {
+    let mut host = None;
+    let mut port = None;
+    for line in CONFIG_INI.lines() {
+        // `key = value`, with a comment line never reaching the split because
+        // `#` is not one of the two keys.
+        let Some((key, value)) = line.split_once('=') else {
+            continue;
+        };
+        match key.trim() {
+            "host" => host = Some(value.trim().to_string()),
+            "port" => port = value.trim().parse::<u16>().ok(),
+            _ => {}
+        }
+    }
+    match (host, port) {
+        (Some(h), Some(p)) => Ok((h, p)),
+        _ => Err("config.ini does not declare both host and port".to_string()),
+    }
+}
+
+/// Ask the configured device for its model description, and read what it says.
+///
+/// A `Depth::Device` check, so it opens a socket -- which is exactly why it is
+/// filed at that depth and never runs at `Depth::Own`. It uses this crate's own
+/// reader on the answer: nothing here re-implements the parse, because a check
+/// that decoded the response by hand would grade a second parser and not this
+/// one.
+///
+/// It fails when the device is absent rather than skipping. Depth::Device was
+/// ASKED for; "nothing answered" is the finding, not a reason to be quiet.
+fn device_answers_ocp1() -> Result<(), String> {
+    use std::io::{Read, Write};
+    use std::net::{TcpStream, ToSocketAddrs};
+    use std::time::Duration;
+
+    let (host, port) = config_target()?;
+    let address = format!("{host}:{port}");
+    let resolved = address
+        .to_socket_addrs()
+        .map_err(|e| format!("{address} does not resolve: {e}"))?
+        .next()
+        .ok_or_else(|| format!("{address} resolved to nothing"))?;
+
+    let timeout = Duration::from_secs(2);
+    let mut stream = TcpStream::connect_timeout(&resolved, timeout)
+        .map_err(|e| format!("nothing answered OCP.1 at {address}: {e}"))?;
+    stream.set_read_timeout(Some(timeout)).map_err(|e| e.to_string())?;
+    stream.set_write_timeout(Some(timeout)).map_err(|e| e.to_string())?;
+
+    // GetModelDescription on OcaDeviceManager (ONo 1), methodID {3, 6}.
+    let handle = 0x7A5E_0001;
+    stream
+        .write_all(&crate::encode_command_rrq(handle, 1, 0x0003_0006, &[]))
+        .map_err(|e| format!("could not send a command to {address}: {e}"))?;
+
+    let mut buf = [0u8; 4096];
+    let read = stream
+        .read(&mut buf)
+        .map_err(|e| format!("{address} accepted a command and answered nothing: {e}"))?;
+    if read == 0 {
+        return Err(format!("{address} closed the connection without answering"));
+    }
+
+    let (_, pdu) = crate::parse_pdu(&buf[..read])
+        .map_err(|e| format!("{address} answered {read} bytes this crate cannot read: {e:?}"))?;
+
+    match pdu.messages.first() {
+        Some(crate::OcaMessage::Response { handle: got, .. }) if *got == handle => Ok(()),
+        Some(crate::OcaMessage::Response { handle: got, .. }) => Err(format!(
+            "the response carried handle {got:#x}, not the {handle:#x} that was asked"
+        )),
+        Some(_) => Err(format!(
+            "{address} answered with a {} rather than a response",
+            pdu.pdu_type.as_str()
+        )),
+        None => Err(format!("{address} answered an empty {} PDU", pdu.pdu_type.as_str())),
+    }
+}
+
+/// Neither frame parses once its SyncVal is gone.
+///
+/// Checked against frames this crate DOES parse, so the corrupted byte is the
+/// only thing that can account for the refusal. "Rejected" would otherwise be
+/// satisfied by a parser that merely ran off the end of the buffer -- which is
+/// exactly what the eight-byte reader did, and why it looked like it was
+/// checking something.
+fn sync_byte_is_enforced(command: &[u8], response: &[u8]) -> Result<(), String> {
+    crate::self_test_sync_is_enforced(command)?;
+    crate::self_test_sync_is_enforced(response)
 }
 
 /// The four self-test topics, built. An error here is a module name that
@@ -158,6 +300,14 @@ mod tests {
         }
     }
 
+    /// The Device check aims at the address `config.ini` declares, and that
+    /// address is the one the orchestrator launches the agent on. Two numbers
+    /// here would mean a self test certifying something nobody is talking to.
+    #[test]
+    fn the_device_check_reads_its_target_out_of_the_config() {
+        assert_eq!(config_target(), Ok(("127.0.0.1".to_string(), 50014)));
+    }
+
     /// The name this crate files its report under is the name the bus knows it
     /// by. A crate reporting under a name nothing subscribes to is a self test
     /// that passes into the void.
@@ -180,3 +330,4 @@ mod tests {
         assert_eq!(parsed.headline(), typed.headline());
     }
 }
+

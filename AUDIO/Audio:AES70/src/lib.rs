@@ -1,6 +1,37 @@
 // Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 // MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
-//! AES70 / OCA frame parsing over OCP.1.
+//! AES70 / OCA frame reading over OCP.1.
+//!
+//! Owns: the OCP.1 frame reader — the ten-byte header AES70-3 puts in front of
+//! every PDU, the four message layouts the PduType byte selects between, and
+//! the bus address each one turns into. It is a reader with one exception:
+//! `encode_command_rrq` builds the single command shape that lets `self_test`
+//! ask a live device a question, and this crate writes nothing else.
+//!
+//! THE HEADER IS TEN BYTES, AND TWO OF THEM ARE NOT AT THE END. SyncVal
+//! `0x3B`, then ProtocolVersion `u16`, PduSize `u32`, PduType `u8`,
+//! MessageCount `u16`. PduSize counts from the version field to the end of the
+//! frame — it excludes the sync byte and nothing else — so a whole frame is
+//! `1 + PduSize` bytes. Being off by one here presents as a controller that
+//! hangs rather than one that errors, which is why it is spelled out.
+//!
+//! THE MESSAGE LAYOUT IS CHOSEN BY THE PduType, NOT FIXED. A Response carries
+//! a handle, a status byte and a parameter count and has NO object number and
+//! NO method; a Notification carries an emitter and an event where a Command
+//! carries a target and a method; a KeepAlive is a bare heartbeat with no size
+//! field at all. One Command-shaped reader applied to every type reads a
+//! Response's status byte and the first two bytes of its payload as an object
+//! number — so `PduType` gates the body parser rather than merely being
+//! reported.
+//!
+//! EVERY FIXTURE IN `mod tests` IS CAPTURED OR THIRD-PARTY, NEVER HAND-BUILT.
+//! Until PLAN-662.01 this parser read an eight-byte header and its tests built
+//! frames to match it, so the suite was green against fixtures derived from
+//! the parser's own misunderstanding — a codec bug shared by both ends cancels
+//! out. The frames below come off the wire from `aes70_device.py`, or out of
+//! the vendored upstream aes70py encoder pinned in
+//! `APK:DOCKERS/PROTOCOL:DEV:AES70/upstream.json`. Do not add a frame to this
+//! file that was written by hand to match this parser.
 //!
 //! ONE lint is allowed crate-wide and it is not this crate's code:
 //! `unsafe_op_in_unsafe_fn` fires inside pyo3's `#[pymethods]` expansion in
@@ -10,14 +41,14 @@
 //! elided lifetimes -- exactly what the compiler is best at reporting.
 #![allow(unsafe_op_in_unsafe_fn)]
 use nom::{
-    bytes::complete::take,
-    multi::count,
-    number::complete::{be_u16, be_u32},
+    bytes::complete::{tag, take},
+    error::{Error, ErrorKind},
+    number::complete::{be_u16, be_u32, be_u8},
     IResult,
 };
 use serde_json::{json, Value};
-use tokio::net::TcpStream;
 use tokio::io::AsyncReadExt;
+use tokio::net::TcpStream;
 use tokio::sync::mpsc;
 
 #[derive(Debug, Clone)]
@@ -83,80 +114,521 @@ impl Aes70Agent {
 /// string IS this crate's wire contract -- `ONO/<target>/Method/<method>` is
 /// what a subscriber matches on -- and a contract reachable only through a TCP
 /// connection to a real device is a contract nothing can assert.
+///
+/// The Command form is unchanged. The other three are new because until
+/// PLAN-662.01 no real frame reached this function at all, so there was no
+/// address for a Response, a Notification or a KeepAlive to have regressed
+/// from. `bridges.rs` prefixes each with `APK.audio/Protocol/AES70/`, which is
+/// not the `APK.audio/System/Protocols/aes70/` family the rest of the bus
+/// uses; PLAN-796.01 holds that discrepancy.
 fn event_for(message: &OcaMessage<'_>) -> Aes70Event {
-    Aes70Event {
-        address: format!("ONO/{}/Method/{}", message.target_ono, message.method_id),
-        value: json!({
-            "handle": message.handle,
-            "parameters_len": message.parameters.len()
-        }),
+    match message {
+        OcaMessage::Command {
+            handle,
+            target_ono,
+            method_id,
+            parameters,
+            ..
+        } => Aes70Event {
+            address: format!("ONO/{}/Method/{}", target_ono, method_id),
+            value: json!({
+                "handle": handle,
+                "parameters_len": parameters.len()
+            }),
+        },
+        OcaMessage::Notification {
+            emitter_ono,
+            event_id,
+            parameters,
+            ..
+        } => Aes70Event {
+            address: format!("ONO/{}/Event/{}", emitter_ono, event_id),
+            value: json!({
+                "parameters_len": parameters.len()
+            }),
+        },
+        OcaMessage::Response {
+            handle,
+            status_code,
+            parameters,
+            ..
+        } => Aes70Event {
+            address: format!("Handle/{}/Status/{}", handle, status_code),
+            value: json!({
+                "handle": handle,
+                "status": status_code,
+                "parameters_len": parameters.len()
+            }),
+        },
+        OcaMessage::KeepAlive { heartbeat_ms } => Aes70Event {
+            address: "KeepAlive".to_string(),
+            value: json!({ "heartbeat_ms": heartbeat_ms }),
+        },
     }
 }
 
-// OCP.1 Parser Definitions.
-//
-// `version`, `size` and `message_count` are parsed and never read. They are
-// not dead: OCP.1 puts them on the wire ahead of the message array, so the
-// parser must consume them to reach it, and holding them is what lets a
-// malformed frame be reported rather than silently truncated.
-#[allow(dead_code)]
-struct OcaPdu<'a> {
-    version: u16,
-    size: u32,
-    message_count: u16,
-    messages: Vec<OcaMessage<'a>>,
+// ---------------------------------------------------------------- OCP.1 wire
+
+/// The byte AES70-3 puts in front of every OCP.1 PDU.
+///
+/// A reader that does not check it cannot tell a frame boundary from the
+/// middle of a payload, and will happily parse a resynchronisation attempt as
+/// a version number.
+const SYNC_VAL: u8 = 0x3B;
+
+/// The nine header bytes that follow the sync byte: version(2) size(4)
+/// type(1) count(2). PduSize counts from the first of them, so the message
+/// body is `PduSize - 9` bytes long.
+const HEADER_AFTER_SYNC: u32 = 9;
+
+/// Command and CommandRrq: size(4) handle(4) targetONo(4) methodID(4)
+/// parameterCount(1).
+const COMMAND_HEADER: u32 = 17;
+
+/// Response: size(4) handle(4) statusCode(1) parameterCount(1).
+const RESPONSE_HEADER: u32 = 10;
+
+/// Notification: size(4) targetONo(4) methodID(4) parameterCount(1)
+/// contextLength(2) emitterONo(4) eventID(4). The context bytes themselves sit
+/// between the length and the emitter and are counted on top of this.
+const NOTIFICATION_HEADER: u32 = 23;
+
+/// The PduType byte, and the message layout it selects.
+///
+/// The numbering is AES70-3's and is also the order of upstream aes70py's
+/// `PDU_TYPES` list, which is how it was checked rather than remembered.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PduType {
+    Command,
+    CommandRrq,
+    Notification,
+    Response,
+    KeepAlive,
 }
 
-// `size` is consumed for the same reason as OcaPdu's -- it delimits the
-// parameter block this struct borrows.
-#[allow(dead_code)]
-struct OcaMessage<'a> {
-    size: u32,
-    handle: u32,
-    target_ono: u32,
-    method_id: u32,
-    parameters: &'a [u8],
+impl PduType {
+    /// The byte off the wire, or `None` for a value AES70-3 does not define.
+    ///
+    /// An undefined type is refused rather than defaulted: the body layout
+    /// depends on this byte, so guessing it would read the wrong fields out of
+    /// a frame and report success.
+    fn from_wire(byte: u8) -> Option<Self> {
+        match byte {
+            0 => Some(Self::Command),
+            1 => Some(Self::CommandRrq),
+            2 => Some(Self::Notification),
+            3 => Some(Self::Response),
+            4 => Some(Self::KeepAlive),
+            _ => None,
+        }
+    }
+
+    /// The name this type is reported under.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Command => "Command",
+            Self::CommandRrq => "CommandRrq",
+            Self::Notification => "Notification",
+            Self::Response => "Response",
+            Self::KeepAlive => "KeepAlive",
+        }
+    }
 }
 
-// Inline comment: Logic for parse_message
-fn parse_message(input: &[u8]) -> IResult<&[u8], OcaMessage<'_>> {
+/// One OCP.1 PDU: the header, and the messages the count promised.
+///
+/// `version` and `size` are held rather than read, for the same reason the
+/// parser consumes them: they delimit the frame, and holding them is what lets
+/// a malformed one be reported rather than silently truncated.
+#[allow(dead_code)]
+pub struct OcaPdu<'a> {
+    pub version: u16,
+    pub size: u32,
+    pub pdu_type: PduType,
+    pub message_count: u16,
+    pub messages: Vec<OcaMessage<'a>>,
+}
+
+/// One message inside a PDU, in the shape its PduType actually has.
+///
+/// This is an enum and not a struct with optional fields because the four
+/// layouts do not overlap: a Response has no object number to leave empty, and
+/// a struct with a zeroed one reads as an object that exists.
+#[allow(dead_code)]
+pub enum OcaMessage<'a> {
+    /// Command (PduType 0) and CommandRrq (PduType 1). The two are identical
+    /// on the wire; `response_required` records which byte arrived, because
+    /// that is the only thing that distinguishes them.
+    Command {
+        size: u32,
+        handle: u32,
+        target_ono: u32,
+        /// `defLevel << 16 | methodIndex`, the two `u16`s AES70 writes as an
+        /// OcaMethodID, kept as one number so the bus address is one segment.
+        method_id: u32,
+        parameter_count: u8,
+        parameters: &'a [u8],
+        response_required: bool,
+    },
+    /// Notification (PduType 2).
+    Notification {
+        size: u32,
+        target_ono: u32,
+        method_id: u32,
+        parameter_count: u8,
+        context: &'a [u8],
+        emitter_ono: u32,
+        /// `defLevel << 16 | eventIndex`, an OcaEventID.
+        event_id: u32,
+        parameters: &'a [u8],
+    },
+    /// Response (PduType 3). No object number and no method — a response is
+    /// tied to its command by the handle alone.
+    Response {
+        size: u32,
+        handle: u32,
+        status_code: u8,
+        parameter_count: u8,
+        parameters: &'a [u8],
+    },
+    /// KeepAlive (PduType 4). The only body with no size field: AES70-3 sends
+    /// two bytes for whole seconds and four for milliseconds, and the PduSize
+    /// is what says which.
+    KeepAlive { heartbeat_ms: u32 },
+}
+
+/// A nom error that names this parser's own refusal rather than a byte count.
+fn refuse(input: &[u8]) -> nom::Err<Error<&[u8]>> {
+    nom::Err::Error(Error::new(input, ErrorKind::Verify))
+}
+
+/// `size` minus the fixed header it includes, clamped at zero.
+///
+/// A device that sends a size smaller than its own header must not underflow a
+/// `u32` into a 4-gigabyte `take`; it gets an empty parameter block instead.
+fn parameter_span(size: u32, header: u32) -> usize {
+    size.saturating_sub(header) as usize
+}
+
+/// The Command / CommandRrq body.
+fn parse_command(input: &[u8], response_required: bool) -> IResult<&[u8], OcaMessage<'_>> {
     let (input, size) = be_u32(input)?;
     let (input, handle) = be_u32(input)?;
     let (input, target_ono) = be_u32(input)?;
     let (input, method_id) = be_u32(input)?;
-
-    let param_size = if size > 16 { size - 16 } else { 0 };
-    let (input, parameters) = take(param_size)(input)?;
+    let (input, parameter_count) = be_u8(input)?;
+    let (input, parameters) = take(parameter_span(size, COMMAND_HEADER))(input)?;
 
     Ok((
         input,
-        OcaMessage {
+        OcaMessage::Command {
             size,
             handle,
             target_ono,
             method_id,
+            parameter_count,
+            parameters,
+            response_required,
+        },
+    ))
+}
+
+/// The Notification body.
+fn parse_notification(input: &[u8]) -> IResult<&[u8], OcaMessage<'_>> {
+    let (input, size) = be_u32(input)?;
+    let (input, target_ono) = be_u32(input)?;
+    let (input, method_id) = be_u32(input)?;
+    let (input, parameter_count) = be_u8(input)?;
+    let (input, context_length) = be_u16(input)?;
+    let (input, context) = take(context_length as usize)(input)?;
+    let (input, emitter_ono) = be_u32(input)?;
+    let (input, event_id) = be_u32(input)?;
+
+    // The context bytes are counted on top of the fixed header, so what is
+    // left for parameters is size - 23 - contextLength.
+    let fixed = NOTIFICATION_HEADER.saturating_add(context_length as u32);
+    let (input, parameters) = take(parameter_span(size, fixed))(input)?;
+
+    Ok((
+        input,
+        OcaMessage::Notification {
+            size,
+            target_ono,
+            method_id,
+            parameter_count,
+            context,
+            emitter_ono,
+            event_id,
             parameters,
         },
     ))
 }
 
-// Inline comment: Logic for parse_pdu
-fn parse_pdu(input: &[u8]) -> IResult<&[u8], OcaPdu<'_>> {
-    let (input, version) = be_u16(input)?;
+/// The Response body.
+fn parse_response(input: &[u8]) -> IResult<&[u8], OcaMessage<'_>> {
     let (input, size) = be_u32(input)?;
-    let (input, message_count) = be_u16(input)?;
-
-    let (input, messages) = count(parse_message, message_count as usize)(input)?;
+    let (input, handle) = be_u32(input)?;
+    let (input, status_code) = be_u8(input)?;
+    let (input, parameter_count) = be_u8(input)?;
+    let (input, parameters) = take(parameter_span(size, RESPONSE_HEADER))(input)?;
 
     Ok((
         input,
+        OcaMessage::Response {
+            size,
+            handle,
+            status_code,
+            parameter_count,
+            parameters,
+        },
+    ))
+}
+
+/// The KeepAlive body: the whole remaining body, two bytes or four.
+fn parse_keepalive(input: &[u8]) -> IResult<&[u8], OcaMessage<'_>> {
+    match input.len() {
+        2 => {
+            let (input, seconds) = be_u16(input)?;
+            Ok((
+                input,
+                OcaMessage::KeepAlive {
+                    heartbeat_ms: seconds as u32 * 1000,
+                },
+            ))
+        }
+        4 => {
+            let (input, millis) = be_u32(input)?;
+            Ok((input, OcaMessage::KeepAlive {
+                heartbeat_ms: millis,
+            }))
+        }
+        _ => Err(refuse(input)),
+    }
+}
+
+/// Read one OCP.1 PDU, and hand back whatever followed it in the buffer.
+///
+/// The remainder is returned rather than ignored because PduSize delimits the
+/// frame exactly, so two PDUs arriving in one TCP read are two parses and not
+/// one truncated one.
+pub fn parse_pdu(input: &[u8]) -> IResult<&[u8], OcaPdu<'_>> {
+    let (input, _) = tag([SYNC_VAL])(input)?;
+    let (input, version) = be_u16(input)?;
+    let (input, size) = be_u32(input)?;
+    let (input, type_byte) = be_u8(input)?;
+    let pdu_type = PduType::from_wire(type_byte).ok_or_else(|| refuse(input))?;
+    let (input, message_count) = be_u16(input)?;
+
+    // PduSize counts the nine header bytes after the sync byte; a frame that
+    // claims less than its own header is refused rather than clamped, because
+    // clamping would turn a corrupt length into a successful short read.
+    let body_len = size
+        .checked_sub(HEADER_AFTER_SYNC)
+        .ok_or_else(|| refuse(input))? as usize;
+    let (rest, body) = take(body_len)(input)?;
+
+    let mut messages = Vec::with_capacity(message_count as usize);
+    let mut cursor = body;
+
+    if pdu_type == PduType::KeepAlive {
+        // AES70-3 allows exactly one heartbeat per KeepAlive PDU.
+        if message_count != 1 {
+            return Err(refuse(body));
+        }
+        let (next, message) = parse_keepalive(cursor)?;
+        cursor = next;
+        messages.push(message);
+    } else {
+        for _ in 0..message_count {
+            let (next, message) = match pdu_type {
+                PduType::Command => parse_command(cursor, false)?,
+                PduType::CommandRrq => parse_command(cursor, true)?,
+                PduType::Notification => parse_notification(cursor)?,
+                PduType::Response => parse_response(cursor)?,
+                PduType::KeepAlive => unreachable!("handled above"),
+            };
+            cursor = next;
+            messages.push(message);
+        }
+    }
+
+    // The body is exactly as long as the header said. Leftovers mean the
+    // messages disagree with the count or the sizes, and a parser that
+    // returned anyway would hand a partial reading upward as a whole PDU.
+    if !cursor.is_empty() {
+        return Err(refuse(cursor));
+    }
+
+    Ok((
+        rest,
         OcaPdu {
             version,
             size,
+            pdu_type,
             message_count,
             messages,
         },
     ))
+}
+
+/// Build one CommandRrq PDU: the smallest thing that makes this crate's reader
+/// checkable against a live device rather than only against a constant.
+///
+/// This is the ONLY thing in this crate that writes to the wire, and it exists
+/// for `self_test`'s `Depth::Device` tier — a reader that can never ask a
+/// question can never be graded against an answer, so the Device tier stayed
+/// permanently unused. It is not a controller: it sends one command shape and
+/// owns no session, no handle allocation and no retry. PLAN-662.01.
+///
+/// Its output is asserted byte-for-byte against a frame the vendored upstream
+/// aes70py encoded, so the writer and the reader cannot drift into agreeing
+/// with each other and disagreeing with AES70-3 — which is the exact failure
+/// the hand-built fixture caused.
+pub fn encode_command_rrq(
+    handle: u32,
+    target_ono: u32,
+    method_id: u32,
+    parameters: &[u8],
+) -> Vec<u8> {
+    let message_size = COMMAND_HEADER + parameters.len() as u32;
+    let pdu_size = HEADER_AFTER_SYNC + message_size;
+
+    let mut out = Vec::with_capacity(1 + pdu_size as usize);
+    out.push(SYNC_VAL);
+    out.extend_from_slice(&1u16.to_be_bytes()); // ProtocolVersion
+    out.extend_from_slice(&pdu_size.to_be_bytes());
+    out.push(1); // PduType: CommandRrq
+    out.extend_from_slice(&1u16.to_be_bytes()); // MessageCount
+    out.extend_from_slice(&message_size.to_be_bytes());
+    out.extend_from_slice(&handle.to_be_bytes());
+    out.extend_from_slice(&target_ono.to_be_bytes());
+    out.extend_from_slice(&method_id.to_be_bytes());
+    out.push(u8::from(!parameters.is_empty()));
+    out.extend_from_slice(parameters);
+    out
+}
+
+/// Read one OCP.1 PDU for `crate::self_test` and say what came out of it.
+///
+/// It lives here rather than in `ocp1`, which is behind the `python` feature:
+/// `self_test` is not, so a `self_test` that reached into `ocp1` made the
+/// crate fail to compile in its own default configuration. That break was
+/// invisible from the `Core` workspace, which turns the feature on and unifies
+/// it across the graph, and is what `cargo test -p apkaudio-aes70` hit.
+/// PLAN-662.01.
+///
+/// It asserts the VALUES and not merely that parsing returned. `parse_pdu`
+/// already guarantees the message count matches, so checking that would be
+/// checking the parser's own loop; what is worth checking is that the object
+/// number and method this crate reads out of a real frame are the ones that
+/// were on the wire.
+pub(crate) fn self_test_parse_command(
+    pdu: &[u8],
+    expect_ono: u32,
+    expect_method: u32,
+) -> Result<(), String> {
+    let (rest, parsed) = parse_pdu(pdu).map_err(|e| format!("{e:?}"))?;
+    if !rest.is_empty() {
+        return Err(format!("{} trailing bytes after one PDU", rest.len()));
+    }
+    if parsed.message_count != 1 {
+        return Err(format!(
+            "the header said {} messages, not 1",
+            parsed.message_count
+        ));
+    }
+    match parsed.messages.first() {
+        Some(OcaMessage::Command {
+            target_ono,
+            method_id,
+            ..
+        }) => {
+            if *target_ono != expect_ono {
+                return Err(format!(
+                    "the target object number came back as {target_ono:#x}, not {expect_ono:#x}"
+                ));
+            }
+            if *method_id != expect_method {
+                return Err(format!(
+                    "the method id came back as {method_id:#x}, not {expect_method:#x}"
+                ));
+            }
+            Ok(())
+        }
+        Some(_) => Err(format!(
+            "the PDU carried a {} where a command was expected",
+            parsed.pdu_type.as_str()
+        )),
+        None => Err("the PDU carried no messages".to_string()),
+    }
+}
+
+/// The same, for a Response — which has a handle and a status and no object.
+pub(crate) fn self_test_parse_response(
+    pdu: &[u8],
+    expect_handle: u32,
+    expect_status: u8,
+    expect_parameter_bytes: usize,
+) -> Result<(), String> {
+    let (rest, parsed) = parse_pdu(pdu).map_err(|e| format!("{e:?}"))?;
+    if !rest.is_empty() {
+        return Err(format!("{} trailing bytes after one PDU", rest.len()));
+    }
+    if parsed.message_count != 1 {
+        return Err(format!(
+            "the header said {} messages, not 1",
+            parsed.message_count
+        ));
+    }
+    match parsed.messages.first() {
+        Some(OcaMessage::Response {
+            handle,
+            status_code,
+            parameters,
+            ..
+        }) => {
+            if *handle != expect_handle {
+                return Err(format!(
+                    "the handle came back as {handle}, not {expect_handle}"
+                ));
+            }
+            if *status_code != expect_status {
+                return Err(format!(
+                    "the status came back as {status_code}, not {expect_status}"
+                ));
+            }
+            if parameters.len() != expect_parameter_bytes {
+                return Err(format!(
+                    "the response carried {} parameter bytes, not {expect_parameter_bytes}",
+                    parameters.len()
+                ));
+            }
+            Ok(())
+        }
+        Some(_) => Err(format!(
+            "the PDU carried a {} where a response was expected",
+            parsed.pdu_type.as_str()
+        )),
+        None => Err("the PDU carried no messages".to_string()),
+    }
+}
+
+/// A frame whose SyncVal is not `0x3B` is refused.
+///
+/// Handed a frame this parser otherwise accepts, so the corrupted byte is the
+/// only thing that can account for the refusal. Without it, "rejected" would
+/// be satisfied by a parser that simply ran off the end of the buffer — which
+/// is what the eight-byte reader did, and why it looked like it was checking.
+pub(crate) fn self_test_sync_is_enforced(good_pdu: &[u8]) -> Result<(), String> {
+    if parse_pdu(good_pdu).is_err() {
+        return Err("the reference frame does not parse, so this proves nothing".to_string());
+    }
+    let mut corrupted = good_pdu.to_vec();
+    corrupted[0] = 0x00;
+    if parse_pdu(&corrupted).is_ok() {
+        return Err("a frame with no SyncVal in front of it was parsed anyway".to_string());
+    }
+    Ok(())
 }
 
 #[cfg(feature = "python")]
@@ -164,137 +636,370 @@ pub mod ocp1;
 
 #[cfg(test)]
 mod tests {
-    //! The first tests this crate has ever had, and they PIN what the parser
-    //! does rather than certify that it is right.
+    //! ⚠️ EVERY FRAME BELOW IS CAPTURED OR THIRD-PARTY. NONE IS HAND-BUILT.
     //!
-    //! ⚠️ THE HEADER LAYOUT BELOW HAS NEVER BEEN CHECKED AGAINST A DEVICE.
-    //! `parse_pdu` consumes 8 bytes of header — `u16` version, `u32` size,
-    //! `u16` message count — and AES70-3's OCP.1 message header is 10: a
-    //! 1-byte SyncVal (`0x3B`) in front and a 1-byte PduType between the size
-    //! and the count. If that reading is right, this parser is offset by two
-    //! bytes against every real frame and no test written from the source can
-    //! discover it. That is the failure PLAN-258.01 names — *a parser written
-    //! from a struct definition rather than from a captured message is a guess
-    //! with good sources* — and correcting it without a capture would only
-    //! replace one guess with another.
+    //! The tests this replaced built their own frames with a `pdu()` helper
+    //! that wrote the same eight-byte header the parser read, so the suite
+    //! graded the parser against its own misunderstanding and was green for
+    //! the crate's whole life. That is the defect PLAN-662.01 names, and a
+    //! fixture written here by hand would recreate it exactly.
     //!
-    //! So these tests are the floor, not the ceiling: they fix the crate's
-    //! current behaviour so that the day someone puts a real OCA device on the
-    //! bench, the disagreement shows up as a diff instead of as silence.
+    //! Provenance, so the next session can regenerate rather than trust:
+    //!
+    //! * `CMD_*` and `THREE_COMMANDS` were encoded by the vendored upstream
+    //!   aes70py at commit `b01eee8` (`upstream.json`), whose `encode_message`
+    //!   writes the sync byte, the version, the size, the PduType and the
+    //!   count. Nothing here chose a header byte.
+    //! * `RSP_*` came off a TCP socket on 127.0.0.1:50014 from
+    //!   `APK:DOCKERS/PROTOCOL:DEV:AES70/aes70_device.py`, which writes the
+    //!   OCP.1 field widths out of AES70-3 and refuses to import aes70py — so
+    //!   the requests and the responses agree without sharing a codec.
+    //! * `NOTIFICATION` was laid out field by field from upstream's own
+    //!   `Notification.decode_from` and then read back by upstream's
+    //!   `decode_message`; upstream's Notification ENCODER is broken (it reads
+    //!   `event.emitter_o_no` where its own type defines `EmitterONo`), which
+    //!   is why that one frame is constructed rather than encoded.
+    //! * `KEEPALIVE_*` were encoded by upstream's `KeepAlive.encode_to`.
+    //!
+    //! No AES70 hardware answered any of this. DONE-PLAN-578.01 established
+    //! that nothing on this bench speaks OCP.1, and the device above is the
+    //! fixture it built. These frames are a spec-conformant bench, not a
+    //! conformance certificate against a shipping product.
 
     use super::*;
 
-    /// An OCP.1 message: `size`, `handle`, `target_ono`, `method_id`, params.
-    fn message(handle: u32, ono: u32, method: u32, parameters: &[u8]) -> Vec<u8> {
-        let mut out = Vec::new();
-        out.extend_from_slice(&(16u32 + parameters.len() as u32).to_be_bytes());
-        out.extend_from_slice(&handle.to_be_bytes());
-        out.extend_from_slice(&ono.to_be_bytes());
-        out.extend_from_slice(&method.to_be_bytes());
-        out.extend_from_slice(parameters);
-        out
-    }
+    /// CommandRrq, GetModelDescription on OcaDeviceManager (ONo 1),
+    /// methodID {3, 6}, handle 7, no parameters. 27 bytes.
+    const CMD_GET_MODEL_DESCRIPTION: &[u8] = &[
+        0x3b, 0x00, 0x01, 0x00, 0x00, 0x00, 0x1a, 0x01, 0x00, 0x01, 0x00, 0x00,
+        0x00, 0x11, 0x00, 0x00, 0x00, 0x07, 0x00, 0x00, 0x00, 0x01, 0x00, 0x03,
+        0x00, 0x06, 0x00,
+    ];
 
-    /// A PDU as this parser reads one: version, size, count, then the messages.
-    fn pdu(version: u16, messages: &[Vec<u8>]) -> Vec<u8> {
-        let body: Vec<u8> = messages.concat();
-        let mut out = Vec::new();
-        out.extend_from_slice(&version.to_be_bytes());
-        out.extend_from_slice(&(8u32 + body.len() as u32).to_be_bytes());
-        out.extend_from_slice(&(messages.len() as u16).to_be_bytes());
-        out.extend_from_slice(&body);
-        out
+    /// The device's answer to it: handle 7, status OK, one parameter holding
+    /// three OcaStrings — "APK.audio", "Bench Fixture", "1.0.0". 53 bytes.
+    const RSP_MODEL_DESCRIPTION: &[u8] = &[
+        0x3b, 0x00, 0x01, 0x00, 0x00, 0x00, 0x34, 0x03, 0x00, 0x01, 0x00, 0x00,
+        0x00, 0x2b, 0x00, 0x00, 0x00, 0x07, 0x00, 0x01, 0x00, 0x09, 0x41, 0x50,
+        0x4b, 0x2e, 0x61, 0x75, 0x64, 0x69, 0x6f, 0x00, 0x0d, 0x42, 0x65, 0x6e,
+        0x63, 0x68, 0x20, 0x46, 0x69, 0x78, 0x74, 0x75, 0x72, 0x65, 0x00, 0x05,
+        0x31, 0x2e, 0x30, 0x2e, 0x30,
+    ];
+
+    /// GetRole on block member ONo 101: handle 9, status OK, one OcaString
+    /// "Gain". 26 bytes — the shortest response that still carries a payload.
+    const RSP_GET_ROLE: &[u8] = &[
+        0x3b, 0x00, 0x01, 0x00, 0x00, 0x00, 0x19, 0x03, 0x00, 0x01, 0x00, 0x00,
+        0x00, 0x10, 0x00, 0x00, 0x00, 0x09, 0x00, 0x01, 0x00, 0x04, 0x47, 0x61,
+        0x69, 0x6e,
+    ];
+
+    /// The device refusing a method it does not implement: handle 12, status 2
+    /// (OCASTATUS_NOT_IMPLEMENTED), no parameters. 20 bytes, and the case
+    /// where `size` equals the response header exactly.
+    const RSP_NOT_IMPLEMENTED: &[u8] = &[
+        0x3b, 0x00, 0x01, 0x00, 0x00, 0x00, 0x13, 0x03, 0x00, 0x01, 0x00, 0x00,
+        0x00, 0x0a, 0x00, 0x00, 0x00, 0x0c, 0x02, 0x00,
+    ];
+
+    /// Three CommandRrqs in one PDU, encoded by upstream in a single call.
+    /// Handles 1/2/3, ONos 10/20/30, 0/1/3 parameter bytes. 65 bytes.
+    const THREE_COMMANDS: &[u8] = &[
+        0x3b, 0x00, 0x01, 0x00, 0x00, 0x00, 0x40, 0x01, 0x00, 0x03, 0x00, 0x00,
+        0x00, 0x11, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x0a, 0x00, 0x01,
+        0x00, 0x05, 0x00, 0x00, 0x00, 0x00, 0x12, 0x00, 0x00, 0x00, 0x02, 0x00,
+        0x00, 0x00, 0x14, 0x00, 0x03, 0x00, 0x04, 0x01, 0xaa, 0x00, 0x00, 0x00,
+        0x14, 0x00, 0x00, 0x00, 0x03, 0x00, 0x00, 0x00, 0x1e, 0x00, 0x04, 0x00,
+        0x01, 0x01, 0xbb, 0xcc, 0xdd,
+    ];
+
+    /// Notification on ONo 100, method {5,1}, emitter ONo 101, event {5,1},
+    /// two context bytes. 35 bytes.
+    const NOTIFICATION: &[u8] = &[
+        0x3b, 0x00, 0x01, 0x00, 0x00, 0x00, 0x22, 0x02, 0x00, 0x01, 0x00, 0x00,
+        0x00, 0x19, 0x00, 0x00, 0x00, 0x64, 0x00, 0x05, 0x00, 0x01, 0x00, 0x00,
+        0x02, 0xaa, 0xbb, 0x00, 0x00, 0x00, 0x65, 0x00, 0x05, 0x00, 0x01,
+    ];
+
+    /// KeepAlive carrying whole seconds: 5 s as a `u16`. 12 bytes.
+    const KEEPALIVE_SECONDS: &[u8] = &[
+        0x3b, 0x00, 0x01, 0x00, 0x00, 0x00, 0x0b, 0x04, 0x00, 0x01, 0x00, 0x05,
+    ];
+
+    /// KeepAlive carrying milliseconds: 1500 ms as a `u32`, because it is not
+    /// a whole second. 14 bytes — the same PduType with a different body width.
+    const KEEPALIVE_MILLIS: &[u8] = &[
+        0x3b, 0x00, 0x01, 0x00, 0x00, 0x00, 0x0d, 0x04, 0x00, 0x01, 0x00, 0x00,
+        0x05, 0xdc,
+    ];
+
+    #[test]
+    fn the_header_is_ten_bytes_with_a_sync_val_and_a_pdu_type() {
+        let (rest, pdu) = parse_pdu(CMD_GET_MODEL_DESCRIPTION).expect("a real frame parses");
+
+        assert!(rest.is_empty());
+        assert_eq!(CMD_GET_MODEL_DESCRIPTION[0], SYNC_VAL, "byte 0 is the SyncVal");
+        assert_eq!(pdu.version, 1, "the version is bytes 1..3, behind the sync byte");
+        assert_eq!(pdu.pdu_type, PduType::CommandRrq, "byte 7 is the PduType");
+        assert_eq!(pdu.message_count, 1, "the count is bytes 8..10, behind the type");
+        assert_eq!(
+            pdu.size as usize,
+            CMD_GET_MODEL_DESCRIPTION.len() - 1,
+            "PduSize excludes the sync byte and nothing else"
+        );
     }
 
     #[test]
-    fn one_message_round_trips_out_of_a_frame() {
-        let frame = pdu(1, &[message(0x1122_3344, 0x0A, 0x0004_0005, &[0xDE, 0xAD, 0xBE, 0xEF])]);
-        let (rest, parsed) = parse_pdu(&frame).expect("a well-formed frame parses");
+    fn a_real_command_frame_round_trips_to_its_object_and_method() {
+        let (_, pdu) = parse_pdu(CMD_GET_MODEL_DESCRIPTION).unwrap();
+        match &pdu.messages[0] {
+            OcaMessage::Command {
+                handle,
+                target_ono,
+                method_id,
+                parameter_count,
+                parameters,
+                response_required,
+                ..
+            } => {
+                assert_eq!(*handle, 7);
+                assert_eq!(*target_ono, 1, "OcaDeviceManager");
+                assert_eq!(*method_id, 0x0003_0006, "GetModelDescription is {{3, 6}}");
+                assert_eq!(*parameter_count, 0);
+                assert!(parameters.is_empty());
+                assert!(*response_required, "PduType 1 is CommandRrq");
+            }
+            _ => panic!("a CommandRrq frame did not parse as a command"),
+        }
+    }
 
-        assert!(rest.is_empty(), "the whole frame is consumed");
-        assert_eq!(parsed.version, 1);
-        assert_eq!(parsed.message_count, 1);
-        assert_eq!(parsed.size as usize, frame.len());
-        assert_eq!(parsed.messages.len(), 1);
+    #[test]
+    fn a_real_response_frame_round_trips_to_its_handle_and_status() {
+        let (rest, pdu) = parse_pdu(RSP_MODEL_DESCRIPTION).expect("a captured response parses");
 
-        let m = &parsed.messages[0];
-        assert_eq!(m.handle, 0x1122_3344);
-        assert_eq!(m.target_ono, 0x0A);
-        assert_eq!(m.method_id, 0x0004_0005);
-        assert_eq!(m.parameters, &[0xDE, 0xAD, 0xBE, 0xEF]);
+        assert!(rest.is_empty());
+        assert_eq!(pdu.pdu_type, PduType::Response);
+        assert_eq!(pdu.message_count, 1);
+        match &pdu.messages[0] {
+            OcaMessage::Response {
+                handle,
+                status_code,
+                parameter_count,
+                parameters,
+                ..
+            } => {
+                assert_eq!(*handle, 7, "it answers the command with handle 7");
+                assert_eq!(*status_code, 0, "OCASTATUS_OK");
+                assert_eq!(*parameter_count, 1);
+                // Three OcaStrings: 2+9, 2+13, 2+5.
+                assert_eq!(parameters.len(), 33);
+                assert_eq!(&parameters[0..2], &[0x00, 0x09], "the first is 9 codepoints");
+                assert_eq!(&parameters[2..11], b"APK.audio");
+            }
+            _ => panic!("a Response frame did not parse as a response"),
+        }
+    }
+
+    #[test]
+    fn a_response_is_not_read_as_a_command() {
+        // This is the assertion the old suite could not make. A Command-shaped
+        // reader takes a Response's statusCode and parameterCount and the first
+        // two payload bytes as an object number -- here that would be
+        // 0x00010009 -- and the four bytes after it as a method id, which would
+        // be the ASCII of "APK.". Nothing about that fails; it just reports an
+        // object that does not exist.
+        let (_, pdu) = parse_pdu(RSP_MODEL_DESCRIPTION).unwrap();
+        assert!(
+            matches!(pdu.messages[0], OcaMessage::Response { .. }),
+            "the PduType byte, not a fixed layout, chose the body parser"
+        );
+        let event = event_for(&pdu.messages[0]);
+        assert_eq!(event.address, "Handle/7/Status/0");
+        assert_ne!(
+            event.address, "ONO/65545/Method/1095041070",
+            "the Command-shaped misreading of this exact frame"
+        );
+    }
+
+    #[test]
+    fn a_response_whose_size_is_its_header_alone_carries_no_parameters() {
+        // `size == 10` is the branch that would underflow if it were
+        // subtracted blind; a device saying NOT_IMPLEMENTED must not panic the
+        // agent. This frame is the device actually doing it.
+        let (_, pdu) = parse_pdu(RSP_NOT_IMPLEMENTED).unwrap();
+        match &pdu.messages[0] {
+            OcaMessage::Response {
+                handle,
+                status_code,
+                parameters,
+                ..
+            } => {
+                assert_eq!(*handle, 12);
+                assert_eq!(*status_code, 2, "OCASTATUS_NOT_IMPLEMENTED");
+                assert!(parameters.is_empty());
+            }
+            _ => panic!("not a response"),
+        }
+    }
+
+    #[test]
+    fn a_short_response_keeps_its_own_payload() {
+        let (_, pdu) = parse_pdu(RSP_GET_ROLE).unwrap();
+        match &pdu.messages[0] {
+            OcaMessage::Response {
+                handle, parameters, ..
+            } => {
+                assert_eq!(*handle, 9);
+                assert_eq!(parameters.len(), 6, "an OcaString of 4 codepoints");
+                assert_eq!(&parameters[2..], b"Gain");
+            }
+            _ => panic!("not a response"),
+        }
     }
 
     #[test]
     fn the_address_on_the_bus_is_built_from_the_object_and_the_method() {
-        let frame = pdu(1, &[message(7, 4097, 66, &[0x01])]);
-        let (_, parsed) = parse_pdu(&frame).unwrap();
-        let event = event_for(&parsed.messages[0]);
+        let (_, pdu) = parse_pdu(CMD_GET_MODEL_DESCRIPTION).unwrap();
+        let event = event_for(&pdu.messages[0]);
 
         // This string is the crate's wire contract; a subscriber matches on it.
-        assert_eq!(event.address, "ONO/4097/Method/66");
+        assert_eq!(event.address, "ONO/1/Method/196614");
         assert_eq!(event.value["handle"], 7);
-        assert_eq!(event.value["parameters_len"], 1);
+        assert_eq!(event.value["parameters_len"], 0);
     }
 
     #[test]
     fn several_messages_in_one_frame_stay_in_order_and_keep_their_own_parameters() {
-        let frame = pdu(
-            1,
-            &[
-                message(1, 10, 100, &[]),
-                message(2, 20, 200, &[0xAA]),
-                message(3, 30, 300, &[0xBB, 0xCC, 0xDD]),
-            ],
-        );
-        let (rest, parsed) = parse_pdu(&frame).unwrap();
+        let (rest, pdu) = parse_pdu(THREE_COMMANDS).expect("a three-message frame parses");
 
         assert!(rest.is_empty());
-        assert_eq!(parsed.messages.len(), 3);
-        let widths: Vec<usize> = parsed.messages.iter().map(|m| m.parameters.len()).collect();
+        assert_eq!(pdu.message_count, 3);
+        assert_eq!(pdu.messages.len(), 3);
+
+        let widths: Vec<usize> = pdu
+            .messages
+            .iter()
+            .map(|m| match m {
+                OcaMessage::Command { parameters, .. } => parameters.len(),
+                _ => panic!("not a command"),
+            })
+            .collect();
         assert_eq!(widths, vec![0, 1, 3]);
-        let handles: Vec<u32> = parsed.messages.iter().map(|m| m.handle).collect();
+
+        let handles: Vec<u32> = pdu
+            .messages
+            .iter()
+            .map(|m| match m {
+                OcaMessage::Command { handle, .. } => *handle,
+                _ => panic!("not a command"),
+            })
+            .collect();
         assert_eq!(handles, vec![1, 2, 3]);
     }
 
     #[test]
-    fn a_message_whose_size_is_the_header_alone_carries_no_parameters() {
-        // `size <= 16` is the branch that would underflow if it were subtracted
-        // blind; a device that sends 0 must not panic the agent.
-        let mut body = 0u32.to_be_bytes().to_vec(); // size = 0, not 16
-        body.extend_from_slice(&1u32.to_be_bytes());
-        body.extend_from_slice(&2u32.to_be_bytes());
-        body.extend_from_slice(&3u32.to_be_bytes());
-        let frame = pdu(1, &[body]);
+    fn a_notification_reports_its_emitter_and_event_not_its_target_and_method() {
+        let (rest, pdu) = parse_pdu(NOTIFICATION).expect("a notification frame parses");
 
-        let (_, parsed) = parse_pdu(&frame).expect("a zero size is clamped, not subtracted");
-        assert!(parsed.messages[0].parameters.is_empty());
+        assert!(rest.is_empty());
+        assert_eq!(pdu.pdu_type, PduType::Notification);
+        match &pdu.messages[0] {
+            OcaMessage::Notification {
+                target_ono,
+                method_id,
+                context,
+                emitter_ono,
+                event_id,
+                parameters,
+                ..
+            } => {
+                assert_eq!(*target_ono, 100);
+                assert_eq!(*method_id, 0x0005_0001);
+                assert_eq!(*context, &[0xAA, 0xBB]);
+                assert_eq!(*emitter_ono, 101, "the object that raised it");
+                assert_eq!(*event_id, 0x0005_0001);
+                assert!(parameters.is_empty());
+            }
+            _ => panic!("not a notification"),
+        }
+
+        // The address is the EMITTER, which is not the target: a subscriber
+        // watching ONo 100 must not be handed ONo 101's event under 100.
+        let event = event_for(&pdu.messages[0]);
+        assert_eq!(event.address, "ONO/101/Event/327681");
+    }
+
+    #[test]
+    fn a_keepalive_carries_seconds_or_milliseconds_and_both_come_back_in_ms() {
+        for (frame, expected) in [(KEEPALIVE_SECONDS, 5000u32), (KEEPALIVE_MILLIS, 1500)] {
+            let (rest, pdu) = parse_pdu(frame).expect("a keepalive frame parses");
+            assert!(rest.is_empty());
+            assert_eq!(pdu.pdu_type, PduType::KeepAlive);
+            match &pdu.messages[0] {
+                OcaMessage::KeepAlive { heartbeat_ms } => assert_eq!(*heartbeat_ms, expected),
+                _ => panic!("not a keepalive"),
+            }
+        }
+    }
+
+    #[test]
+    fn a_frame_with_a_wrong_sync_byte_is_refused() {
+        // The frame is one this parser accepts, so the corrupted byte is the
+        // only thing that can account for the refusal.
+        assert_eq!(self_test_sync_is_enforced(CMD_GET_MODEL_DESCRIPTION), Ok(()));
+        assert_eq!(self_test_sync_is_enforced(RSP_MODEL_DESCRIPTION), Ok(()));
+    }
+
+    #[test]
+    fn an_undefined_pdu_type_is_refused_rather_than_guessed() {
+        let mut bad = CMD_GET_MODEL_DESCRIPTION.to_vec();
+        bad[7] = 0x09; // AES70-3 defines 0..=4
+        assert!(parse_pdu(&bad).is_err(), "PduType 9 was given a body layout");
     }
 
     #[test]
     fn a_truncated_frame_is_an_error_and_not_a_short_read() {
-        let frame = pdu(1, &[message(1, 2, 3, &[0x01, 0x02, 0x03, 0x04])]);
-        for cut in [1usize, 4, 7, 9, 15, frame.len() - 1] {
+        for cut in [1usize, 4, 7, 9, 15, RSP_MODEL_DESCRIPTION.len() - 1] {
             assert!(
-                parse_pdu(&frame[..cut]).is_err(),
+                parse_pdu(&RSP_MODEL_DESCRIPTION[..cut]).is_err(),
                 "{cut} bytes of a {}-byte frame parsed as if it were whole",
-                frame.len()
+                RSP_MODEL_DESCRIPTION.len()
             );
         }
     }
 
     #[test]
     fn a_count_larger_than_the_frame_fails_rather_than_returning_what_fitted() {
-        // The header claims three messages and the frame carries one. A parser
-        // that returned the one it found would hand a partial reading upward as
-        // though it were the whole PDU.
-        let one = message(1, 2, 3, &[]);
-        let mut frame = Vec::new();
-        frame.extend_from_slice(&1u16.to_be_bytes());
-        frame.extend_from_slice(&(8u32 + one.len() as u32).to_be_bytes());
-        frame.extend_from_slice(&3u16.to_be_bytes());
-        frame.extend_from_slice(&one);
+        // The header claims three messages and the body carries one. A parser
+        // that returned the one it found would hand a partial reading upward
+        // as though it were the whole PDU.
+        let mut bad = CMD_GET_MODEL_DESCRIPTION.to_vec();
+        bad[8] = 0x00;
+        bad[9] = 0x03;
+        assert!(parse_pdu(&bad).is_err());
+    }
 
-        assert!(parse_pdu(&frame).is_err());
+    #[test]
+    fn a_pdu_size_smaller_than_its_own_header_is_refused() {
+        let mut bad = CMD_GET_MODEL_DESCRIPTION.to_vec();
+        bad[3..7].copy_from_slice(&4u32.to_be_bytes()); // less than the 9 it must be
+        assert!(parse_pdu(&bad).is_err());
+    }
+
+    #[test]
+    fn two_pdus_in_one_read_are_two_parses() {
+        // A TCP read is not a frame. PduSize delimits one exactly, so the
+        // second frame comes back as the remainder instead of being lost.
+        let mut both = CMD_GET_MODEL_DESCRIPTION.to_vec();
+        both.extend_from_slice(RSP_MODEL_DESCRIPTION);
+
+        let (rest, first) = parse_pdu(&both).expect("the first frame parses");
+        assert_eq!(first.pdu_type, PduType::CommandRrq);
+        assert_eq!(rest.len(), RSP_MODEL_DESCRIPTION.len());
+
+        let (rest, second) = parse_pdu(rest).expect("the second frame parses");
+        assert_eq!(second.pdu_type, PduType::Response);
+        assert!(rest.is_empty());
     }
 
     #[test]
@@ -302,15 +1007,57 @@ mod tests {
         assert!(parse_pdu(&[]).is_err());
     }
 
-    /// The layout this parser implements, written down so the discrepancy the
-    /// module note describes is a checkable claim rather than a memory.
     #[test]
-    fn the_header_this_parser_reads_is_eight_bytes_and_is_unverified() {
-        let frame = pdu(2, &[message(0, 0, 0, &[])]);
-        let (_, parsed) = parse_pdu(&frame).unwrap();
-        assert_eq!(parsed.version, 2, "version is the FIRST two bytes — no SyncVal ahead of it");
-        assert_eq!(&frame[0..2], &2u16.to_be_bytes(), "and nothing precedes it on the wire");
-        assert_eq!(parsed.message_count, 1, "the count sits at byte 6 — no PduType ahead of it");
+    fn our_encoder_reproduces_the_upstream_frame_byte_for_byte() {
+        // The strongest check available without hardware: a frame this crate
+        // builds must equal one the vendored upstream aes70py built, field for
+        // field, with neither having seen the other.
+        let ours = encode_command_rrq(7, 1, 0x0003_0006, &[]);
+        assert_eq!(
+            ours, CMD_GET_MODEL_DESCRIPTION,
+            "this crate's encoder and upstream aes70py disagree about the wire"
+        );
+    }
+
+    #[test]
+    fn what_this_crate_writes_it_can_read_back() {
+        let frame = encode_command_rrq(0x1122_3344, 0x64, 0x0004_0001, &[0xAA, 0xBB]);
+        let (rest, pdu) = parse_pdu(&frame).expect("our own frame parses");
+        assert!(rest.is_empty());
+        assert_eq!(pdu.pdu_type, PduType::CommandRrq);
+        match &pdu.messages[0] {
+            OcaMessage::Command {
+                handle,
+                target_ono,
+                method_id,
+                parameter_count,
+                parameters,
+                ..
+            } => {
+                assert_eq!(*handle, 0x1122_3344);
+                assert_eq!(*target_ono, 0x64);
+                assert_eq!(*method_id, 0x0004_0001);
+                assert_eq!(*parameter_count, 1);
+                assert_eq!(*parameters, &[0xAA, 0xBB]);
+            }
+            _ => panic!("not a command"),
+        }
+    }
+
+    #[test]
+    fn the_self_test_helpers_agree_with_the_frames_they_are_given() {
+        assert_eq!(
+            self_test_parse_command(CMD_GET_MODEL_DESCRIPTION, 1, 0x0003_0006),
+            Ok(())
+        );
+        assert_eq!(
+            self_test_parse_response(RSP_MODEL_DESCRIPTION, 7, 0, 33),
+            Ok(())
+        );
+        // And they say what is wrong rather than merely failing.
+        assert!(self_test_parse_command(RSP_MODEL_DESCRIPTION, 1, 1)
+            .unwrap_err()
+            .contains("Response"));
     }
 }
 
