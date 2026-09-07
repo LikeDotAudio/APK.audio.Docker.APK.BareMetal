@@ -4,7 +4,7 @@
     "description": {
       "En": "🎯 Participate in or serve the PTP domain; discipline the system clock from it."
     },
-    "implements": "APK:BareMetal/backend/ComProtocols/apkaudio-ptp/src/agent.rs",
+    "implements": "APK:DOCKERS/APK:BareMetal/CLOCK/CLOCK:PTP/src/agent.rs",
     "behavior": {
       "overflow_ns": "auto"
     },

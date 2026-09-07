@@ -31,8 +31,10 @@ or line count or test count, it is:
 | It publishes on the bus in a shipping path | Same. **Move it.** |
 | None of the above | It is still research. It stays. |
 
-Rust crates leave to `backend/ComProtocols/` and become workspace members, which
-is what puts them inside the `comprotocols` lane.
+Rust crates leave to a family folder at the node root — `Protocol/`, `AUDIO/`,
+`CLOCK/` or a `Discovery:` sibling — and become workspace members, which is what
+puts them inside the `comprotocols` lane. Six vendor crates are members without
+leaving; `Cargo.toml`'s `members` list is the record, not this sentence.
 
 ## The lane that enforces this
 
@@ -80,7 +82,7 @@ which is the failure its own comment had predicted in writing and nothing had no
 |---|---|---|
 | `kiCad/` | none, **now** | **Stays.** `Research/Node rendering - ki cad/` is what is left after `spice_engine` moved out on 2026-09-05, and it is research by the rule: `.cir` netlists, saved `.htm` pages and a scratch `generate_matrix.js`. Nothing names it. |
 | `Google/Chromecast` | none | **Stays.** 2,055 lines and 16 tests, but no lane, no workspace membership, no caller — research by the rule above. See the note below and PLAN-142.02. |
-| `Apple/Discovery:AppleTV` | none | **Stays.** A five-file Rust crate with a `Cargo.toml` and a `config.ini`, not a workspace member. Same shape as the Chromecast case: there is also a shipping `Protocol-AppleTV` crate under `backend/ComProtocols/`. |
+| `Apple/Discovery:AppleTV` | none | **Stays.** A five-file Rust crate with a `Cargo.toml` and a `config.ini`, not a workspace member. Same shape as the Chromecast case: the shipping crate is `apkaudio-appletv`, and it is this directory. |
 | `NDI/` | none | **Stays.** A ten-file Rust crate — `discovery.rs`, `access.rs`, `validate.rs` — with its own `Cargo.lock`, so it is built alone rather than as a workspace member. Newest arrival. |
 | `PI/` | none | **Stays.** Not in this table until 2026-09-05 — it arrived while the count above said eight, which is the drift this file no longer tries to track by hand. |
 
@@ -97,8 +99,8 @@ The lane counts; this table only explains.
 
 ## Two Chromecast implementations, on two different topic roots
 
-`backend/ComProtocols/apkaudio-ChromeCast` (1,174 lines, workspace member, in
-the `comprotocols` lane) publishes under:
+`Google/Discovery:ChromeCast` (crate `apkaudio-chromecast`, 1,174 lines,
+workspace member, in the `comprotocols` lane) publishes under:
 
     APK.audio/System/Protocols/chromecast/Device/…
 

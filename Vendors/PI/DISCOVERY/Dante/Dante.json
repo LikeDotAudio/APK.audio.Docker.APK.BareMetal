@@ -4,7 +4,7 @@
     "description": {
       "En": "🎛️ Conductor-visible devices, channel counts, and subscriptions where the network exposes them."
     },
-    "implements": "APK:BareMetal/backend/ComProtocols/apkaudio-Dante/src/lib.rs",
+    "implements": "APK:DOCKERS/APK:BareMetal/AUDIO/Audio:Dante/src/lib.rs",
     "behavior": {
       "overflow_ns": "auto"
     },

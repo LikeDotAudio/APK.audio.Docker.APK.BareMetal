@@ -4,7 +4,7 @@
     "description": {
       "En": "🐬 The durable store for telemetry, events, and device records, shared with the APK.audio stack."
     },
-    "implements": "APK:DOCKERS/APK:BareMetal/backend/Core/SQL/schema/delta-capture.mariadb.sql",
+    "implements": "APK:DOCKERS/APK:BareMetal/Core/SQL/schema/delta-capture.mariadb.sql",
     "behavior": {
       "overflow_ns": "auto"
     },

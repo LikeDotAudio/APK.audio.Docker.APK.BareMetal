@@ -4,7 +4,7 @@
     "description": {
       "En": "📡 Session announcements for AES67 and ST 2110 streams on the wire."
     },
-    "implements": "APK:BareMetal/backend/ComProtocols/apkaudio-sap/src/sap.rs",
+    "implements": "APK:DOCKERS/APK:BareMetal/Discovery:sap/src/sap.rs",
     "behavior": {
       "overflow_ns": "auto"
     },

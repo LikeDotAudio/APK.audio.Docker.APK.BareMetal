@@ -4,7 +4,7 @@
     "description": {
       "En": "🎬 Registry and peer discovery for broadcast IP devices."
     },
-    "implements": "APK:BareMetal/backend/ComProtocols/apkaudio-nmos/src/lib.rs",
+    "implements": "APK:DOCKERS/APK:BareMetal/Protocol/Protocol-nmos/src/lib.rs",
     "behavior": {
       "overflow_ns": "auto"
     },

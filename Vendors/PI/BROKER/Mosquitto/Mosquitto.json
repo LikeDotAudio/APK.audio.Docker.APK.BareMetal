@@ -4,7 +4,7 @@
     "description": {
       "En": "🦟 The local broker: persistence, QoS, retained state, and a listener the fleet can reach even with no internet."
     },
-    "implements": "APK:BareMetal/mqtt_broker_discovery.py",
+    "implements": "APK:DOCKERS/APK:BareMetal/Baremetal:Manager/mqtt_broker_discovery.py",
     "behavior": {
       "overflow_ns": "auto"
     },

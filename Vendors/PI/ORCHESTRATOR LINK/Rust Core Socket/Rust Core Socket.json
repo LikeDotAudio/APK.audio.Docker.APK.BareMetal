@@ -4,7 +4,7 @@
     "description": {
       "En": "🦀 Direct channel to the Rust orchestrator for latency-sensitive control that should not wait on a broker round trip."
     },
-    "implements": "APK:BareMetal/backend/Core/orchestrator/src/main.rs",
+    "implements": "APK:DOCKERS/APK:BareMetal/Core/orchestrator/src/main.rs",
     "behavior": {
       "overflow_ns": "auto"
     },

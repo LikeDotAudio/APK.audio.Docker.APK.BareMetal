@@ -4,7 +4,7 @@
     "description": {
       "En": "🎹 Expose fleet state as MIDI CC and notes, and accept MIDI as control input."
     },
-    "implements": "APK:BareMetal/backend/ComProtocols/apkaudio-midi/src/lib.rs",
+    "implements": "APK:DOCKERS/APK:BareMetal/Protocol/Protocol-midi/src/lib.rs",
     "behavior": {
       "overflow_ns": "auto"
     },

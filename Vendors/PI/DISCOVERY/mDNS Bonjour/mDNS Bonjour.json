@@ -4,7 +4,7 @@
     "description": {
       "En": "🍎 Sweep `_services._dns-sd._udp` for everything advertising itself, including APK nodes."
     },
-    "implements": "APK:BareMetal/backend/ComProtocols/apkaudio-mdns/src/lib.rs",
+    "implements": "APK:DOCKERS/APK:BareMetal/Discovery:mdns/src/lib.rs",
     "behavior": {
       "overflow_ns": "auto"
     },

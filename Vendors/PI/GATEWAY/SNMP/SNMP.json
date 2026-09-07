@@ -4,7 +4,7 @@
     "description": {
       "En": "📇 Poll legacy devices and expose the fleet as a MIB to the facility's existing NMS."
     },
-    "implements": "APK:BareMetal/backend/ComProtocols/apkaudio-snmp/src/lib.rs",
+    "implements": "APK:DOCKERS/APK:BareMetal/Protocol/Protocol-snmp/src/lib.rs",
     "behavior": {
       "overflow_ns": "auto"
     },

@@ -4,7 +4,7 @@
     "description": {
       "En": "💓 The host's own liveness to APK.audio, with a Last Will if it dies."
     },
-    "implements": "APK:BareMetal/backend/Core/heartbeat/src/main.rs",
+    "implements": "APK:DOCKERS/APK:BareMetal/Core/heartbeat/src/main.rs",
     "behavior": {
       "overflow_ns": "auto"
     },
