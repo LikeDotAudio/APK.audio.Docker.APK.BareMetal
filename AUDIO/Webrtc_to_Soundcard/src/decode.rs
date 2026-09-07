@@ -1,4 +1,5 @@
 // Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+// MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 //! Opus packets in, 48 kHz stereo PCM out.
 //!
 //! A LOST PACKET IS NOT A SKIPPED PACKET. Opus is a predictive codec, so

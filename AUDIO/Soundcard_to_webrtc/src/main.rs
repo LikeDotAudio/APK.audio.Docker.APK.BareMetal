@@ -1,4 +1,5 @@
 // Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+// MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 //! `soundcard-to-webrtc` -- capture one card and offer it to a peer.
 use anyhow::{Context, Result};
 use apkaudio_soundcard_to_webrtc::{capture, devices, encode, session, signal};

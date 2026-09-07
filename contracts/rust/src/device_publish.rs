@@ -1,4 +1,5 @@
 // Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+// MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 //! A sighting, said as the one document the registry reads.
 //!
 //! Owns: turning what a hunter can see into the retained DeviceRecord at

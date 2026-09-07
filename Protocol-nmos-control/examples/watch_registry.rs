@@ -1,4 +1,5 @@
 // Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+// MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 //! Subscribe to a live IS-04 Query API and print what the registry says changed.
 //!
 //! An example rather than a test, for the same reason as the others here: it

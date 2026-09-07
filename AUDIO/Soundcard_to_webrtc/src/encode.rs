@@ -1,4 +1,5 @@
 // Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+// MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 //! PCM frames in, Opus packets out.
 //!
 //! Runs on its own OS thread, between the audio callback and the async

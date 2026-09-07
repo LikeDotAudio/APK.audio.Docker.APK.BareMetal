@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 # Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+# MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 """Build the terminal-node image, and refuse to start a build that cannot work.
 
 Owns: the `docker build` / `compose up` invocations for this node, and the

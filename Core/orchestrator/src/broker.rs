@@ -1,4 +1,5 @@
 // Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+// MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 //! WHERE THIS RUN PUBLISHES — the public broker first, the local one behind it.
 //!
 //! The bench has two brokers and has never had a policy about them. It had a

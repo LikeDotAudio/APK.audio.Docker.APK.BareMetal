@@ -1,4 +1,5 @@
 // Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+// MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 //! dante's self test — the SAP reader still refuses a packet that is not one.
 //!
 //! Owns: the checks THIS crate can make about itself, and nothing about how

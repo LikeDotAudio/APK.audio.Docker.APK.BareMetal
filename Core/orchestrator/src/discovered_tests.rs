@@ -1,4 +1,5 @@
 // Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+// MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 //! Unit tests for `discovered.rs` — the mirror, the panels and the snapshot round-trip.
 //!
 //! Lives beside its subject rather than inside it: `discovered.rs` is one of the

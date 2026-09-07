@@ -1,4 +1,5 @@
 // Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+// MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 //! SPOG'S WIRE ENVELOPE, read into Rust — the shape half of the sampler bridge.
 //!
 //! SPOG (`APK:Softapps/TOUCH/spog/`) publishes every console

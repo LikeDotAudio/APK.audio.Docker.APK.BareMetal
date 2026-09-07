@@ -1,4 +1,5 @@
 // Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+// MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 //! `avdecc-probe` — is there an AVB/Milan device on this network?
 //!
 //! A standalone answer to that one question, with no MQTT broker and no

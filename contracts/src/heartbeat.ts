@@ -1,4 +1,5 @@
 // Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+// MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 /**
  * AgentHeartbeat — guidelines H1/H2/H3. One liveness shape for every agent
  * AND every browser session (`agent: "web-{guid}"`), retained at

@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 # Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+# MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 """Where everything on this node is, resolved once.
 
 Owns: the layout of `APK:BareMetal/` — the crate roots, the Rust

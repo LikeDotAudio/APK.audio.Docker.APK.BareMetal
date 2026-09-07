@@ -1,4 +1,5 @@
 // Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+// MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 /**
  * The egress rule, tested at its edges. The list is empty today, so most of
  * these assert that *nothing leaves* — which is the rule, not a gap.

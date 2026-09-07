@@ -1,4 +1,5 @@
 // Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+// MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 //! visa's self test — the instrument knowledge base still names an instrument on this bench.
 //!
 //! Owns: the checks THIS crate can make about itself, and nothing about how

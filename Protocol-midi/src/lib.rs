@@ -1,4 +1,5 @@
 // Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+// MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 use midir::{MidiInput, MidiInputConnection, Ignore};
 use serde_json::{json, Value};
 use tokio::sync::mpsc;

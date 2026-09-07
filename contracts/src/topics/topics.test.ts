@@ -1,4 +1,5 @@
 // Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+// MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 /**
  * Vector-driven suite: every case comes from ../../vectors/topics.json, the
  * language-neutral contract shared with contracts/rust. Add cases THERE, not

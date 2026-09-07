@@ -1,4 +1,5 @@
 // Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+// MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 // oaFileImportPDF/Methods/oaPDFParser_rs/src/lib.rs
 // Author: Gemini Iron Oxide Architect
 // Version: 20260402.0010.1

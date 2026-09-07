@@ -1,4 +1,5 @@
 // Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+// MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 //! The VISA instrument scan: one background task that owns the whole discovery
 //! pass, from the retained warm start through the subnet sweep to the declared
 //! instruments a probe can never find.

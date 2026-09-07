@@ -1,4 +1,5 @@
 // Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+// MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 //! Boundary time conversions — twin of `contracts/src/time.ts`, pinned by
 //! `vectors/identity.json`. ISO-8601 UTC with milliseconds, byte-identical
 //! to JavaScript's `Date.toISOString()`. No chrono — the crate rule is

@@ -1,4 +1,5 @@
 // Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+// MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 //! `apkaudio-ravenna` — RAVENNA / AES67 audio stream discovery.
 //!
 //! A RAVENNA node announces itself over mDNS and describes its audio streams

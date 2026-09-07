@@ -1,4 +1,5 @@
 // Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+// MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 //! Device identity derivation — guidelines D2, twin of
 //! `contracts/src/identity.ts`, pinned by `vectors/identity.json`.
 //! Priority: serial → protocol-native stable address → FNV-1a 64-bit hash of

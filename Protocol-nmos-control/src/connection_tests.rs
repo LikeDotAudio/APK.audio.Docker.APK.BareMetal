@@ -1,4 +1,5 @@
 // Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+// MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 //! Unit tests for the IS-05 Connection client.
 //!
 //! What is tested here is the SHAPE of what goes on the wire and the rule that a

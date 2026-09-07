@@ -1,4 +1,5 @@
 // Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+// MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 /**
  * AgentCounters — the per-agent series that "which protocols are speeding up"
  * has to be differenced out of. (PLAN-34.02, and PLAN-35.06 by the same

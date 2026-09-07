@@ -1,4 +1,5 @@
 # Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+# MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 # oaFileHandlers/oaFileImportCSV/Tests/test_rust_csv_parser.py
 #
 # Tests for the CSV Parser (Rust implementation).

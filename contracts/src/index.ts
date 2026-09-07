@@ -1,4 +1,5 @@
 // Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+// MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 /**
  * @apkaudio/contracts — the single source of truth for every cross-boundary
  * shape in APK.audio: topic grammar, DeviceRecord, AgentHeartbeat, the GUI

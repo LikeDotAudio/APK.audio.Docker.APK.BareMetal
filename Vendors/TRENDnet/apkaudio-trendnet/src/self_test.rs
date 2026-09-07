@@ -1,4 +1,5 @@
 // Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+// MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 //! trendnet's self test — the OID round-trip and the interface tables still hold.
 //!
 //! Owns: the checks THIS crate can make about itself, and nothing about how

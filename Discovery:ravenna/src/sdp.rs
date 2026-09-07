@@ -1,4 +1,5 @@
 // Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+// MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 //! Minimal SDP parser for RAVENNA / AES67 stream announcements.
 //!
 //! Only the fields an operator actually needs are extracted. A general SDP

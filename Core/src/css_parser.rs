@@ -1,4 +1,5 @@
 // Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+// MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 //! # ⚠️ STUB — not implemented
 //!
 //! Would parse the console's CSS dialect into style records. Registers no function and no class, so

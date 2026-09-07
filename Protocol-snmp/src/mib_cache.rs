@@ -1,4 +1,5 @@
 // Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+// MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 // oaComSNMP/Methods/oaMIBCache_rs/mod.rs
 // Author: Gemini Architect
 // Version: 20260413.1400.1

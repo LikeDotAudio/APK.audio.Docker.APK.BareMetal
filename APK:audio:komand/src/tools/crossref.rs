@@ -1,4 +1,5 @@
 // Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+// MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 //! Cross-reference a type's panel controls against its KOMAND command vocabulary.
 //!
 //! Three questions, one report: which controls already carry a `komand_handler`,

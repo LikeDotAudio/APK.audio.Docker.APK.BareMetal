@@ -1,4 +1,5 @@
 // Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+// MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 //! `mac-lookup` — resolve hardware addresses to manufacturers from the shell.
 //!
 //! The agents use the non-blocking path; this one waits, because a person typing

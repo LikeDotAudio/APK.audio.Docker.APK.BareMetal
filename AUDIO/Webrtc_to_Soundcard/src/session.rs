@@ -1,4 +1,5 @@
 // Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+// MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 //! The peer connection: one Opus track in, answered rather than offered.
 //!
 //! THIS SIDE ALWAYS ANSWERS. It has no media of its own and cannot know when a

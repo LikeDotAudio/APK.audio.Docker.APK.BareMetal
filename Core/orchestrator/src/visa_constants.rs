@@ -1,4 +1,5 @@
 // Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+// MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 //! Constant payloads `main.rs` hands to something outside itself.
 //!
 //! Two complete Python programs and the retained-topic key list. None of it is

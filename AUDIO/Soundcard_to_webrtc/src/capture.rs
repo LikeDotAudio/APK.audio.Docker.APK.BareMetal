@@ -1,4 +1,5 @@
 // Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+// MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 //! The cpal input stream, reduced to a queue of 20 ms Opus-ready frames.
 //!
 //! THE RETURNED STREAM IS THE CAPTURE. cpal stops a stream when its handle

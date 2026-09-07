@@ -1,4 +1,5 @@
 # Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+# MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 # The CSV importer's public entry point.
 #
 # Owns: naming the Rust CSV parser and handing back whatever it returns. The

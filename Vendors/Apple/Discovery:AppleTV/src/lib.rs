@@ -1,4 +1,5 @@
 // Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+// MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 //! `apkaudio-appletv` — Apple TV / AirPlay receiver discovery.
 //!
 //! An Apple TV is chatty on mDNS, and each service answers a different question:

@@ -1,4 +1,5 @@
 // Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+// MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 //! The brand's visual constants — the Rust reader for `contracts/tokens/brand.json`.
 //!
 //! The accent was written out 914 times across 404 files and declared nowhere;

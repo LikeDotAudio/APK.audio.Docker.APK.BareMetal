@@ -1,4 +1,5 @@
 // Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+// MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 //! Conversation tracking — turning a stream of packets into exchanges.
 //!
 //! A PTP capture read message-by-message is nearly useless: what matters is

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+# MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 # Prove the three mirrors are mirrors.
 #
 # Spins a throwaway MariaDB, PostgreSQL and SQL Server in Docker, applies

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+# MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 # Round 2: a GENERATED instrument panel handler — one that carries `target`,
 # `params` and `readback` the way orchestrator/instruments.rs stamps them.
 set -u

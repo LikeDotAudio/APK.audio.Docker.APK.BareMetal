@@ -1,4 +1,5 @@
 // Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+// MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 //! NAB — ask the instrument something.
 //!
 //! A query carries no widget value, so nothing is converted here. The instance

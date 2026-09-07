@@ -1,4 +1,5 @@
 // Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+// MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 //! `test_orchestrator_daemon` — runs the four stages for eleven pulses and exits.
 //!
 //! Owns: the pulse. It is a smoke run, not a service: it steps every registered

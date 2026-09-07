@@ -1,4 +1,5 @@
 // Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+// MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 //! `cast-menu` — interactive terminal menu for the Cast devices on this network.
 //!
 //! Discover, pick a device, see what it is doing, change it. No IP addresses to

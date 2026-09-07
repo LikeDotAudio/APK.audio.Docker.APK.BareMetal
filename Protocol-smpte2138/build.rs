@@ -1,4 +1,5 @@
 // Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+// MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 // Inline comment: Logic for main
 fn main() {
     // `src/codec.rs` (the pyo3 ST2138 codec) is only compiled under the

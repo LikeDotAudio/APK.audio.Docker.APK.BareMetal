@@ -1,4 +1,5 @@
 // Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+// MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 //! AgentCounters wrapper — re-exports the generated types (gen/ is typify
 //! output, never hand-edited) and adds the behavior half of the contract:
 //! the topic builders, the differencing rule, and the sampler an agent uses

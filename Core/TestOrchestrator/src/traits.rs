@@ -1,4 +1,5 @@
 // Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+// MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 //! The contract every bench test stage implements.
 //!
 //! Owns: the four types the manager and the GUI both speak — the trait, the

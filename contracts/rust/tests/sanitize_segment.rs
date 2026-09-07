@@ -1,4 +1,5 @@
 // Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+// MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 //! Behaviour lock for `topics::sanitize_segment` — the single sanitiser that
 //! replaced ten divergent private `seg()` copies in the protocol crates.
 //!

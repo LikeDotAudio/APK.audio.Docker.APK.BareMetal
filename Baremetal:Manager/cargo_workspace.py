@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 # Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+# MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 """The Rust workspace manager — one build, one launch, one supervisor.
 
 Owns: building the bare-metal Rust crates, launching `apkaudio-orchestrator`,

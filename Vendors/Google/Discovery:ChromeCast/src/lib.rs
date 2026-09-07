@@ -1,4 +1,5 @@
 // Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+// MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 //! `apkaudio-chromecast` — Google Cast device **discovery**.
 //!
 //! Browses `_googlecast._tcp` and publishes one retained topic tree per device,

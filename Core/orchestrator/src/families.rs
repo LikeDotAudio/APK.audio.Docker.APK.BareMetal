@@ -1,4 +1,5 @@
 // Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+// MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 //! The Discovered GUI's protocol-family registry — read from a data file.
 //!
 //! Owns every fact the discovery panels know about a family: its column order,

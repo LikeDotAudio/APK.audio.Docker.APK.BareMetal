@@ -1,4 +1,5 @@
 // Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+// MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 //! The generator that says what time it is.
 //!
 //! OWNS two things and no wire: the agent's idea of the OFFICIAL clock, and the

@@ -1,4 +1,5 @@
 // Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+// MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 //! The KOMAND command vocabulary, loaded once and answered from memory.
 //!
 //! Owns `Instruments/<Family>/<Model>/<Model>.komand` — the whole SCPI

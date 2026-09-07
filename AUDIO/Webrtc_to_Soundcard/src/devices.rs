@@ -1,4 +1,5 @@
 // Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+// MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 //! Which sound cards this host will let us play into.
 //!
 //! A userspace process CANNOT create a kernel sound card, and this crate does

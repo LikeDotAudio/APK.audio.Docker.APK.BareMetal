@@ -1,4 +1,5 @@
 // Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+// MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 //! The MQTT agent: publish discovered clocks as retained topics.
 //!
 //! Publishing policy differs from every other discovery agent here, and for a

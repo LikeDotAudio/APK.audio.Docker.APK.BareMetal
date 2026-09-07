@@ -1,4 +1,5 @@
 // Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+// MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 //! RIG — configure the system: the multi-argument verb.
 //!
 //! `APPLy:SINusoid <freq>, <amp>, <offset>` is one press and three sibling

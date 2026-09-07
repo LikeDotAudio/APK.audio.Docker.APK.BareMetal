@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 # Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+# MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 """Per-component standalone modes for APK:BareMetal — protocols, instruments,
 MQTT, the Rust services and the contracts.
 

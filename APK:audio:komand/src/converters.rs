@@ -1,4 +1,5 @@
 // Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+// MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 //! GUI payload in, SCPI argument out — the value translation and nothing else.
 //!
 //! Owns the two things a widget's value needs before it can be substituted into

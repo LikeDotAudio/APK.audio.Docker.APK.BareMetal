@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 # Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+# MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 """Emit the same delta-capture fixture in all three dialects.
 
 One definition, three files. The point is that the DATA is byte-identical --

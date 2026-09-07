@@ -1,4 +1,5 @@
 // Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+// MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 //! The Access Manager's config file, edited as a fleet rather than a machine.
 //!
 //! NDI's own Access Manager is a dialog on one box. What it writes is

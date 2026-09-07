@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+# MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 # Round 3: a real readback chain, and an instrument REPLY published as the agent
 # (the ACL forbids apkaudio-operator from writing a /Reply, which silently drops it).
 set -u

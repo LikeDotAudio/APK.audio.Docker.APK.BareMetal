@@ -1,4 +1,5 @@
 // Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+// MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 //! Render each command table as a browsable SCPI tree in Markdown.
 //!
 //! The `<Model>.komand` table is the source; this is the view. A table of 600 flat command

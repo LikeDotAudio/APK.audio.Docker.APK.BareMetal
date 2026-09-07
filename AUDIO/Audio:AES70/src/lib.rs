@@ -1,4 +1,5 @@
 // Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+// MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 //! AES70 / OCA frame parsing over OCP.1.
 //!
 //! ONE lint is allowed crate-wide and it is not this crate's code:

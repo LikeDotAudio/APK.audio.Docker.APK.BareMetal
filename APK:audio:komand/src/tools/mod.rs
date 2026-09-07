@@ -1,4 +1,5 @@
 // Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+// MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 //! Build-time tooling over the KOMAND command tables.
 //!
 //! These are the Rust ports of what used to be five Python scripts in

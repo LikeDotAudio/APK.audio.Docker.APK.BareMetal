@@ -1,4 +1,5 @@
 // Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+// MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 //! snmp's self test — the agent's landing spots are legal and its OID handling is intact.
 //!
 //! Owns: the checks THIS crate can make about itself, and nothing about how

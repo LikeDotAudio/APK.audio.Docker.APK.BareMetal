@@ -1,4 +1,5 @@
 // Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+// MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 //! IS-04 Query API — reading the registry, all of it.
 //!
 //! Read-only by construction: nothing here routes anything, so getting it wrong

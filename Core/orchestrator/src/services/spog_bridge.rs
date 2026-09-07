@@ -1,4 +1,5 @@
 // Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+// MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 //! THE SPOG -> SAMPLER TRANSLATOR — one console's writes, arbitrated here and
 //! republished in the sampler's own dialect.
 //!

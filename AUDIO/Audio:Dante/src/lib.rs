@@ -1,4 +1,5 @@
 // Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+// MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 //! `apkaudio-dante` — Dante discovery, in both of its personalities.
 //!
 //! Dante announces itself two entirely different ways depending on what it is

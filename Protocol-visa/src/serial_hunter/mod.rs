@@ -1,4 +1,5 @@
 // Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+// MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 //! Find instruments on RS-232, where "reachable" is not a yes/no question.
 //!
 //! This module owns serial discovery: which ports are real, what is physically

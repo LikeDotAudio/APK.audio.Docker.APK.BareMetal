@@ -1,4 +1,5 @@
 // Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+// MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 use apkaudio_contracts::device_publish::{Register, Sighting};
 use apkaudio_contracts::device_record::{
     DeviceRecordExtra, DeviceRecordExtraMidi, DeviceRecordExtraMidiDirection, DeviceRecordStatus,

@@ -1,4 +1,5 @@
 // Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+// MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 //! The panel-template rewriting engine — tokens in, a concrete panel out.
 //!
 //! Owns the PURE half of building a device console: given a template `Value`

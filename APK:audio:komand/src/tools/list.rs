@@ -1,4 +1,5 @@
 // Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+// MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 //! Regenerate `Instruments/_komand/CommandList.csv` (and `.xlsx`) from the command tables.
 //!
 //! The sheet is a REPORT, not a source. Every row is derived from a

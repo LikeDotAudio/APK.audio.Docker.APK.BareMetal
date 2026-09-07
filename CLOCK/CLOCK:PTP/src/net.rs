@@ -1,4 +1,5 @@
 // Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+// MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 //! Capture for all three PTP transports at once.
 //!
 //! Running PTPv1, PTPv2 and gPTP on one NIC means listening two different ways

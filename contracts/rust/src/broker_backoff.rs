@@ -1,4 +1,5 @@
 // Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+// MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 //! WHAT A REFUSED CONNECT COSTS — the one place a reconnect is paced.
 //!
 //! `broker_auth` decides who an agent is to the broker. This module decides

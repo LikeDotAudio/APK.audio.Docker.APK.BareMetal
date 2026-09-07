@@ -1,4 +1,5 @@
 // Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+// MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 //! Fail if any Markdown file links to something that does not exist.
 //!
 //! Milestone 1 was credited "all internal links programmatically verified to

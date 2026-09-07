@@ -1,4 +1,5 @@
 // Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+// MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 //! The two wire shapes KOMAND reads off the bus.
 //!
 //! `KomandHandler` is what a GUI frame declares on its `/config` topic: which

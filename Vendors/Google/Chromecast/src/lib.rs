@@ -1,4 +1,5 @@
 // Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+// MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 //! `apkaudio-google-cast` — Google Cast V2 status and control for APK.audio.
 //!
 //! There are a lot of Cast boxes on this network — Chromecasts, Nest speakers,

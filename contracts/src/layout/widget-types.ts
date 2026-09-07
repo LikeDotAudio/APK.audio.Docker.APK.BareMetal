@@ -1,4 +1,5 @@
 // Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+// MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 /**
  * Widget type vocabulary — guidelines L1. Seeded from the live dispatch code
  * on 2026-07-17 (WidgetFactory.jsx container registry + fuzzy gate,

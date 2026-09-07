@@ -1,4 +1,5 @@
 // Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+// MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 //! ncp's self test — the device model still answers a command it has always answered.
 //!
 //! Owns: the checks THIS crate can make about itself, and nothing about how

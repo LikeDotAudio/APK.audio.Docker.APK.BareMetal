@@ -1,4 +1,5 @@
 // Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+// MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 //! AECP — AVDECC Enumeration and Control Protocol, IEEE 1722.1 clause 9.
 //!
 //! # ⚠️ This module writes to devices

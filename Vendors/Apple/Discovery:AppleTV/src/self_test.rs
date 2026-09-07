@@ -1,4 +1,5 @@
 // Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+// MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 //! appletv's self test — the AirPlay TXT decoders still name a model and its codecs.
 //!
 //! Owns: the checks THIS crate can make about itself, and nothing about how

@@ -1,4 +1,5 @@
 // Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+// MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 //! apkaudio-contracts — the Rust mirror of `@apkaudio/contracts`.
 //!
 //! `topics`, `identity`, and `time` are HAND-WRITTEN (behavior, not shape)

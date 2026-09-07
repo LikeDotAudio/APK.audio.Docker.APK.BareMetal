@@ -1,4 +1,5 @@
 // Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+// MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 //! Whether a route can carry the stream somebody wants over it.
 //!
 //! Not "is the picture good" — that needs a decoded frame and this crate has no

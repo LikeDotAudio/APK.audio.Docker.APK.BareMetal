@@ -1,4 +1,5 @@
 // Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+// MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 //! Which sound cards this host will let us record from.
 //!
 //! Enumeration is a READ of the live system and can fail per-device without

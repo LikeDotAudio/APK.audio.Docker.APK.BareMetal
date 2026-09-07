@@ -1,4 +1,5 @@
 // Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+// MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 //! apkaudio-dnssd — DNS-SD / mDNS (Bonjour, Zeroconf) discovery agent.
 //!
 //! Was a 25-line stub; now browses the network for real. Strategy: browse

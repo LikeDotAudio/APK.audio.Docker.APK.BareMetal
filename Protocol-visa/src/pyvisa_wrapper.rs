@@ -1,4 +1,5 @@
 // Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+// MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 /**
  * Header: mod.rs
  * Purpose: Every PyVISA session this crate opens, and the only place one is opened.

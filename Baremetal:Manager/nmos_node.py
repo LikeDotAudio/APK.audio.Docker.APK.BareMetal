@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 # Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+# MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 """The roster as an AMWA IS-04 node — the same agents, said in NMOS.
 
 Owns: turning `Supervisor.report()` into IS-04 v1.3 resources, and the routing

@@ -1,4 +1,5 @@
 // Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+// MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 //! The four protocol bridges: OSC, MIDI, AES70 and SPOG.
 //!
 //! Split out of `main.rs` for WP-18 / PLAN-45.02 and PLAN-19.05 — these are the

@@ -1,4 +1,5 @@
 // Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+// MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 //! IS-05 Connection API — staging a route, activating it, and proving it took.
 //!
 //! # The trap this module is built around

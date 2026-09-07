@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 # Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+# MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 """DEPRECATED - forwards to the Rust manager at the BareMetal root.
 
 This file used to be a divergent FORK of that manager. The two copies resolved

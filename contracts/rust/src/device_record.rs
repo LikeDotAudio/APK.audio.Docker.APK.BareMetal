@@ -1,4 +1,5 @@
 // Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+// MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 //! DeviceRecord wrapper — re-exports the generated types and adds the v40
 //! extraction path: the typed VISA merge object and the lossless mapping
 //! into the canonical document. Twin of `contracts/src/device-record.ts`.

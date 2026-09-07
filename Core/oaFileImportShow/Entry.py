@@ -1,4 +1,5 @@
 # Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+# MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 # Reads a Shure Wireless Workbench showfile (.shw / .zip) and returns the JSON
 # members DataMigration's WWB importer works from.
 #

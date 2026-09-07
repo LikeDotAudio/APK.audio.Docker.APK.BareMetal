@@ -1,4 +1,5 @@
 // Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+// MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 //! `apkaudio-mqtt` (crate name; its folder is `Protocol-mqtt`) — MQTT manager helpers.
 //!
 //! **This crate is a PyO3 extension shim.** Its real implementation lives in the

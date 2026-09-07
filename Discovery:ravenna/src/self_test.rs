@@ -1,4 +1,5 @@
 // Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+// MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 //! ravenna's self test — the SDP reader still finds a stream in a session description.
 //!
 //! Owns: the checks THIS crate can make about itself, and nothing about how

@@ -1,4 +1,5 @@
 // Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+// MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 /**
  * Layout document validation — guidelines L1/L2/L5. Two modes in one walker:
  * every finding is an issue with a level; `strict` mode treats deprecations

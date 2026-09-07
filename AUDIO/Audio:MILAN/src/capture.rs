@@ -1,4 +1,5 @@
 // Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+// MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 //! Raw Layer 2 capture for AVDECC frames.
 //!
 //! Every other discovery agent in this repo opens a UDP socket. AVB has no IP

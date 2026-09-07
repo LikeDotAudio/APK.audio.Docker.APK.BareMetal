@@ -1,4 +1,5 @@
 // Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+// MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 //! Opus over WebRTC in, system sound card out.
 //!
 //! The chain is one direction and four hops: a WebRTC audio track -> Opus

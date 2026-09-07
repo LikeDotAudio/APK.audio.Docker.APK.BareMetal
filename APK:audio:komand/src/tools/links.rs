@@ -1,4 +1,5 @@
 // Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+// MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 //! Point each known device at its command table, where one exists.
 //!
 //! `Instruments/_komand/knownDevices.json` says what an instrument IS — `*IDN?` gives a model,

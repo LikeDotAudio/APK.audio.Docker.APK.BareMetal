@@ -1,4 +1,5 @@
 // Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+// MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 //! SNMPv2c over UDP: enough of it to ask a switch a question, and no more.
 //!
 //! WHAT THIS OWNS. The wire. One `Session` is one UDP socket pointed at one

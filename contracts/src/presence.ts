@@ -1,4 +1,5 @@
 // Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+// MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 /**
  * Presence — what a discovery agent says about a device it can see RIGHT NOW.
  * Twin of `contracts/rust/src/presence.rs`, which carries the argument.

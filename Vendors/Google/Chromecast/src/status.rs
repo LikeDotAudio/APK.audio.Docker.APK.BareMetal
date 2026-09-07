@@ -1,4 +1,5 @@
 // Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+// MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 //! The status snapshot: one plain struct per device, per poll.
 //!
 //! `rust_cast` hands back two unrelated shapes — a receiver `Status` (volume,

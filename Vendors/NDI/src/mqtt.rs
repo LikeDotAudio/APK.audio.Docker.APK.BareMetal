@@ -1,4 +1,5 @@
 // Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+// MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 //! The bus face: what is on the network, and whether the path can carry it.
 //!
 //! Under `System/Vendors/NDI/` and deliberately not under `System/Protocols/`.

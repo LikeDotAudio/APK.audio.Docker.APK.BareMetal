@@ -1,4 +1,5 @@
 // Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+// MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 //! nmos's self test — the API version summariser still reads a node's version list.
 //!
 //! Owns: the checks THIS crate can make about itself, and nothing about how

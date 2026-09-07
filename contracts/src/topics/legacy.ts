@@ -1,4 +1,5 @@
 // Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+// MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 /**
  * The v40 namespace map (guidelines T7): every topic family the current
  * system emits, as a classifier + alias table, so bridges and the validate

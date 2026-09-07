@@ -1,4 +1,5 @@
 // Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+// MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 //! AirPlay control — the HTTP command surface on port 7000.
 //!
 //! An AirPlay receiver exposes a small HTTP/1.1 API on the same port `_airplay`

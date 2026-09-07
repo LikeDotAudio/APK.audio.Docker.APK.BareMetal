@@ -1,4 +1,5 @@
 // Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+// MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 //! Where the devices come from.
 //!
 //! Neither the menu nor the agent should ever ask you to type an IP address:

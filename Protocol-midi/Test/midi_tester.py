@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 # Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+# MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 """
 MIDI Tester Script for APK.audio
 Tests the rust backend (oamidiengine_rs) MIDI engine.

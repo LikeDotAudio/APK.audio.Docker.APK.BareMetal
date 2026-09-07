@@ -1,4 +1,5 @@
 // Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+// MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 //! The registry, read back onto the DataBus — one row per registered Device.
 //!
 //! # What this owns, and why it is not in `apkaudio-nmos`

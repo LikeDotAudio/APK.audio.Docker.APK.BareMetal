@@ -1,4 +1,5 @@
 // Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+// MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 /**
  * The RUNTIME komand contract — guidelines Y7 and finding #2: the verbs never
  * appear in the definition files; they arrive over MQTT as the `komand_handler`

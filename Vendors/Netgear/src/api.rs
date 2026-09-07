@@ -1,4 +1,5 @@
 // Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+// MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 //! One authenticated session against one Netgear M4350, and nothing else.
 //!
 //! This module owns the three facts about the switch's REST API that no caller

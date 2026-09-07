@@ -1,4 +1,5 @@
 // Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+// MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 //! THE THING THAT ACTUALLY RUNS A SELF TEST — the bus side of PLAN-459.01.
 //!
 //! Owns: the roster of every module's self test, the engagement register, the

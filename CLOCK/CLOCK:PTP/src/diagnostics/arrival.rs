@@ -1,4 +1,5 @@
 // Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+// MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 //! Packet inter-arrival: rate, jitter and loss, one message stream at a time.
 
 use crate::flow::PortKey;

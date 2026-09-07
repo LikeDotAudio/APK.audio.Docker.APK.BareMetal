@@ -1,4 +1,5 @@
 // Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+// MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 //! `apkaudio-smpte2138` — SMPTE ST 2138 protobuf codec.
 //!
 //! **This crate is a PyO3 extension shim.** Its real implementation lives in the

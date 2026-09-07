@@ -1,4 +1,5 @@
 // Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+// MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 //! Everything `discovered.rs` puts ON the bus — live table rows, the narration
 //! feed, and the change token that decides whether either is worth sending.
 //!

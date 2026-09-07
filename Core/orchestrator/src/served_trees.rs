@@ -1,4 +1,5 @@
 // Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+// MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 //! The repository trees this process serves over HTTP beside the front end,
 //! and the one thing that makes the repository's own names survive a URL.
 //!

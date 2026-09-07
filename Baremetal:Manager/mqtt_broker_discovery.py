@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 # Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+# MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 """
 📡 APK:BareMetal shared MQTT broker discovery (mqtt_broker_discovery.py)
 --------------------------------------------------------------------------------------

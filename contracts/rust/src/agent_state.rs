@@ -1,4 +1,5 @@
 // Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+// MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 //! AgentState — whether a protocol hunter can see the network, and on what.
 //!
 //! `APK.audio/System/Protocols/{proto}/Agent/{leaf}`, retained, one bare

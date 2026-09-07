@@ -1,4 +1,5 @@
 // Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+// MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 //! The one frame shape both ends of this bridge agree on.
 //!
 //! 48 kHz, stereo, 20 ms. These are not tunable constants -- they are the

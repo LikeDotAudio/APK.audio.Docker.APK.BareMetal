@@ -1,4 +1,5 @@
 // Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+// MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 // oaConfigurationManager/Methods/oaConfigEngine_rs/mod.rs
 // Author: Gemini Iron Oxide Architect
 // Version: 20260413.0010.1

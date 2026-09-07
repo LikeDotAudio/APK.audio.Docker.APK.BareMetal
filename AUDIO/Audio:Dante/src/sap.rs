@@ -1,4 +1,5 @@
 // Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+// MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 //! SAP (Session Announcement Protocol, RFC 2974) listener.
 //!
 //! This is how AES67 streams announce themselves when the vendor did not choose

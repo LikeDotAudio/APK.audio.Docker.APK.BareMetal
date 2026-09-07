@@ -1,4 +1,5 @@
 // Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+// MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 //! `cast-agent` — the bare-metal MQTT agent for Google Cast hardware.
 //!
 //! Discovers every Cast device on the network, polls each one on its own

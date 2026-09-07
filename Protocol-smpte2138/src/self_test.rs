@@ -1,4 +1,5 @@
 // Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+// MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 //! smpte2138's self test — the parameter table still maps a name onto a wire parameter.
 //!
 //! Owns: the checks THIS crate can make about itself, and nothing about how

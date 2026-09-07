@@ -1,4 +1,5 @@
 // Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+// MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 //! mqtt's self test — a topic filter still matches the topics it is supposed to and no others.
 //!
 //! Owns: the checks THIS crate can make about itself, and nothing about how

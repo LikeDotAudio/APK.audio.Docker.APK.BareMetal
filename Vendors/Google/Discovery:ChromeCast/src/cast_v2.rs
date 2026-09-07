@@ -1,4 +1,5 @@
 // Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+// MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 //! Cast V2 — the control half of Google Cast.
 //!
 //! Discovery answers "what Cast hardware is on this network". This answers the

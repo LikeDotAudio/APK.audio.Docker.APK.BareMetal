@@ -1,4 +1,5 @@
 // Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+// MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 /**
  * DeviceRecord — guidelines D1–D5. ONE JSON document per device, retained at
  * `APK.audio/Discovery/{protocol}/{deviceId}`, replacing v40's

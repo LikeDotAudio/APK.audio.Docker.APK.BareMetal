@@ -1,4 +1,5 @@
 // Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+// MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 //! Discovered-device panels and live tables — the Rust port of
 //! `build_discovered_gui.py`.
 //!

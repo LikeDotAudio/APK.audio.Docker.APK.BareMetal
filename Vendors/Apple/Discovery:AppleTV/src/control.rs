@@ -1,4 +1,5 @@
 // Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+// MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 //! The bridge between an Apple TV console and an AirPlay receiver.
 //!
 //! Same shape as the Cast bridge, and for the same reason: the console publishes
