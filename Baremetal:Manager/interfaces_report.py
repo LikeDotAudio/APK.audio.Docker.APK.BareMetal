@@ -35,7 +35,8 @@ Non-obvious constraints:
 
 Usage — `--stdout` prints and writes nothing, `--out DIR` writes elsewhere,
 `--node NAME` names the folder, `--ptp-seconds 0` skips the PTP wire listen:
-    python3 "APK:BareMetal/backend/interfaces_reporter.py"
+    M="APK:DOCKERS/APK:BareMetal/Baremetal:Manager"
+    python3 "$M/interfaces_report.py"
 """
 
 import argparse

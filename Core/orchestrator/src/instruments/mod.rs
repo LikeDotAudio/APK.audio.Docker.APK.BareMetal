@@ -82,6 +82,10 @@ pub struct Device {
     pub model: String,
     pub resource: String,
     pub write_topic: String,
+    /// The box's own serial, `""` when it gave a placeholder — `roster::real_serial`
+    /// owns that rule. Two devices agreeing here are ONE instrument at two
+    /// addresses, and the roster gives them one `Dev<n>` between them.
+    pub serial: String,
 }
 
 /// Every root a family's authored files may live under, VISA bench first.
@@ -1051,7 +1055,10 @@ pub fn devices_from_stamps(root: &Path) -> Vec<Device> {
             .strip_prefix(&out)
             .map(|r| r.to_string_lossy().replace('\\', "/"))
             .unwrap_or_else(|_| model.clone());
-        found.insert(key, Device { dtype, model, resource, write_topic });
+        // A FIFTH FIELD AND NOT A FIFTH REQUIREMENT: stamps written before
+        // PLAN-787.01 have no serial, and refusing those would empty the tree.
+        let serial = roster::real_serial(&field("serial").unwrap_or_default());
+        found.insert(key, Device { dtype, model, resource, write_topic, serial });
     }
     found.into_values().collect()
 }
@@ -1255,6 +1262,7 @@ pub fn build(root: &Path, devices: &[Device]) -> (usize, usize) {
                     "model": device.model,
                     "resource": device.resource,
                     "write_topic": device.write_topic,
+                    "serial": device.serial,
                 }),
             );
             wanted.entry((*tree).to_string()).or_default().insert(rel.clone());
@@ -1409,6 +1417,7 @@ pub fn devices_from_collected(root: &Path, collected: &Collected) -> Vec<Device>
                 resource: first_field(fields, &["resource", "addresses", "address", "hostname",
                                                  "host", "source", "mac"])
                     .unwrap_or(fallback),
+                serial: roster::real_serial(&first_field(fields, &["serial"]).unwrap_or_default()),
                 write_topic: format!("{prefix}/Write"),
             });
         }

@@ -11,6 +11,7 @@ use super::*;
 
 fn device(model: &str, resource: &str) -> Device {
     Device {
+        serial: String::new(),
         dtype: "Power".into(),
         model: model.into(),
         resource: resource.into(),
@@ -121,6 +122,7 @@ fn stage_baremetal(temporary: &Path) -> PathBuf {
 
 fn cast_device() -> Device {
     Device {
+        serial: String::new(),
         dtype: "chromecast".into(),
         model: "Chromecast".into(),
         resource: "44.44.44.50".into(),
@@ -301,6 +303,7 @@ fn every_authored_device_family_actually_stamps_a_console() {
     let devices: Vec<Device> = families
         .iter()
         .map(|family| Device {
+            serial: String::new(),
             dtype: family.clone(),
             model: format!("Test_{family}"),
             resource: "10.0.0.9".into(),
@@ -510,6 +513,7 @@ fn a_bench_instrument_gets_a_console_and_keeps_its_bench_tab() {
     let (_, built) = build(
         &temporary,
         &[Device {
+            serial: String::new(),
             dtype: "DMM".into(),
             model: "34401A".into(),
             resource: resource.into(),
@@ -572,6 +576,7 @@ fn the_roster_keeps_a_bench_that_a_scan_missed() {
     ).unwrap();
 
     let live = vec![Device {
+        serial: String::new(),
         dtype: "DMM".into(),
         model: "34401A".into(),
         resource: "TCPIP::1.1.1.1::gpib7,11::INSTR".into(),
@@ -595,6 +600,7 @@ fn the_roster_keeps_a_bench_that_a_scan_missed() {
 
     // A device nobody listed is adopted, and written down.
     let newcomer = vec![Device {
+        serial: String::new(),
         dtype: "Load".into(), model: "6060B".into(),
         resource: "TCPIP::1.1.1.1::gpib7,22::INSTR".into(),
         write_topic: "APK.audio/System/Protocols/visa/Device/Load/6060B/Dev0/Write".into(),
@@ -652,6 +658,7 @@ fn a_second_box_of_the_same_model_cannot_take_an_index_that_is_taken() {
 
     // A DIFFERENT meter, on the local GPIB card, whose own sweep called it Dev0.
     let newcomer = vec![Device {
+        serial: String::new(),
         dtype: "DMM".into(),
         model: "34401A".into(),
         resource: "GPIB0::22::INSTR".into(),
@@ -686,12 +693,108 @@ fn a_second_box_of_the_same_model_cannot_take_an_index_that_is_taken() {
     let _ = std::fs::remove_dir_all(&temporary);
 }
 
+/// A second address for a box the bench already knows is not a second box.
+///
+/// PLAN-519.01 made the sweep's `Dev<n>` a suggestion, so a colliding newcomer
+/// takes a free index. That is right for two boxes and WRONG for one box at two
+/// addresses — the 33210A answers at `.160`, `.162` and `.171` and is one
+/// instrument, so a fourth address for it must land on the index the other three
+/// already hold rather than become a fifth generator. Until PLAN-787.01 `Device`
+/// carried no serial, so the roster could not tell those two cases apart and the
+/// operator joined them by typing `MY48000299` into two rows by hand.
+///
+/// The placeholder half is asserted here too, and it is the half that makes the
+/// join safe: this bench has eight 34401As all answering serial `0`, and a join
+/// that trusted the field would make them one meter with seven dead panels.
+#[test]
+fn one_box_at_a_second_address_joins_its_own_index_and_a_placeholder_serial_joins_nothing() {
+    let temporary = std::env::temp_dir()
+        .join(format!("apkaudio-roster-serial-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&temporary);
+    // A NODE, not a bare directory — `roster_path` resolves through
+    // `broker::node_directory`, which takes a candidate only when it holds a
+    // module crate. Same fixture as the two roster tests above.
+    std::fs::create_dir_all(temporary.join("APK:BareMetal/Protocol-mqtt")).unwrap();
+    std::fs::write(temporary.join("APK:BareMetal/Protocol-mqtt/config.ini"), "[mqtt]\n").unwrap();
+    std::fs::create_dir_all(temporary.join("APK:BareMetal/Core/Database")).unwrap();
+    std::fs::write(
+        roster_path(&temporary),
+        serde_json::to_string_pretty(&json!({
+            "schemaVersion": 1,
+            "devices": [
+                {"resource": "TCPIP::1.1.1.1::160::INSTR", "type": "Generator",
+                 "model": "33210A", "dev": 0, "serial": "MY48000299"},
+                {"resource": "TCPIP::1.1.1.1::171::INSTR", "type": "Generator",
+                 "model": "33210A", "dev": 0, "serial": "MY48000299"},
+                // A meter with no serial of its own, holding Dev0.
+                {"resource": "TCPIP::1.1.1.1::gpib7,4::INSTR", "type": "DMM",
+                 "model": "34401A", "dev": 0},
+            ]
+        })).unwrap(),
+    ).unwrap();
+
+    let found = vec![
+        // The SAME generator, on a third address this record has never seen,
+        // and its own sweep counted it out as Dev0 — which is also the index
+        // its own serial already holds.
+        Device {
+            dtype: "Generator".into(), model: "33210A".into(),
+            resource: "TCPIP::1.1.1.1::162::INSTR".into(),
+            serial: "MY48000299".into(),
+            write_topic:
+                "APK.audio/System/Protocols/visa/Device/Generator/33210A/Dev0/Write".into(),
+        },
+        // A DIFFERENT meter, whose *IDN? answered `0` in the serial field.
+        // `0` is the query failing politely, and joining on it would put this
+        // box onto gpib7,4's console.
+        Device {
+            dtype: "DMM".into(), model: "34401A".into(),
+            resource: "GPIB0::22::INSTR".into(),
+            serial: "0".into(),
+            write_topic:
+                "APK.audio/System/Protocols/visa/Device/DMM/34401A/Dev0/Write".into(),
+        },
+    ];
+    let merged = merge_roster(&temporary, &found);
+
+    // One generator, three addresses, ONE Write topic — with no hand edit.
+    let generators: Vec<&Device> = merged.iter().filter(|d| d.dtype == "Generator").collect();
+    assert_eq!(generators.len(), 3, "the third address was dropped, not joined");
+    for g in &generators {
+        assert!(g.write_topic.ends_with("/Generator/33210A/Dev0/Write"),
+                "one instrument at three addresses was split: {}", g.write_topic);
+    }
+
+    // And the placeholder did NOT join: two meters, two indices.
+    let meters: Vec<&Device> = merged.iter().filter(|d| d.dtype == "DMM").collect();
+    assert_eq!(meters.len(), 2);
+    let fresh = meters.iter().find(|d| d.resource == "GPIB0::22::INSTR").unwrap();
+    assert!(fresh.write_topic.ends_with("/DMM/34401A/Dev1/Write"),
+            "serial '0' was believed and two meters became one: {}", fresh.write_topic);
+
+    // The record has to carry the join, or the next scan allocates over it.
+    let saved: Value = serde_json::from_str(
+        &std::fs::read_to_string(roster_path(&temporary)).unwrap()).unwrap();
+    let rows = saved["devices"].as_array().unwrap();
+    let third = rows.iter()
+        .find(|r| r["resource"] == json!("TCPIP::1.1.1.1::162::INSTR")).unwrap();
+    assert_eq!(third["dev"], json!(0), "the joined address was written down renumbered");
+    assert_eq!(third["serial"], json!("MY48000299"), "the serial did not reach the record");
+    // A placeholder is never written down as if it were an identity.
+    let meter = rows.iter().find(|r| r["resource"] == json!("GPIB0::22::INSTR")).unwrap();
+    assert!(meter.get("serial").is_none(), "'0' was recorded as a serial: {meter}");
+
+    let _ = std::fs::remove_dir_all(&temporary);
+}
+
+
 #[test]
 fn a_bank_bar_is_named_for_its_slot_not_its_model_counter() {
     let mk = |model: &str, slot: u32, devn: u32| {
         let mut t = BTreeMap::new();
         t.insert("n".to_string(), (devn + 1).to_string());
         (t, Device {
+            serial: String::new(),
             dtype: "Power".into(),
             model: model.into(),
             resource: format!("TCPIP::44.44.44.111::gpib7,30,{slot}::INSTR"),
@@ -719,6 +822,7 @@ fn a_bank_bar_is_named_for_its_slot_not_its_model_counter() {
     // written on the front of each: gpib7,11 is gpib7,11 wherever it sorts.
     let meter = |host: &str, gpib: &str, devn: u32| {
         (BTreeMap::new(), Device {
+            serial: String::new(),
             dtype: "DMM".into(),
             model: "34401A".into(),
             resource: format!("TCPIP::{host}::{gpib}::INSTR"),

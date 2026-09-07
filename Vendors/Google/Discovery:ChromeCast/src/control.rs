@@ -10,6 +10,18 @@
 //! a panel writes to a topic, and the agent that owns the hardware is the only
 //! thing that knows what the hardware speaks.
 //!
+//! # This module owns Cast control, and `apkaudio-google-cast` does not
+//!
+//! `Vendors/Google/Chromecast` speaks Cast over the `rust_cast` library on a
+//! second topic tree, `APK.audio/System/Vendors/Google/Chromecast/<Device>/cmd/
+//! <verb>`. It is research: no launcher in the repository starts its
+//! `cast-agent`, and nothing but that binary reads or writes that tree. The
+//! consoles publish here, the orchestrator spawns this, and the contract
+//! declares this root — so a verb a console needs is added HERE. PLAN-661.01
+//! carries the measurement and the crate header carries the ruling; the two
+//! verbs still only over there are `LOAD` (PLAN-658.01) and `chime`
+//! (PLAN-659.01), and neither is this module's to port yet.
+//!
 //! # Where the address comes from
 //!
 //! Not from a second scan. The browse agent already retains `addresses` and
@@ -36,8 +48,6 @@ use std::time::Duration;
 
 use crate::cast_v2::{CastSession, HEARTBEAT_INTERVAL};
 
-/// Every device topic this agent owns.
-const DEVICE_FILTER: &str = "APK.audio/System/Protocols/chromecast/Device/#";
 
 /// How long to wait on a device that may be asleep behind the television.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
@@ -78,7 +88,15 @@ pub fn run_control_agent(mqtt_host: &str, mqtt_port: u16) {
     }
     let (client, mut connection) = rumqttc::Client::new(opts, 64);
 
-    if let Err(e) = client.subscribe(DEVICE_FILTER, rumqttc::QoS::AtLeastOnce) {
+    // Derived from the contract, not typed. The browse half publishes under the
+    // same `crate::device_root()`, which is what makes "the controller listens
+    // where the browser writes" a fact of one function rather than of two
+    // string literals agreeing. Guideline T2; PLAN-511.01, PLAN-661.01.
+    let device_root = crate::device_root();
+    let device_filter = format!("{device_root}/#");
+    let device_prefix = format!("{device_root}/");
+
+    if let Err(e) = client.subscribe(&device_filter, rumqttc::QoS::AtLeastOnce) {
         eprintln!("❌ [CAST-CTL] could not subscribe: {e}");
         return;
     }
@@ -106,7 +124,7 @@ pub fn run_control_agent(mqtt_host: &str, mqtt_port: u16) {
         });
     }
 
-    println!("🚀 [CAST-CTL] listening for console commands on {DEVICE_FILTER}");
+    println!("🚀 [CAST-CTL] listening for console commands on {device_filter}");
 
     // Paced: an unpaced refusal here reconnects inside the same
     // millisecond. See apkaudio_contracts::broker_backoff.
@@ -122,7 +140,7 @@ pub fn run_control_agent(mqtt_host: &str, mqtt_port: u16) {
         let topic = publish.topic.clone();
         let payload = String::from_utf8_lossy(&publish.payload).to_string();
 
-        let Some(rest) = topic.strip_prefix("APK.audio/System/Protocols/chromecast/Device/") else {
+        let Some(rest) = topic.strip_prefix(device_prefix.as_str()) else {
             continue;
         };
         let parts: Vec<&str> = rest.split('/').collect();
@@ -297,6 +315,31 @@ fn pump(session: &mut CastSession) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The contract's builder must produce the spelling the consoles publish to.
+    ///
+    /// This is the one place a literal topic is the point rather than the defect
+    /// — PLAN-511.01 says so outright, and without it "derived from the
+    /// contract" is a claim with nothing behind it. The string is not this
+    /// module's opinion: it is copied from the thirteen
+    /// `7_Device_Consoles/*/chromecast.json`, which publish
+    /// `…/Control/<Verb>` under it, and from the `write_topic` in each
+    /// console's `.generated-by-apkaudio` witness that PLAN-660.01's cast roll
+    /// call keys on. If the contract ever renames the tree, this fails here
+    /// instead of going quiet on the wire.
+    #[test]
+    fn the_derived_root_is_the_one_the_consoles_publish_to() {
+        assert_eq!(
+            crate::device_root(),
+            "APK.audio/System/Protocols/chromecast/Device"
+        );
+        // And the subscription is that root plus MQTT's multi-level wildcard,
+        // which is the only part this crate is entitled to add.
+        assert_eq!(
+            format!("{}/#", crate::device_root()),
+            "APK.audio/System/Protocols/chromecast/Device/#"
+        );
+    }
 
     #[test]
     fn the_browsers_envelope_is_unwrapped_to_its_value() {

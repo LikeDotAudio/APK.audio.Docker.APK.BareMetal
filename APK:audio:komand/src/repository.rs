@@ -18,7 +18,7 @@
 
 use std::collections::HashMap;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use serde::Deserialize;
 use log::error;
 
@@ -114,11 +114,32 @@ struct ModelTable {
 pub struct KomandRepository {
     // Model Name -> (Command Name -> Command)
     pub models: HashMap<String, HashMap<String, Command>>,
+    /// Model Name -> device family (`Generator`, `DMM`, `Power`…).
+    ///
+    /// The ONLY thing read off the tree layout rather than declared in the
+    /// table, and it is taken as the first path segment below the tree root —
+    /// not as the file's grandparent — because a table nested one level deeper
+    /// than `<Family>/<Model>/` would otherwise report a subsystem folder as a
+    /// device family, which is the same mistake that once filed 391 commands
+    /// under "CHANnel" instead of a model.
+    ///
+    /// It exists for one purpose: `get`'s fallback prefers a donor of the
+    /// asking model's own family, so a generator's missing command is never
+    /// sourced from a DMM. Nothing else may read it — the family is a
+    /// tiebreaker, never an identity.
+    families: HashMap<String, String>,
+    /// Absolute-ish root the tables were scanned from, kept only so
+    /// `load_table` can measure a table's depth below it.
+    root: std::path::PathBuf,
 }
 
 impl KomandRepository {
     pub fn new(root_path: &str) -> Self {
-        let mut repo = KomandRepository { models: HashMap::new() };
+        let mut repo = KomandRepository {
+            models: HashMap::new(),
+            families: HashMap::new(),
+            root: PathBuf::from(root_path),
+        };
         eprintln!("   🔍 [KOMAND REPO] Scanning KOMAND repository at: {}", root_path);
         repo.scan_directory(Path::new(root_path));
 
@@ -171,6 +192,23 @@ impl KomandRepository {
                 return;
             }
         };
+
+        // The device family, for `get`'s fallback and nothing else. First
+        // segment below the tree root: `<root>/Generator/33220A/33220A.komand`
+        // is a Generator however deep the file sits under `33220A/`.
+        // A table sitting AT the root has no family — the first component would
+        // be the file itself — and `_komand`/`_datasets` are tree-wide folders,
+        // not device families.
+        if let Some(family) = path
+            .strip_prefix(&self.root)
+            .ok()
+            .filter(|rel| rel.components().count() >= 2)
+            .and_then(|rel| rel.components().next())
+            .map(|c| c.as_os_str().to_string_lossy().into_owned())
+            .filter(|f| !f.starts_with('_'))
+        {
+            self.families.entry(table.model.clone()).or_insert(family);
+        }
 
         let bucket = self.models.entry(table.model.clone()).or_default();
         for (verb, commands) in [("set", table.set), ("do", table.do_),
@@ -266,17 +304,91 @@ impl KomandRepository {
         if let Some(cmd) = self.models.get(model_name).and_then(|c| c.get(command_name)) {
             return Some(cmd);
         }
-        // Fallback: some other model happens to use the name. Kept for
-        // hand-authored panels that name no model, but announced — with every
-        // command now filed under the model that declares it, reaching this is
-        // a sign the panel is bound to the wrong instrument, not a normal path.
-        for (model, commands) in &self.models {
-            if let Some(cmd) = commands.get(command_name) {
-                eprintln!("   ⚠️ [KOMAND REPO] '{}' not found for model '{}' — falling back to {}'s",
-                          command_name, model_name, model);
-                return Some(cmd);
+        self.donor(model_name, command_name)
+    }
+
+    /// Borrow a command from another model's table, or refuse to.
+    ///
+    /// This is the search-every-model fallback, and it is reached far more
+    /// often than "hand-authored panels" implies: the shipped panels are
+    /// per-FAMILY, so a family's thinnest table falls back for anything its
+    /// siblings declare and it does not — 120 of 319 control/model pairs on
+    /// this bench.
+    ///
+    /// It used to iterate `self.models` directly, which is a `HashMap`, so the
+    /// donor was whatever the process's hash seed put first. Measured over 20
+    /// runs of one binary against one tree, `Set_Frequency` for an unnamed
+    /// model resolved to Porta_one's `:GFREquency` on 10 and to a 33220A's
+    /// `FREQuency` on the other 10 — two different verbs at a live instrument,
+    /// decided by nothing. Sorting alone would only have made the coin flip
+    /// repeatable, so the resolution is three rules, in order:
+    ///
+    /// 1. **Sorted**, so the answer is a property of the tree and not of this
+    ///    process. Necessary, and on its own meaningless.
+    /// 2. **The asking model's own device family wins.** Not a heuristic: every
+    ///    one of those 120 live pairs already has a same-family donor and NONE
+    ///    has only a cross-family one, so the family is where the answer
+    ///    actually is. It settles 44 of the 88 command names whose donors
+    ///    disagree on the wire.
+    ///
+    /// 3. **Disagreement is refused, not ordered.** If the surviving donors do
+    ///    not write the same bytes there is no defensible first, so this
+    ///    answers None and says which models disagree. 44 (family, command)
+    ///    pairs are in that state; one is reachable from a shipped panel
+    ///    (`Set_Marker_X_position`, whose two Spectrum donors name the
+    ///    placeholder `<x_value>` and `<hz_value>`, so the substitution
+    ///    already failed on whichever boot picked wrong). Donors that agree
+    ///    are not ambiguous at all and still resolve — 452 of the 540
+    ///    multi-owner names.
+    ///
+    /// The cure for a refusal is to declare the command in the asking model's
+    /// own table, which the message says.
+    fn donor(&self, model_name: &str, command_name: &str) -> Option<&Command> {
+        let mut donors: Vec<(&str, &Command)> = self
+            .models
+            .iter()
+            .filter_map(|(m, cmds)| cmds.get(command_name).map(|c| (m.as_str(), c)))
+            .collect();
+        if donors.is_empty() {
+            return None;
+        }
+        donors.sort_by_key(|(m, _)| *m);
+
+        // Narrow to the family, when there is one to narrow to. An unknown or
+        // empty model (`verbs::target_model` yields "" for a panel that names
+        // none) has no family, and then every donor stays a candidate — which
+        // is exactly when rule 3 does the work.
+        if let Some(family) = self.families.get(model_name) {
+            let same: Vec<(&str, &Command)> = donors
+                .iter()
+                .copied()
+                .filter(|(m, _)| self.families.get(*m) == Some(family))
+                .collect();
+            if !same.is_empty() {
+                donors = same;
             }
         }
-        None
+
+        let (first_model, first) = donors[0];
+        let disagreeing: Vec<&str> = donors
+            .iter()
+            .skip(1)
+            .filter(|(_, c)| c.scpi != first.scpi || c.scpi_fast != first.scpi_fast)
+            .map(|(m, _)| *m)
+            .collect();
+        if !disagreeing.is_empty() {
+            eprintln!(
+                "   ❌ [KOMAND REPO] '{}' is not declared for model '{}', and the models that do \
+                 declare it do not agree on the SCPI — refusing rather than guessing. \
+                 {} says {:?}; {} disagree. Declare '{}' in {}'s own table.",
+                command_name, model_name, first_model, first.scpi,
+                disagreeing.join(", "), command_name, model_name
+            );
+            return None;
+        }
+
+        eprintln!("   ⚠️ [KOMAND REPO] '{}' not found for model '{}' — falling back to {}'s",
+                  command_name, model_name, first_model);
+        Some(first)
     }
 }

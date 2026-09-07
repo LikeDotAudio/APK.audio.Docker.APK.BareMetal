@@ -33,17 +33,39 @@
 //! capabilities, status. That is the difference between "42 services found" and
 //! "a Nest Mini in the garage that is audio-out only and currently idle".
 //!
-//! # THERE IS A SECOND CHROMECAST IMPLEMENTATION, AND IT IS THE LARGER ONE
+//! # THERE IS A SECOND CHROMECAST IMPLEMENTATION, AND THIS CRATE OWNS CONTROL
 //!
-//! `Vendors/Google/Chromecast` is 2,055 lines with 16 tests, against this
-//! crate's 1,174 -- but it is not a workspace member, no lane runs it and
-//! nothing calls it. It publishes under
-//! `APK.audio/System/Vendors/Google/Chromecast/…`; this crate publishes under
-//! `APK.audio/System/Protocols/chromecast/Device/…`. Two contracts for one
-//! device class, not colliding, and neither declared in the topic table.
+//! `Vendors/Google/Chromecast` (crate `apkaudio-google-cast`) is the larger one
+//! — 2,055 lines with 16 tests against this crate's 1,174 — and it is research.
+//! **This crate is the owner of Cast control, and the ruling is PLAN-661.01's.**
+//! It was taken on measurement, not preference:
 //!
-//! This crate is the one in the lane, so it is the one to change. Which root
-//! survives is PLAN-133.01's decision and it is blocked. PLAN-142.02.
+//! - `Core/orchestrator/src/workers/discovery.rs:12,17` spawns this crate's two
+//!   agents. Nothing anywhere launches `cast-agent`; that binary has no caller.
+//! - This crate is a workspace member (`APK:BareMetal/Cargo.toml:149`) and an
+//!   orchestrator dependency. The other crate is its own workspace island.
+//! - Thirteen `7_Device_Consoles/*/chromecast.json` publish onto
+//!   `…/Device/<category>/<device>/Control/<Verb>`, which [`control`] serves.
+//!   **Nothing in this repository publishes or subscribes to
+//!   `APK.audio/System/Vendors/Google/Chromecast/…` except that crate's own
+//!   never-launched agent — the tree has no second subscriber, it has a first
+//!   one and an orphan.**
+//! - `System/Protocols/{proto}/…` is the root the CONTRACT declares
+//!   (`contracts/src/topics/tree.ts:369`, and `topics::protocols` here). The
+//!   word `Vendors` appears nowhere in `contracts/src/`.
+//!
+//! So a verb belongs here, and `apkaudio-google-cast`'s `LOAD` and `chime` are
+//! the two this crate is missing. Porting them is not this ruling's job:
+//! PLAN-658.01 holds `LOAD` and PLAN-659.01 holds `chime` — read those two
+//! before porting either verb, rather than this header. [`control`] already has
+//! the `Quit` the other crate lacks, so a receiver a future `LOAD` opens here
+//! can be closed, which is the asymmetry the ruling removes on its own.
+//!
+//! The two crates deferred this decision to PLAN-133.01 and PLAN-142.02 for
+//! eleven days. **Both plans have been closed and swept off disk** — 133.01
+//! `DONE-` on 2026-08-31, 142.02 pruned on 2026-08-30 — so the contention that
+//! was said to block the choice had already dissolved and nobody repointed the
+//! deferral. PLAN-661.01.
 
 pub mod cast_v2;
 pub mod control;
@@ -54,10 +76,33 @@ use mdns_sd::{ServiceDaemon, ServiceEvent};
 use apkaudio_contracts::device_publish::{Register, Sighting};
 use apkaudio_contracts::device_record::DeviceRecordStatus;
 use apkaudio_contracts::presence;
-use apkaudio_contracts::topics::sanitize_segment;
+use apkaudio_contracts::topics::{self, sanitize_segment};
 
 /// The one service type Cast hardware advertises.
 const CAST_SERVICE: &str = "_googlecast._tcp.local.";
+
+/// The protocol segment this agent files itself under.
+const PROTO: &str = "chromecast";
+
+/// `APK.audio/System/Protocols/chromecast/Device` — the root the browse half
+/// publishes under and the control half subscribes to.
+///
+/// **Derived, never typed.** `apkaudio_contracts::topics::protocols` owns the
+/// `System/Protocols/{proto}/{...path}` shape and is the only thing entitled to
+/// know it; this crate spelled it out at four sites, which is four chances for
+/// a rename of the tree to leave the browser publishing where the controller is
+/// not listening. Guideline T2 — PLAN-511.01 counts the Rust files that still
+/// do it by hand, and this crate is no longer two of them.
+///
+/// The builder returns `Result` because a caller can hand it a segment with a
+/// `/` in it. These two are literals of this crate, so the refusal is
+/// unreachable; it is unwrapped at startup rather than threaded through every
+/// publish, and a panic here would mean the contract's segment rule changed
+/// under a constant, which is a build-time fact and not a runtime one.
+fn device_root() -> String {
+    topics::protocols(PROTO, &["Device"])
+        .expect("`chromecast` and `Device` are plain segments the contract cannot refuse")
+}
 
 /// Retained attribute keys published per device. The Discovered-tab builder
 /// renders these as columns, so order here is the natural column order.
@@ -173,12 +218,12 @@ fn clear_other_categories(
     device_seg: &str,
     keep: Option<&str>,
 ) {
+    let root = device_root();
     for category in ALL_CATEGORIES {
         if Some(category) == keep {
             continue;
         }
-        let prefix =
-            format!("APK.audio/System/Protocols/chromecast/Device/{category}/{device_seg}");
+        let prefix = format!("{root}/{category}/{device_seg}");
         for key in DEVICE_KEYS {
             let _ = client.publish(
                 format!("{prefix}/{key}"),
@@ -233,6 +278,8 @@ pub fn run_browse_agent(mqtt_host: &str, mqtt_port: u16) {
     // What was last published per topic, and when each device arrived. A Cast
     // speaker re-announces every few seconds forever; without these, all
     // fifteen attributes and a log line went out each time, saying nothing new.
+    // Built once: the root is a constant of the crate, not of the device.
+    let root = device_root();
     let mut published: std::collections::HashMap<String, String> =
         std::collections::HashMap::new();
     let mut arrived = presence::Presence::new();
@@ -278,7 +325,7 @@ pub fn run_browse_agent(mqtt_host: &str, mqtt_port: u16) {
                     .unwrap_or(0);
 
                 let prefix = format!(
-                    "APK.audio/System/Protocols/chromecast/Device/{}/{}",
+                    "{root}/{}/{}",
                     sanitize_segment(category),
                     sanitize_segment(&friendly)
                 );

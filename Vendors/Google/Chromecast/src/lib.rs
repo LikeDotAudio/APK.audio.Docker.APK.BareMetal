@@ -59,19 +59,46 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
-//! # THERE IS A SECOND CHROMECAST IMPLEMENTATION, AND IT IS THE SHIPPING ONE
+//! # THIS CRATE DOES NOT OWN CAST CONTROL. `apkaudio-chromecast` DOES
 //!
-//! `backend/ComProtocols/apkaudio-ChromeCast` does this crate's job as a
-//! workspace member inside the `comprotocols` lane. It publishes under
-//! `APK.audio/System/Protocols/chromecast/Device/…`; this crate publishes under
-//! `APK.audio/System/Vendors/Google/Chromecast/…`. Two contracts, one device
-//! class, and no collision on the wire -- which is why nothing has failed and
-//! why nothing has noticed.
+//! The other implementation is `Vendors/Google/Discovery:ChromeCast`, crate
+//! **`apkaudio-chromecast`** — named by crate as well as by directory so the
+//! next move of either is survivable by `grep`. **PLAN-661.01 ruled that it is
+//! the owner of control, and this crate is research.** The measurement, so the
+//! ruling can be re-checked rather than remembered:
 //!
-//! This crate is larger and better tested; that one is the one anything can
-//! reach. Which root survives is a topic-table decision PLAN-133.01 owns and is
-//! blocked on. Until then neither is canonical: do not give this crate a caller,
-//! and do not resolve the split by moving a folder. PLAN-142.02.
+//! * `Core/orchestrator/src/workers/discovery.rs:12,17` spawns that crate's
+//!   browse and control agents on startup. **Nothing in this repository
+//!   launches `cast-agent`** — no compose file, no unit, no script, no Rust
+//!   caller. `Vendors/README.md` already said "no caller"; this says which
+//!   crate got the caller instead.
+//! * That crate is a workspace member (`APK:BareMetal/Cargo.toml:149`) and an
+//!   orchestrator dependency. This one is its own workspace island.
+//! * Thirteen device consoles under `7_Device_Consoles/*/chromecast.json`
+//!   publish onto `…/Protocols/chromecast/Device/<cat>/<dev>/Control/<Verb>`.
+//!   **Zero publish onto this crate's `…/Vendors/Google/Chromecast/…`, and
+//!   nothing subscribes to it either**, so this tree has no reader but the
+//!   binary that writes it.
+//! * The contract declares `System/Protocols/{proto}/{...path}`
+//!   (`contracts/src/topics/tree.ts:369`). `Vendors` appears nowhere in
+//!   `contracts/src/`.
+//!
+//! The two crates deferred this to PLAN-133.01 and PLAN-142.02, and **both have
+//! been closed and swept off disk** — so the block was gone and the deferral
+//! was never repointed. That is what PLAN-661.01 found.
+//!
+//! WHAT THIS CRATE STILL HAS THAT THE OWNER DOES NOT: `LOAD` and `chime`. Those
+//! are the two verbs worth moving, and neither move is settled here —
+//! PLAN-658.01 holds `LOAD` and PLAN-659.01 holds `chime` — read those before
+//! porting either; `session.rs` is under active measurement and its own header
+//! is the current word on what a LOAD does. The owner already has the
+//! `Quit` this crate lacks, so a receiver a ported `LOAD` opens can be closed.
+//!
+//! Until one of those lands: do not give this crate a caller, do not resolve
+//! the split by moving a folder, and do not add a verb here that a console
+//! needs. Four more references in this crate still name a `backend/ComProtocols`
+//! path that has not existed since 2026-09-04 — PLAN-863.01 owns repointing
+//! them and the `Vendors/README.md` verdict table with them.
 
 pub mod discovery;
 pub mod mqtt;

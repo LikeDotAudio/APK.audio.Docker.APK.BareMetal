@@ -20,8 +20,9 @@
 //! where a GPIB gateway did not enumerate took out eight multimeters, seven
 //! supply modules and two loads, panels and all.
 //!
-//! Owns: where `bench.json` lives, the merge of a scan into it, and the
-//! allocation of `Dev<n>` to a device the record has never seen.
+//! Owns: where `bench.json` lives, the merge of a scan into it, the rule for
+//! what counts as an instrument's serial, and the allocation of `Dev<n>` to a
+//! device the record has never seen.
 //! Must not: delete a row, or renumber one that is already listed.
 
 use super::*;
@@ -36,6 +37,43 @@ const ROSTER: &str = "Core/Database/bench.json";
 // bench looked like it owned nothing.
 pub(super) fn roster_path(root: &Path) -> PathBuf {
     crate::broker::node_directory(root).join(ROSTER)
+}
+
+/// What an instrument answers when it has no serial to give.
+///
+/// `*IDN?` on a 34401A behind a GPIB gateway returns `0` in the serial field,
+/// and `0` is the query failing politely, not a serial. This bench has eight of
+/// them, so trusting the field blindly would merge eight meters into one
+/// instrument and give seven of them no topic at all.
+///
+/// The same list as `build_capture_points.py`'s `PLACEHOLDER_SERIALS` and
+/// `services/visa_scan.rs`'s `serial_is_usable`, which is three copies of one
+/// rule; they agree today and PLAN-788.01 holds putting them in one place.
+const PLACEHOLDER_SERIALS: [&str; 9] = [
+    "", "0", "00", "000000", "0000000000", "none", "n/a", "unknown", "null",
+];
+
+/// The instrument's own serial, or `""` when what it gave back is a placeholder.
+///
+/// A NON-EMPTY ANSWER IS AN IDENTITY CLAIM and is treated as one everywhere
+/// below: two rows agreeing here are one box at two addresses, holding one
+/// `Dev<n>` between them. An empty one falls back to the VISA resource, which
+/// is unique by construction and joins nothing.
+pub(super) fn real_serial(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if PLACEHOLDER_SERIALS.iter().any(|p| trimmed.eq_ignore_ascii_case(p)) {
+        return String::new();
+    }
+    trimmed.to_string()
+}
+
+/// What this device IS, for the purpose of holding a `Dev<n>`.
+///
+/// Its serial when it gave a real one, its VISA resource otherwise. See
+/// `real_serial` for why the fallback is not optional.
+fn identity_of(serial: &str, resource: &str) -> String {
+    let serial = real_serial(serial);
+    if serial.is_empty() { resource.to_string() } else { serial }
 }
 
 /// Everything the bench has, whether or not this scan found it — see the module
@@ -72,11 +110,15 @@ pub(super) fn roster_path(root: &Path) -> PathBuf {
 /// `Dev0` on purpose — `Capture Points/…/Generator` files all three under
 /// serial `MY48000299`. The roster records that with a `serial` column, and
 /// rows agreeing on a serial are ONE identity here: they neither collide nor
-/// consume two indices. A found device carries no serial (`Device` has four
-/// fields and the stamp holds those four), so a second address for a box
-/// already listed is appended as a new identity and the operator joins them by
-/// writing the serial into both rows — which is what "curated and
-/// hand-editable" is for. PLAN-787.01 holds plumbing the serial through.
+/// consume two indices.
+///
+/// AND A FOUND DEVICE NOW CARRIES ITS SERIAL, so that join happens with no hand
+/// edit. `Device` gained the field under PLAN-787.01 and the stamp carries it,
+/// so a fourth address for the 33210A is filed under `MY48000299`'s existing
+/// index instead of being appended as a fifth generator the operator then has
+/// to marry up by typing the serial into two rows. `real_serial` is what keeps
+/// that safe: eight 34401As on this bench all answer serial `0`, and joining on
+/// that would have made them one meter with seven silent panels behind it.
 pub(super) fn merge_roster(root: &Path, found: &[Device]) -> Vec<Device> {
     let path = roster_path(root);
     let mut document = read_panel(&path).unwrap_or_else(|| json!({
@@ -103,6 +145,10 @@ pub(super) fn merge_roster(root: &Path, found: &[Device]) -> Vec<Device> {
     // otherwise, so three addresses on one serial hold ONE index between them
     // and two boxes can never hold the same one.
     let mut claimed: HashMap<(String, String), BTreeMap<u64, String>> = HashMap::new();
+    // The inverse, and the thing that makes a second address free: identity ->
+    // the index that identity already holds. A found device whose serial is
+    // already on the bench takes THAT index rather than a fresh one.
+    let mut held: HashMap<(String, String, String), u64> = HashMap::new();
 
     for row in &rows {
         let (Some(resource), Some(dtype), Some(model)) = (
@@ -128,14 +174,14 @@ pub(super) fn merge_roster(root: &Path, found: &[Device]) -> Vec<Device> {
             None => (dtype.to_string(), model.to_string()),
         };
 
-        // A row's identity: its serial if it declared one, else its resource.
-        let identity = row
-            .get("serial")
-            .and_then(|v| v.as_str())
-            .filter(|s| !s.trim().is_empty())
-            .map(|s| s.to_string())
-            .unwrap_or_else(|| resource.to_string());
+        // A row's identity: its serial if it declared a real one, else its
+        // resource. `real_serial` and not a bare emptiness test — a row hand-
+        // copied from a `*IDN?` answer can carry `0`, and joining eight meters
+        // on that is the failure this rule exists to refuse.
+        let serial = real_serial(row.get("serial").and_then(|v| v.as_str()).unwrap_or(""));
+        let identity = identity_of(&serial, resource);
         let key = (dtype.replace(' ', "_"), model.replace(' ', "_"));
+        held.entry((key.0.clone(), key.1.clone(), identity.clone())).or_insert(device);
         match claimed.entry(key.clone()).or_default().entry(device) {
             std::collections::btree_map::Entry::Vacant(slot) => {
                 slot.insert(identity);
@@ -156,6 +202,7 @@ pub(super) fn merge_roster(root: &Path, found: &[Device]) -> Vec<Device> {
             dtype: dtype.replace(' ', "_"),
             model: model.replace(' ', "_"),
             resource: resource.to_string(),
+            serial: serial.clone(),
             write_topic: format!(
                 "APK.audio/System/Protocols/visa/Device/{}/{}/Dev{device}/Write",
                 dtype.replace(' ', "_"),
@@ -182,7 +229,8 @@ pub(super) fn merge_roster(root: &Path, found: &[Device]) -> Vec<Device> {
             continue;
         }
         let key = (d.dtype.clone(), d.model.clone());
-        let taken = claimed.entry(key).or_default();
+        let serial = real_serial(&d.serial);
+        let identity = identity_of(&serial, &d.resource);
         let suggested = d
             .write_topic
             .rsplit('/')
@@ -190,35 +238,58 @@ pub(super) fn merge_roster(root: &Path, found: &[Device]) -> Vec<Device> {
             .and_then(|s| s.strip_prefix("Dev"))
             .and_then(|s| s.parse::<u64>().ok())
             .unwrap_or(0);
+        // THE SERIAL IS ASKED FIRST, and it is the only question that can hand
+        // back an index that is already taken. A box the record knows under one
+        // address answering at a second is not a new instrument, so it joins
+        // rather than allocates — one identity, one `Dev<n>`, one Write topic,
+        // with nobody typing a serial into two rows to make it so.
+        let joined = held.get(&(key.0.clone(), key.1.clone(), identity.clone())).copied();
+        let taken = claimed.entry(key.clone()).or_default();
         // The scan's index if it is free, else the lowest that is. See the
         // header: the sweep counts from zero per model and two sweeps collide.
-        let device = if taken.contains_key(&suggested) {
-            let mut n = 0;
-            while taken.contains_key(&n) {
-                n += 1;
+        let device = match joined {
+            Some(n) => {
+                println!("[instrument-gui] {} {} at {} is serial {serial}, already on the \
+                          bench as Dev{n} — filed as a second address for it, not a second box",
+                         d.dtype, d.model, d.resource);
+                n
             }
-            println!("[instrument-gui] {} {} at {} arrived as Dev{suggested}, which \
-                      {} already holds — filed as Dev{n}",
-                     d.dtype, d.model, d.resource, taken[&suggested]);
-            n
-        } else {
-            suggested
+            None if taken.contains_key(&suggested) => {
+                let mut n = 0;
+                while taken.contains_key(&n) {
+                    n += 1;
+                }
+                println!("[instrument-gui] {} {} at {} arrived as Dev{suggested}, which \
+                          {} already holds — filed as Dev{n}",
+                         d.dtype, d.model, d.resource, taken[&suggested]);
+                n
+            }
+            None => suggested,
         };
-        taken.insert(device, d.resource.clone());
+        taken.insert(device, identity.clone());
+        held.entry((key.0, key.1, identity)).or_insert(device);
 
         let mut placed = d.clone();
+        placed.serial = serial.clone();
         placed.write_topic = format!(
             "APK.audio/System/Protocols/visa/Device/{}/{}/Dev{device}/Write",
             d.dtype, d.model
         );
         out.push(placed);
-        appended.push(json!({
+        let mut row = json!({
             "resource": d.resource,
             "type": d.dtype,
             "model": d.model,
             "dev": device,
             "host": d.resource.split("::").nth(1).unwrap_or(""),
-        }));
+        });
+        // Written down only when it is real: a `serial: ""` column on 38 rows
+        // reads as "asked and answered nothing", which is the opposite of what
+        // an absent column says, and `real_serial` would drop it on read anyway.
+        if !serial.is_empty() {
+            row["serial"] = json!(serial);
+        }
+        appended.push(row);
         println!("[instrument-gui] {} {} at {} is new — added to the bench roster",
                  d.dtype, d.model, d.resource);
     }

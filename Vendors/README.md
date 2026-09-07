@@ -108,8 +108,27 @@ workspace member, in the `comprotocols` lane) publishes under:
 
     APK.audio/System/Vendors/Google/Chromecast/…
 
-They do not collide on the wire, which is why nothing has failed. They are
-nonetheless **two contracts for one device class**, and choosing between them is
-a topic-table decision that `PLAN-133.01` owns and that is currently blocked on
-contention. Until it is settled, neither is canonical and neither should gain a
-caller. Do not resolve this by moving a folder.
+They do not collide on the wire, which is why nothing has failed.
+
+**`PLAN-661.01` settled it: `apkaudio-chromecast` owns Cast control.** The
+sentence that stood here until 2026-09-07 — *"neither is canonical and neither
+should gain a caller"* — was already false when it was written. One of them had
+a caller:
+
+| | `Google/Chromecast` | `Google/Discovery:ChromeCast` |
+|---|---|---|
+| launched by | **nothing** — `cast-agent` has no caller in this repository | `Core/orchestrator/src/workers/discovery.rs:12,17` |
+| workspace | its own island | member, `APK:BareMetal/Cargo.toml:149` |
+| consoles publishing to its tree | **0** | 13 |
+| anything else reading its tree | **nothing** | `control.rs` |
+| declared by the contract | no — `Vendors` is not in `contracts/src/` | yes — `topics::protocols`, `tree.ts:369` |
+
+The decision was deferred to `PLAN-133.01` and `PLAN-142.02`; **both have since
+been closed and swept off disk**, so the contention said to block it had already
+dissolved and nothing repointed the deferral. Each crate's module header now
+carries the ruling, so it cannot be lost again by pruning a plan.
+
+`Google/Chromecast` stays as research, and still should not gain a caller. Its
+`LOAD` and `chime` are the two verbs the owner is missing; moving them is
+`PLAN-658.01` and `PLAN-659.01`, not this row. Do not resolve the split by
+moving a folder.

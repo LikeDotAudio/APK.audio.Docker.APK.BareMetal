@@ -8,10 +8,10 @@ the crate folder and its `config.ini`, the retained MQTT tree, the process
 that would host the module's thread, and the disagreements between them.
 
 Must not: state anything it did not measure. There is no literal in this file
-that becomes a module's status. `supervisor.py` reports whether a PROCESS is
-running; this reports whether a MODULE is doing its job, which is a different
-question with a different answer — the orchestrator can be running perfectly
-while sixteen of the protocol crates it links do nothing at all.
+that becomes a module's status. `agent_supervision.py` reports whether a
+PROCESS is running; this reports whether a MODULE is doing its job, which is a
+different question with a different answer — the orchestrator can be running
+perfectly while sixteen of the protocol crates it links do nothing at all.
 
 Must not: name a protocol. Every module here is found by walking the folder,
 so a crate added, renamed or re-prefixed appears without an edit. The rename
@@ -867,7 +867,7 @@ def census(broker_host: str, broker_port: int, host_process=None,
 
 
 def main() -> int:
-    """Standalone: the same document `supervisor.py` serves, on stdout.
+    """Standalone: the same document `agent_supervision.py` serves, on stdout.
 
     Runnable on its own so the census can be checked against a bench without
     the supervisor in the way -- and so a failure here is attributable to this

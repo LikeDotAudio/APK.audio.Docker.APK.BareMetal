@@ -138,6 +138,15 @@
         "browser widgets"
       ]
     },
+    "komandClockArmed": {
+      "pattern": "APK.audio/Komand/Clock/Armed",
+      "retain": "retained-state",
+      "payload": "KomandClockArmed",
+      "producer": "komand-agent (mqtt.rs, on every arm and disarm)",
+      "consumers": [
+        "komand-agent itself, on connect"
+      ]
+    },
     "komandMonitor": {
       "pattern": "APK.audio/Komand/monitor/{in|out}",
       "retain": "live-event",
@@ -169,8 +178,8 @@
     "timeMark": {
       "pattern": "APK.audio/Time/Mark",
       "retain": "retained-state",
-      "payload": "-",
-      "producer": "APK:Softapps/TIME/NRC Time Signal (index.html:632)",
+      "payload": "TimeMark",
+      "producer": "APK:Softapps/TIME/NRC Time Signal (index.html)",
       "consumers": [
         "APK:BareMetal/APK:audio:komand (time_of_day.rs)"
       ]
@@ -656,6 +665,20 @@
         {
           "rule": "any",
           "name": "capability"
+        }
+      ]
+    },
+    {
+      "kind": "komandClockArmed",
+      "segs": [
+        {
+          "lit": "Komand"
+        },
+        {
+          "lit": "Clock"
+        },
+        {
+          "lit": "Armed"
         }
       ]
     },
