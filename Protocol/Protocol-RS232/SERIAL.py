@@ -120,6 +120,42 @@ MONO_SMALL = ("Consolas", 9)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
+
+# THE NODE ROOT IS FOUND, NOT COUNTED, AND THAT IS THE WHOLE POINT OF IT.
+#
+# Everything this file reaches outside its own folder is a SIBLING OF THE CRATE
+# DIRECTORIES -- `Instruments:VISA/`, `Storage:MQTT/`, `Baremetal:Manager/` --
+# so every one of them is `<node root>/<name>`, at whatever depth this crate
+# happens to sit today. It has sat at three: `APK:BareMetal/RS232/`, then
+# `backend/ComProtocols/Protocol-RS232/`, then the node root after the
+# PLAN-337.01 flatten, and `Protocol/Protocol-RS232/` since 2026-09-07. A
+# hard-coded `..` count was wrong after two of those four moves and SAID
+# NOTHING EITHER TIME -- it does not raise, it builds a path that is simply not
+# there, and the catalogue comes back empty at the moment an instrument is
+# queried. The `rs232-known` lane is what read it aloud, both times.
+#
+# The markers are `Cargo.toml` beside `contracts/`: the workspace root and the
+# shared-types crate, which have been at the node root through every rename and
+# are the two things a group folder never carries. Bounded at five levels so a
+# file dropped outside the node fails as a missing catalogue rather than
+# climbing to `/`.
+def _node_root(start):
+    directory = start
+    for _ in range(5):
+        parent = os.path.dirname(directory)
+        if parent == directory:
+            break
+        directory = parent
+        if (os.path.isfile(os.path.join(directory, "Cargo.toml"))
+                and os.path.isdir(os.path.join(directory, "contracts"))):
+            return directory
+    # Not found: keep the pre-2026-09-07 meaning of one hop up, so the failure
+    # is the same missing-file message it has always been.
+    return os.path.dirname(start)
+
+
+NODE_ROOT = _node_root(HERE)
+
 UDEV_RULE_PATH = os.path.join(HERE, "99-apk-rs232.rules")
 
 # ── Configuration ─────────────────────────────────────────────────────────────
@@ -137,7 +173,7 @@ UDEV_RULE_PATH = os.path.join(HERE, "99-apk-rs232.rules")
 # Nothing here is hard-coded past a fallback: the broker, the topic base, the
 # database filename and the line defaults all come from the ini, so a bench that
 # moves its broker moves it once.
-MASTER_CONFIG = os.path.normpath(os.path.join(HERE, os.pardir, "MQTT Data base", "config.ini"))
+MASTER_CONFIG = os.path.normpath(os.path.join(NODE_ROOT, "MQTT Data base", "config.ini"))
 LOCAL_CONFIG = os.path.join(HERE, "config.ini")
 
 
@@ -789,7 +825,7 @@ def _exchange_database():
     filename = CONFIG.get("database", "db_file", fallback="mqtt_exchange.db")
     for directory in ("Storage:MQTT", "MQTT Data base"):
         candidate = os.path.normpath(
-            os.path.join(HERE, os.pardir, directory, filename))
+            os.path.join(NODE_ROOT, directory, filename))
         if os.path.isdir(os.path.dirname(candidate)):
             return candidate
     return candidate
@@ -950,7 +986,16 @@ def publish_to_broker(records, registry, timeout=4.0):
     """
     if not MQTT_ENABLED:
         raise OSError("[mqtt] enabled = false in the configuration — nothing was published")
-    sys.path.insert(0, os.path.dirname(HERE))
+    # The node root, which is what this line has always meant -- it was
+    # `os.path.dirname(HERE)` while this crate sat one hop down, and that
+    # spelling started naming `Protocol/` on 2026-09-07.
+    #
+    # IT IS NOT ENOUGH ON ITS OWN, AND THAT IS NOT THIS MOVE'S DOING:
+    # `mqtt_broker_discovery.py` lives in `Baremetal:Manager/`, not at the node
+    # root, so this import has had nothing to find since well before the
+    # grouping. Left as it was rather than quietly widened -- it is a separate
+    # defect on a path behind `[mqtt] enabled`, and it has a plan of its own.
+    sys.path.insert(0, NODE_ROOT)
     import mqtt_broker_discovery
     import paho.mqtt.client as mqtt
 
@@ -1047,21 +1092,15 @@ def publish_to_broker(records, registry, timeout=4.0):
 # Note `Instruments:VISA/DMM` held the real files since 2026-09-05. Every path here
 # is opened rather than walked, because `find` without -L returns nothing at all.
 
-# THREE `..`, NOT ONE, AND THE COUNT IS THE WHOLE FRAGILITY. This file used to
-# sit at `APK:BareMetal/RS232/`, one hop below the tree root, so a single pardir
-# reached its sibling. It now sits at `backend/ComProtocols/Protocol-RS232/`,
-# three hops down, and `b17ae0a7c` refiled the catalogue under the vendor that
-# makes it. Both moves happened without this line, and a `..` count that is
-# wrong does not raise -- it builds a path that simply is not there, and the
-# catalogue comes back empty at the moment an instrument is queried. THAT IS
-# EXACTLY WHAT HAPPENED. The flatten (PLAN-337.01) lifted this crate out of
-# backend/ComProtocols/ and the three `..` were never recounted, so this
-# resolved to <repo>/Vendors/Visa Instruments -- outside the node root, outside
-# the checkout's meaning -- and nothing said so until PLAN-336.01 moved the
-# catalogue and a lane finally read the path aloud. It is ONE hop now, and it is
-# one hop because the catalogue sits at the node root beside this crate.
-INSTRUMENTS_DIRECTORY = os.path.normpath(os.path.join(
-    HERE, os.pardir, "Instruments:VISA"))
+# NO `..` COUNT AT ALL ANY MORE -- see `_node_root` above, which is the whole
+# argument. This line carried three pardirs, then one, and was wrong in between
+# both times: the PLAN-337.01 flatten lifted this crate out of
+# backend/ComProtocols/ without recounting, so it resolved to
+# <repo>/Vendors/Visa Instruments -- outside the node root, outside the
+# checkout's meaning -- and nothing said so until PLAN-336.01 moved the
+# catalogue and the lane finally read the path aloud. The catalogue is a sibling
+# of the crate directories wherever they are, so that is what this asks for.
+INSTRUMENTS_DIRECTORY = os.path.join(NODE_ROOT, "Instruments:VISA")
 KNOWN_DEVICES_PATH = os.path.join(INSTRUMENTS_DIRECTORY, "_komand", "knownDevices.json")
 PRESETS_PATH = os.path.join(HERE, "presets.json")
 

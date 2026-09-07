@@ -91,23 +91,31 @@ fn stage_baremetal(temporary: &Path) -> PathBuf {
         std::fs::create_dir_all(target.parent().unwrap()).unwrap();
         std::os::unix::fs::symlink(source.join(relative), target).unwrap();
     };
-    for entry in std::fs::read_dir(&source).unwrap().flatten() {
-        let name = entry.file_name();
-        if !entry.path().is_dir() { continue }
-        if name == "Vendors" {
-            for vendor in std::fs::read_dir(entry.path()).unwrap().flatten() {
-                // `Vendors/` holds a README beside the eight folders.
-                if !vendor.path().is_dir() { continue }
-                for inner in std::fs::read_dir(vendor.path()).unwrap().flatten() {
-                    if inner.path().join("gui").is_dir() {
-                        link(&Path::new("Vendors").join(vendor.file_name()).join(inner.file_name()).join("gui"));
-                    }
-                }
+    // THE SAME WALK `template_roots` DOES, and it has to be: this stages the
+    // tree that function will then be pointed at, so a crate it stages and a
+    // crate the walk finds must be the same set. It was a one-level scan plus
+    // `Vendors/`, which is what the walk itself was until 2026-09-07 -- and
+    // when the walk learned about group folders, this fixture went on staging
+    // seven crates while the manifest read from the real tree declared
+    // thirteen. `build` then found no template for six families and the test
+    // failed naming the manifest, which was the one thing that was right.
+    fn stage_crates(directory: &Path, relative: &Path, depth: usize,
+                    link: &mut impl FnMut(&Path)) {
+        let Ok(entries) = std::fs::read_dir(directory) else { return };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if !path.is_dir() { continue }
+            let here = relative.join(entry.file_name());
+            if path.join("gui").is_dir() {
+                link(&here.join("gui"));
+                continue;
             }
-        } else if entry.path().join("gui").is_dir() {
-            link(&Path::new(&name).join("gui"));
+            if depth + 1 < MAX_TEMPLATE_DEPTH {
+                stage_crates(&path, &here, depth + 1, link);
+            }
         }
     }
+    stage_crates(&source, Path::new(""), 0, &mut link);
     staged
 }
 

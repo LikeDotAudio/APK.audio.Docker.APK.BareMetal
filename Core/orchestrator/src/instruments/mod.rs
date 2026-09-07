@@ -91,35 +91,53 @@ pub struct Device {
 /// of them over one transport. So this is a stack rather than a path, and the
 /// order is precedence: a name that exists in two roots resolves to the bench.
 ///
-/// Rebuilt per call rather than cached. It is two `read_dir`s against a tree of
-/// forty entries, run a handful of times per build pass, and a cache here would
-/// mean a crate added mid-session draws nothing until a restart — the exact
-/// failure mode `library_root` was written to end.
+/// Rebuilt per call rather than cached. It is a handful of `read_dir`s against a
+/// tree of forty entries, run a handful of times per build pass, and a cache
+/// here would mean a crate added mid-session draws nothing until a restart — the
+/// exact failure mode `library_root` was written to end.
+///
+/// A DEPTH, NOT A NAMED TREE, for the reason `broker::module_dirs` states at
+/// length: this walked the node root plus the one folder called `Vendors`, and a
+/// crate that moved into a group folder stopped having a console with nothing
+/// logged anywhere. `Audio:*` and `CLOCK:PTP` went into `AUDIO/` and `CLOCK/` on
+/// 2026-09-04 and `Protocol-*` into `Protocol/` on 2026-09-07; measured at the
+/// repair, this returned **7** crate roots where the tree holds **13**, and the
+/// six it had lost are exactly the six families `check.sh deviceguis` was
+/// reporting as `NO CONSOLE` — avb, dante, dante_channels, midi, nmos, ptp.
+/// Every one of them had a panel authored, in a folder nothing looked in.
+///
+/// So a directory carrying `gui/` is a crate and is taken; anything else is a
+/// GROUP and is descended into, to `MAX_TEMPLATE_DEPTH`. That is the node root
+/// at 1, a group at 2 and `Vendors/<vendor>/` at 3.
+///
+/// `check_device_consoles.py` mirrors this function and must move with it — the
+/// two are read against each other, and a root one of them knows is a console
+/// the other reports as missing.
+const MAX_TEMPLATE_DEPTH: usize = 3;
+
 fn template_roots(root: &Path) -> Vec<PathBuf> {
-    let mut roots = vec![crate::library_root(root)];
-    let baremetal = crate::baremetal_root(root);
-    // `<crate>/gui` and `Vendors/<vendor>/<crate>/gui` — two depths, because the
-    // eight third-party folders keep their own crates one level further down.
-    let mut crates: Vec<PathBuf> = Vec::new();
-    if let Ok(entries) = std::fs::read_dir(&baremetal) {
+    fn crates_in(directory: &Path, depth: usize, out: &mut Vec<PathBuf>) {
+        let Ok(entries) = std::fs::read_dir(directory) else { return };
         for entry in entries.flatten() {
             let path = entry.path();
             if !path.is_dir() { continue }
-            if path.file_name().is_some_and(|n| n == "Vendors") {
-                if let Ok(vendors) = std::fs::read_dir(&path) {
-                    for vendor in vendors.flatten() {
-                        if let Ok(inner) = std::fs::read_dir(vendor.path()) {
-                            crates.extend(inner.flatten().map(|e| e.path()).filter(|p| p.is_dir()));
-                        }
-                    }
-                }
-            } else {
-                crates.push(path);
+            if path.join("gui").is_dir() {
+                out.push(path);
+                continue;
+            }
+            if depth + 1 < MAX_TEMPLATE_DEPTH {
+                crates_in(&path, depth + 1, out);
             }
         }
     }
+
+    let mut roots = vec![crate::library_root(root)];
+    let mut crates: Vec<PathBuf> = Vec::new();
+    crates_in(&crate::baremetal_root(root), 0, &mut crates);
+    // Sorted as one list, vendors among the rest: the order is PRECEDENCE, and
+    // two benches serving the same commit must resolve a family the same way.
     crates.sort();
-    roots.extend(crates.into_iter().map(|c| c.join("gui")).filter(|g| g.is_dir()));
+    roots.extend(crates.into_iter().map(|c| c.join("gui")));
     roots
 }
 
