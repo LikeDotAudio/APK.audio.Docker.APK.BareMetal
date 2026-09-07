@@ -43,6 +43,21 @@
 //! walk is `trendnet-cli walk`, which exists so the question can be settled by
 //! measurement rather than by a datasheet.
 //!
+//! DUPLEX IS THE ONE COLUMN THAT IS NEITHER `ifTable` NOR `ifXTable`, AND IT IS
+//! A WIDENING OF `COLUMNS` RATHER THAN A SECOND GATHERING PASS.
+//! `dot3StatsDuplexStatus` -- EtherLike-MIB, RFC 3635,
+//! `1.3.6.1.2.1.10.7.2.1.19` -- is standard and vendor-neutral, so it passes
+//! the rule above, and RFC 3635 types `dot3StatsIndex` as an `InterfaceIndex`
+//! naming THE SAME INTERFACE AS `ifIndex`. It therefore needs no join key,
+//! unlike everything in `vlans`, and folds onto a `ports` row through the
+//! `merge` that is already there; a second pass would be a second copy of
+//! `merge` bought for nothing. This does not reopen the `neighbors` decision
+//! above: LLDP-MIB would be a whole leaf with its own gather, publish and
+//! absence story, whereas an agent with no EtherLike-MIB simply leaves an
+//! OPTIONAL column silent -- which `alias` already proves this table can carry.
+//! A half-duplex gigabit port is invisible on a front panel and silent in the
+//! counters until collisions start, which is what the extra walk buys.
+//!
 //! IF-MIB'S 32-BIT COUNTERS WRAP, and on a gigabit port they wrap in about
 //! thirty-four seconds of line rate. `ifInOctets` is published as the switch
 //! reported it and NOTHING HERE COMPUTES A RATE from two samples, because the
@@ -118,10 +133,18 @@ pub enum Shape {
     Status,
     /// `ifType`, published as the number and its IANA name where we know one.
     IfType,
+    /// `dot3StatsDuplexStatus`, published as the word AND the number.
+    ///
+    /// ITS OWN VARIANT RATHER THAN `Status`, BECAUSE THE TWO VOCABULARIES
+    /// COLLIDE AT 1. `ifOperStatus(1)` is `up`; duplex `1` is `unknown`. A
+    /// column rendered through the wrong one of those is a port that reports
+    /// its duplex as "up", which is not even wrong.
+    Duplex,
 }
 
-/// One column of `ifTable` or `ifXTable`: the key it lands on, the column's OID
-/// and how to render it.
+/// One column walked per interface: the key it lands on, the column's OID and
+/// how to render it. Mostly `ifTable`, plus one `ifXTable` and one
+/// EtherLike-MIB column -- see the header for why that widening is allowed.
 pub struct Column {
     pub key: &'static str,
     pub oid: &'static [u32],
@@ -137,11 +160,11 @@ pub struct Column {
 /// The columns walked for the `ports` leaf, in the order they appear on a row.
 ///
 /// A CLOSED SET, and short on purpose. Every column is one full walk of the
-/// table -- eleven columns on a 26-interface switch is 286 round trips -- so a
+/// table -- twelve columns on a 26-interface switch is 312 round trips -- so a
 /// column earns its place by being something a display or an audit reads.
 /// `ifMtu`, `ifLastChange` and the discard counters are the ones deliberately
 /// left out.
-pub const COLUMNS: [Column; 11] = [
+pub const COLUMNS: [Column; 12] = [
     Column { key: "descr", oid: &[1, 3, 6, 1, 2, 1, 2, 2, 1, 2], shape: Shape::Text, required: true },
     Column { key: "type", oid: &[1, 3, 6, 1, 2, 1, 2, 2, 1, 3], shape: Shape::IfType, required: true },
     Column { key: "speedBps", oid: &[1, 3, 6, 1, 2, 1, 2, 2, 1, 5], shape: Shape::Number, required: true },
@@ -153,10 +176,18 @@ pub const COLUMNS: [Column; 11] = [
     Column { key: "outOctets", oid: &[1, 3, 6, 1, 2, 1, 2, 2, 1, 16], shape: Shape::Number, required: true },
     Column { key: "outErrors", oid: &[1, 3, 6, 1, 2, 1, 2, 2, 1, 20], shape: Shape::Number, required: true },
     // ifXTable. The name a human gave the port -- `ifAlias` -- is the one field
-    // on this table worth a twelfth walk, because it is what the operator typed
-    // into the web UI and the only thing on the row that says what the cable
-    // goes to.
+    // on that table worth a walk of a second table, because it is what the
+    // operator typed into the web UI and the only thing on the row that says
+    // what the cable goes to.
     Column { key: "alias", oid: &[1, 3, 6, 1, 2, 1, 31, 1, 1, 1, 18], shape: Shape::Text, required: false },
+    // EtherLike-MIB, RFC 3635 -- a THIRD table, and the header says why it is
+    // allowed to be here. `dot3StatsIndex` is an `InterfaceIndex` naming the
+    // same interface as `ifIndex`, so this merges on the same single arc every
+    // other column does. Optional twice over: a web-smart agent need not
+    // implement EtherLike-MIB at all, and the table only carries rows for
+    // ethernet-like interfaces, so a loopback or a VLAN interface gets NO
+    // `duplex` key rather than a wrong one.
+    Column { key: "duplex", oid: &[1, 3, 6, 1, 2, 1, 10, 7, 2, 1, 19], shape: Shape::Duplex, required: false },
 ];
 
 /// `ifAdminStatus` / `ifOperStatus`, RFC 2863.
@@ -174,6 +205,23 @@ pub fn status_name(code: u64) -> &'static str {
         5 => "dormant",
         6 => "notPresent",
         7 => "lowerLayerDown",
+        _ => "unrecognised",
+    }
+}
+
+/// `dot3StatsDuplexStatus`, RFC 3635.
+///
+/// `unknown` IS A REAL ANSWER AND IT IS NOT HALF DUPLEX. RFC 3635 has the agent
+/// report `unknown(1)` whenever the current duplex mode cannot be determined --
+/// a port that is down, or one that has not finished auto-negotiating -- and a
+/// reader that renders that as `halfDuplex` invents the exact fault this column
+/// was added to find. Three words, and the code is published beside them so a
+/// reader that wants the number never has to parse the word back.
+pub fn duplex_name(code: u64) -> &'static str {
+    match code {
+        1 => "unknown",
+        2 => "halfDuplex",
+        3 => "fullDuplex",
         _ => "unrecognised",
     }
 }
@@ -341,6 +389,12 @@ pub fn merge(columns: &[(&Column, Vec<Binding>)]) -> Vec<Map<String, Value>> {
                         if let Some(name) = if_type_name(code) {
                             row.insert("typeName".into(), json!(name));
                         }
+                    }
+                }
+                Shape::Duplex => {
+                    if let Some(code) = binding.value.as_u64() {
+                        row.insert(column.key.into(), json!(duplex_name(code)));
+                        row.insert(format!("{}Code", column.key), json!(code));
                     }
                 }
             }
@@ -658,6 +712,60 @@ mod tests {
         assert_eq!(status_name(99), "unrecognised");
         assert_eq!(if_type_name(6), Some("ethernetCsmacd"));
         assert_eq!(if_type_name(9999), None);
+    }
+
+    /// The duplex vocabulary is RFC 3635's and it is NOT `ifOperStatus`'s.
+    /// Both tables answer a bare `1` and the two ones mean unrelated things.
+    #[test]
+    fn the_duplex_vocabulary_is_its_own() {
+        assert_eq!(duplex_name(1), "unknown");
+        assert_eq!(duplex_name(2), "halfDuplex");
+        assert_eq!(duplex_name(3), "fullDuplex");
+        assert_eq!(duplex_name(99), "unrecognised");
+        // The collision `Shape::Duplex` exists to keep apart.
+        assert_ne!(duplex_name(1), status_name(1));
+    }
+
+    /// `dot3StatsDuplexStatus` comes off a third table and still lands on the
+    /// interface's own row, because RFC 3635 makes `dot3StatsIndex` the same
+    /// number as `ifIndex`. That is the whole reason this is a column rather
+    /// than a second gathering pass.
+    #[test]
+    fn duplex_folds_onto_the_interface_row_by_ifindex() {
+        let duplex = column("duplex");
+        let oper = column("oper");
+        let rows = merge(&[
+            (oper, vec![binding(oper, 1, Raw::Int(1)), binding(oper, 2, Raw::Int(2))]),
+            (duplex, vec![binding(duplex, 1, Raw::Int(3)), binding(duplex, 2, Raw::Int(1))]),
+        ]);
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0]["ifIndex"], json!(1));
+        assert_eq!(rows[0]["duplex"], json!("fullDuplex"));
+        assert_eq!(rows[0]["duplexCode"], json!(3));
+        // A port that is down reports `unknown`, and it must not render as
+        // half duplex -- the one wrong answer that would raise a fault on a
+        // healthy switch every time a cable is unplugged.
+        assert_eq!(rows[1]["duplex"], json!("unknown"));
+        assert_eq!(rows[1]["duplexCode"], json!(1));
+        assert_eq!(rows[1]["oper"], json!("down"));
+
+        // A loopback has no `dot3StatsTable` row at all. The key is absent
+        // rather than "unknown", because "unknown" is the switch answering.
+        let rows = merge(&[(oper, vec![binding(oper, 24, Raw::Int(1))])]);
+        assert!(!rows[0].contains_key("duplex"));
+    }
+
+    /// EtherLike-MIB is standard but not MIB-II, so the column is optional and
+    /// rooted where RFC 3635 puts it -- not under `interfaces`.
+    #[test]
+    fn the_duplex_column_is_optional_and_rooted_in_etherlike() {
+        let duplex = column("duplex");
+        assert!(!duplex.required, "EtherLike-MIB is not MIB-II");
+        assert_eq!(duplex.oid, &[1, 3, 6, 1, 2, 1, 10, 7, 2, 1, 19]);
+        assert!(duplex.shape == Shape::Duplex, "duplex must not borrow the ifOperStatus words");
+        // And it is genuinely off the interfaces subtree, which is the claim
+        // the header's widening paragraph is about.
+        assert!(!duplex.oid.starts_with(&[1, 3, 6, 1, 2, 1, 2]));
     }
 
     /// Every scalar is an instance -- `.0` -- and every column is not. A column
