@@ -223,6 +223,16 @@ EVENT_SIZE = struct.calcsize(EVENT_FORMAT)
 # machine sees the puck. Off unless the configuration asks — see apply_grab.
 EVIOCGRAB = 0x40044590
 
+# linux/input.h, the other direction: ask a node OPEN IN THIS NAMESPACE what it
+# is, rather than asking sysfs what exists and deriving a path from the answer.
+# EVIOCGID fills `struct input_id` — bustype, vendor, product, version, four
+# __u16 — and EVIOCGNAME copies the device's own name string. See find_puck for
+# why identification has to be available both ways round.
+EVIOCGID = 0x80084502
+EVIOCGNAME_LEN = 256
+EVIOCGNAME = 0x80000000 | (EVIOCGNAME_LEN << 16) | (0x45 << 8) | 0x06
+INPUT_ID_FORMAT = "HHHH"
+
 
 # --------------------------------------------------------------- the settings
 #
@@ -328,12 +338,44 @@ def shape(value, axis, previous):
     return round(unit, 4), True
 
 
+def identify_node(node):
+    """What the event node at `node` actually is, or None.
+
+    Asks the OPEN FILE DESCRIPTOR, so the answer is about a device this process
+    can really read. Anything that walks sysfs instead is answering a different
+    question — see find_puck."""
+    try:
+        fd = os.open(node, os.O_RDONLY | os.O_NONBLOCK)
+    except OSError:
+        return None
+    try:
+        raw = fcntl.ioctl(fd, EVIOCGID, b"\x00" * struct.calcsize(INPUT_ID_FORMAT))
+        _bus, vendor, product, _version = struct.unpack(INPUT_ID_FORMAT, raw)
+        name = fcntl.ioctl(fd, EVIOCGNAME, b"\x00" * EVIOCGNAME_LEN)
+    except OSError:
+        return None
+    finally:
+        os.close(fd)
+    return {"name": name.split(b"\x00")[0].decode("utf-8", "replace"),
+            "vendor": "%04x" % vendor, "product": "%04x" % product}
+
+
 def find_puck():
     """The event node for a 3Dconnexion device, or (None, None).
 
     Found by walking sysfs rather than by hardcoding /dev/input/eventN, because
     that number is assigned in plug order and changes the moment somebody
-    reboots with a different USB device attached."""
+    reboots with a different USB device attached.
+
+    SYSFS NAMES DEVICES, IT DOES NOT NAME NODES YOU CAN OPEN, and those are the
+    same list only on bare metal. Input devices are not namespaced, so a
+    container sees the host's whole /sys/class/input while its /dev/input holds
+    only the nodes that were handed to it one at a time — this probe's own
+    hardware overlay maps the puck in as event0 by-id, and the sysfs walk
+    derived event9 from the host numbering and failed to open a path that was
+    never going to exist. So the derived node is CONFIRMED before it is
+    returned, and when it is not there the identification runs the other way
+    round: over the nodes /dev/input actually has, asking each one what it is."""
     for path in sorted(glob.glob("/sys/class/input/event*")):
         try:
             uevent = open(os.path.join(path, "device", "id", "vendor")).read().strip()
@@ -349,8 +391,21 @@ def find_puck():
         if product not in KNOWN_PUCKS:
             continue
         node = "/dev/input/" + os.path.basename(path)
+        if not os.path.exists(node):
+            continue
         return node, {"name": name, "vendor": VENDOR_3DCONNEXION,
                       "product": product, "model": KNOWN_PUCKS[product]}
+
+    for node in sorted(glob.glob("/dev/input/event*")):
+        identity = identify_node(node)
+        if not identity:
+            continue
+        if identity["vendor"] != VENDOR_3DCONNEXION:
+            continue
+        if identity["product"] not in KNOWN_PUCKS:
+            continue
+        identity["model"] = KNOWN_PUCKS[identity["product"]]
+        return node, identity
     return None, None
 
 
