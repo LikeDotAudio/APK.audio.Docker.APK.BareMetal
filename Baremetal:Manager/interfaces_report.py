@@ -3,38 +3,35 @@
 # MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 """SPLINK: INTERFACES — the machine reporter.
 
-Walks the Linux box it runs on and writes every physical I/O path it can find
-— one frame per kind — into `APK:OS/Interfaces/<node>/`, for the frames engine.
+Owns: the interface census of the Linux box it runs on — every physical I/O path
+it can find, one frame per kind — written into `APK:OS/Interfaces/<node>/` for
+the frames engine. Nothing is baked in; /sys, /proc and /dev are read live.
 
-WHAT RUNS THIS, ON WHAT CADENCE, AND WHAT READS WHAT IT WRITES
+Must not: be mistaken for a service. NOTHING RUNS THIS — no importer, no
+shell-out, no `check.sh` lane, no GitHub workflow, no `.claude/` hook, no systemd
+unit or timer, no cron entry, no Re-Cycle mission. The only caller is a person
+typing the Usage line below, so the cadence is never-unless-asked and
+`APK:OS/Interfaces/APK-Shop/` is one hand-run snapshot of one bench. The `topic`
+key on every table is decoration to match: nothing publishes to
+`APK.audio/Gui/Display/Interfaces/…` and nothing subscribes. The honest options
+are a scheduler (PLAN-36.02) or deletion.
 
-NOTHING RUNS THIS. Searched 2026-08-29 across the whole repository for the
-filename, the module name, the flags below and the output path: no importer, no
-shell-out, no `check.sh` lane, no GitHub workflow, no `.claude/` hook, no
-systemd unit or timer, no cron entry, no Re-Cycle mission. The only caller is a
-person typing a Usage line, so the cadence is never-unless-asked, and
-`APK:OS/Interfaces/APK-Shop/` is one hand-run snapshot of one bench.
+Must not: write flat into `APK:OS/Interfaces/`. One directory per node, named
+from the hostname in this report's own `Here/Identity` table and never from a
+separate `socket.gethostname()` — a flat write is a second machine silently
+overwriting the first (PLAN-36.02).
 
-What reads the frames, if someone does run it:
-  · `.apk.scripts/build_interfaces_drawing.py` — the only program that reads
-    them, into Interfaces.dxf/.cir/.json. Hand-run too; nothing calls it.
-  · the APK:OS frames engine, via `APK:OS/Interfaces/display.json` and the
-    snapshot `APK:OS/system/trees/Interfaces.json`.
-  · `read-discovered-clocks.js` — the Clock pane. It lists this folder and
-    reads `<node>/2_Clock/clock.json` out of it, so the node name is data.
-
-The `topic` key on every table is decoration: nothing publishes to
-`APK.audio/Gui/Display/Interfaces/…` and nothing subscribes. This is a hand tool, not a
-service; the honest options are a scheduler (PLAN-36.02) or deletion.
-
-ONE DIRECTORY PER NODE: it used to write into `APK:OS/Interfaces/` flat, so a
-second machine overwrote the first (PLAN-36.02). The folder is named from the
-hostname in this report's own `Here/Identity` table, never from a separate
-`socket.gethostname()`. Nothing is baked in; /sys, /proc, /dev are read live.
-
-REPO_ROOT IS THIS FILE'S DEPTH — three `dirname`s must land on the repository
-root, so moving this file moves where it writes. Under `backend/Reporters/` it
-was one level too deep and resolved to `APK:BareMetal/`.
+Non-obvious constraints:
+  · REPO_ROOT IS THIS FILE'S DEPTH. Three `dirname`s must land on the repository
+    root, so moving this file moves where it writes, and one level too deep
+    resolves inside `APK:BareMetal/` and reports nothing wrong while doing it.
+  · The frames have three readers and every one of them finds this output by
+    PATH, not by import — which is why the node folder name is data:
+    `.apk.scripts/build_interfaces_drawing.py` (hand-run too, into
+    Interfaces.dxf/.cir/.json), the APK:OS frames engine via
+    `APK:OS/Interfaces/display.json` and `APK:OS/system/trees/Interfaces.json`,
+    and `read-discovered-clocks.js`, the Clock pane, which lists this folder and
+    reads `<node>/2_Clock/clock.json` out of it.
 
 Usage — `--stdout` prints and writes nothing, `--out DIR` writes elsewhere,
 `--node NAME` names the folder, `--ptp-seconds 0` skips the PTP wire listen:

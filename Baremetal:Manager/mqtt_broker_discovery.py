@@ -1,48 +1,36 @@
 #!/usr/bin/env python3
 # Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 # MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
-"""
-📡 APK:BareMetal shared MQTT broker discovery (mqtt_broker_discovery.py)
---------------------------------------------------------------------------------------
-Author: Anthony P. Kuzub (i @ Like . audio)
-Location: APK:BareMetal/mqtt_broker_discovery.py
+"""📡 The one broker candidate list, for every chain on this node that has to find one.
 
-One candidate list, for every chain in this tree that has to find a broker.
+Owns: the candidate order, and the two opt-ins that guard it. `candidates()`
+puts the configured broker first and the loopback next; `public_brokers_allowed()`
+reads the operator's `APK_ALLOW_PUBLIC_BROKERS`; `describe_posture()` prints in
+one line what a given run may reach.
 
-Why this file exists at all
----------------------------
-`cargo_workspace.py`, `Monitor Probes/SpaceNavigator/spacenavigator_probe.py`
-and `Monitor Probes/Linux Desktop Monitor/linux_desktop_monitor.py` each
-carried their own copy of the same constant. The copies were not the same:
+Must not: fall back to a public broker on its own. A public entry requires the
+CALLER to pass `allow_public` AND the operator to have set that variable — both,
+never either. The probes pass neither, so no environment can put host names,
+hardware inventory or six-axis desk telemetry onto an unauthenticated bus anyone
+may also subscribe to. A local broker being down is not a reason to disclose; it
+is the moment nobody is watching. The ruling is PLAN-06.01 and PLAN-101.01, and
+`MQTT Data base/mqtt_agent.py` states the same posture at its own call site.
 
-  · `cargo_workspace.py` listed the loopback FOURTH of four, behind three
-    public brokers, and `find_working_broker()` returns the first socket that
-    answers — so on any bench with an internet route it published to
-    test.mosquitto.org and never reached the mosquitto listening on that very
-    machine.
-  · the two probes already had the configured broker and the loopback ahead of
-    the public entries, so the ordering was never their defect. Theirs was the
-    tail: a local mosquitto that is merely DOWN sent host names, hardware
-    inventory, disk and network telemetry and six-axis input from a puck on a
-    desk to an unauthenticated broker anyone may also publish into.
+Must not: be copied into a caller. A chain holding its own list is a list that
+can order the loopback behind a public broker while this one does not, and
+`find_working_broker()` publishes to the first socket that answers.
 
-Three copies that had already drifted as a class is the argument for one list.
-`MQTT Data base/mqtt_agent.py` states the posture this module implements:
-
-    No public fallback. This agent used to try test.mosquitto.org,
-    broker.hivemq.com and broker.emqx.io FIRST and reached the internet on
-    every start while a mosquitto was listening on loopback; failing over to a
-    public unauthenticated broker turns a local outage into a disclosure.
-
-The outage is exactly the moment nobody is watching. See PLAN-06.01, PLAN-101.01.
-
-The contract
-------------
-`candidates()` puts the local broker first, unless a caller asks `public_first`
-— which reorders a list it cannot add to (see `candidates()`). Public brokers
-are not in the list unless the CALLER asks (`allow_public=True`) AND the
-operator typed the opt-in (`APK_ALLOW_PUBLIC_BROKERS`). Both, not either: the
-probes pass no `allow_public`, so no environment can put a probe on a public bus.
+Non-obvious constraints:
+  · `public_first=True` REORDERS a list it cannot add to. It applies only where
+    both opt-ins have already admitted public entries, so the one caller that
+    wants it — the Container Manager, whose report must reach a page hosted off
+    this bench — cannot use it to introduce a broker the two gates refused.
+  · `include_loopback=False` is for a caller INSIDE A CONTAINER, where
+    127.0.0.1 is the container and not the bench. It is honoured only when
+    `configured` names somewhere else to go, so the list is never empty and a
+    container nobody told where the broker is still spends its refusal locally.
+  · `grep -rn APK_ALLOW_PUBLIC_BROKERS` and `grep -rn public_first` are each the
+    complete list of chains that can reach a broker this shop does not own.
 """
 
 import os
