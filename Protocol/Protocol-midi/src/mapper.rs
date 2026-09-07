@@ -8,6 +8,7 @@
 // MIDI control changes and notes into APK.audio state topic updates.
 
 use apkaudio_contracts::topics::{self, TopicError};
+#[cfg(feature = "python")]
 use pyo3::prelude::*;
 use regex::Regex;
 use once_cell::sync::Lazy;
@@ -38,6 +39,7 @@ pub fn sanitized_identifier(port_name: Option<&str>) -> String {
     if result.is_empty() { "unknown".to_string() } else { result }
 }
 
+#[cfg(feature = "python")]
 #[pyfunction]
 fn sanitize_id(port_name: Option<String>) -> PyResult<String> {
     Ok(sanitized_identifier(port_name.as_deref()))
@@ -73,6 +75,7 @@ pub fn topic_and_value(
 /// The refusal reaches Python as a `ValueError` rather than a topic nobody
 /// binds: the caller passed a channel or a message type the tree cannot carry,
 /// and that is a fact about its input, not a transport failure.
+#[cfg(feature = "python")]
 #[pyfunction]
 fn midi_to_topic(dev_id: String, message_type: String, channel: u8, note_or_cc: u8, value: u8) -> PyResult<(String, u8)> {
     topic_and_value(&dev_id, &message_type, channel, note_or_cc, value)
@@ -87,11 +90,13 @@ pub fn first_number(topic_part: &str) -> u8 {
         .unwrap_or(0)
 }
 
+#[cfg(feature = "python")]
 #[pyfunction]
 fn parse_channel_and_val(topic_part: String) -> PyResult<u8> {
     Ok(first_number(&topic_part))
 }
 
+#[cfg(feature = "python")]
 #[pymodule]
 // Inline comment: Logic for oamidimapper_rs
 pub fn oamidimapper_rs(m: &Bound<'_, PyModule>) -> PyResult<()> {

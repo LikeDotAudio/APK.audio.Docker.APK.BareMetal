@@ -24,11 +24,18 @@
 //! `backend/Core/src/lib.rs`, so `MqttRouter` and the `#[pymodule]` name below
 //! are a public API and may not be renamed to suit Rust taste.
 
+// The grammar below is plain Rust; only the delivery type around it needs
+// an interpreter. PLAN-645.01.
+#[cfg(feature = "python")]
 use dashmap::DashMap;
+#[cfg(feature = "python")]
 use pyo3::prelude::*;
+#[cfg(any(feature = "python", test))]
 use regex::Regex;
+#[cfg(feature = "python")]
 use std::sync::Arc;
 
+#[cfg(feature = "python")]
 #[pyclass]
 struct MqttRouter {
     // Exact matches: topic -> list of callbacks
@@ -43,6 +50,7 @@ struct MqttRouter {
     wildcard_matches: Arc<DashMap<String, (Regex, Vec<Py<PyAny>>)>>,
 }
 
+#[cfg(feature = "python")]
 #[pymethods]
 impl MqttRouter {
     #[new]
@@ -149,6 +157,7 @@ fn mqtt_filter_to_regex(filter: &str) -> String {
     regex
 }
 
+#[cfg(feature = "python")]
 #[pymodule]
 pub fn oamqttmanager_rs(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<MqttRouter>()?;

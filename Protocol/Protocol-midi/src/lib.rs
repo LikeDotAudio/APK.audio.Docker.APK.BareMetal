@@ -146,7 +146,8 @@ impl MidiAgent {
 #[cfg(feature = "python")]
 pub mod engine;
 
-#[cfg(feature = "python")]
+// NOT gated: the translations are plain Rust and `self_test` reads two of
+// them. Only the `#[pyfunction]` wrappers inside it are. PLAN-645.01.
 pub mod mapper;
 
 pub mod scan;

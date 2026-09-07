@@ -11,9 +11,22 @@
  * A session costs a ResourceManager, a connect and a close, so what a recurring
  * poll ASKS matters more than how often it runs. See `execute_status_and_errors`
  * for why the recurring question is `*STB?` and not `*IDN?`.
+ *
+ * WHAT IS BEHIND THE `python` FEATURE HERE, AND WHAT IS NOT.
+ *
+ * The three functions that open a session are, because they cannot exist
+ * without pyo3. Reading an error-queue reply is NOT: `error_code` and
+ * `render_error_queue` are plain Rust over `&str`, and `crate::self_test` --
+ * which is never gated -- asks `render_error_queue` what an empty queue looks
+ * like. While this whole module sat behind the feature, that call made the
+ * crate fail to compile in its own default configuration, and the break was
+ * invisible from the `Core` workspace because that workspace turns the feature
+ * on and unifies it across the graph. PLAN-645.01.
  */
 
+#[cfg(feature = "python")]
 use pyo3::prelude::*;
+#[cfg(feature = "python")]
 use pyo3::types::PyDict;
 
 /// How many entries one check-in pops off an instrument's error queue.
@@ -22,8 +35,10 @@ use pyo3::types::PyDict;
 /// a loop — and a loop against a device generating errors as fast as they are
 /// read is a heartbeat that never returns. Thirty-two is past any real backlog
 /// and still bounded.
+#[cfg(any(feature = "python", test))]
 const MAX_ERROR_DRAIN: usize = 32;
 
+#[cfg(feature = "python")]
 // Inline comment: Logic for execute_write
 pub fn execute_write(py: Python<'_>, resource_name: &str, command: &str) -> PyResult<()> {
     let pyvisa = py.import_bound("pyvisa")?;
@@ -39,6 +54,7 @@ pub fn execute_write(py: Python<'_>, resource_name: &str, command: &str) -> PyRe
     Ok(())
 }
 
+#[cfg(feature = "python")]
 // Inline comment: Logic for execute_query
 pub fn execute_query(py: Python<'_>, resource_name: &str, command: &str) -> PyResult<String> {
     let pyvisa = py.import_bound("pyvisa")?;
@@ -62,6 +78,7 @@ pub fn execute_query(py: Python<'_>, resource_name: &str, command: &str) -> PyRe
 /// SCPI answers `0,"No error"`, and instruments that sign the code answer
 /// `+0,"No error"` — Rust's integer parse accepts the sign, so both read as 0.
 /// `None` means the reply was not an error-queue reply at all.
+#[cfg(any(feature = "python", test))]
 fn error_code(reply: &str) -> Option<i64> {
     reply.trim().split(',').next()?.trim().parse::<i64>().ok()
 }
@@ -100,6 +117,7 @@ fn error_code(reply: &str) -> Option<i64> {
 /// reading it once — which is what this did before — reports the oldest error
 /// and leaves the rest to surface one per poll, thirty seconds apart, in an
 /// order that no longer matches when anything happened.
+#[cfg(feature = "python")]
 pub fn execute_status_and_errors(py: Python<'_>, resource_name: &str) -> PyResult<(Option<String>, Vec<String>)> {
     let pyvisa = py.import_bound("pyvisa")?;
     let rm = pyvisa.getattr("ResourceManager")?.call1(("@py",)).or_else(|_| pyvisa.getattr("ResourceManager")?.call0())?;

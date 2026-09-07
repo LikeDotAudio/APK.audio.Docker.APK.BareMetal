@@ -6,8 +6,11 @@ edition.workspace = true
 [dependencies]
 apkaudio-contracts = { path = "../../contracts/rust" }
 
-nom = { version = "7.1", optional = true }
+# NOT optional. The BER walker in `tree` is plain Rust and `self_test` reads
+# one TLV through it without an interpreter attached; only the `EmberParser`
+# pyclass that hands the result to Python needs pyo3. PLAN-645.01.
+nom = "7.1"
 pyo3 = { version = "0.21.2", optional = true }
 
 [features]
-python = ["dep:pyo3", "dep:nom"]
+python = ["dep:pyo3"]

@@ -2,11 +2,13 @@
 // MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 //! `apkaudio-mqtt` (crate name; its folder is `Protocol-mqtt`) — MQTT manager helpers.
 //!
-//! **This crate is a PyO3 extension shim.** Its real implementation lives in the
-//! sibling module(s) below and is gated behind the `python` feature, which is NOT
-//! enabled by default. A default `cargo build` therefore produces an empty library
-//! — that is expected, not missing code. Build with `--features python` to compile
-//! the implementation.
+//! **This crate is a PyO3 extension shim around a pure grammar.** The topic
+//! filter grammar in `router` compiles in the default feature set, because
+//! `self_test` asks it questions and `self_test` is never gated; only the
+//! `MqttRouter` delivery type and its `#[pymodule]` sit behind the `python`
+//! feature, which is NOT enabled by default. Build with `--features python` to
+//! get the Python-facing half. Until PLAN-645.01 the whole module was gated and
+//! this crate could not compile in its own default configuration at all.
 //!
 //! (The `cargo new` template `add()` that used to sit here has been removed: a
 //! function asserting 2 + 2 as the crate's public entry point misrepresented the
@@ -18,7 +20,6 @@
 //! how an unused import and four elided lifetimes hid there for a year.
 #![cfg_attr(feature = "python", allow(unsafe_op_in_unsafe_fn))]
 
-#[cfg(feature = "python")]
 pub mod router;
 
 /// This crate's own self test — what it can prove about itself with nothing

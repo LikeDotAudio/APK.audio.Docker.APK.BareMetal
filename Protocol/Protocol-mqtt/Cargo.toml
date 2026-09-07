@@ -7,8 +7,10 @@ edition.workspace = true
 apkaudio-contracts = { path = "../../contracts/rust" }
 
 dashmap = { version = "5.5", optional = true }
-regex = { version = "1.10", optional = true }
+# NOT optional. The topic-filter grammar in `router` is plain Rust and
+# `self_test` reads it without an interpreter attached. PLAN-645.01.
+regex = "1.10"
 pyo3 = { version = "0.21.2", optional = true }
 
 [features]
-python = ["dep:pyo3", "dep:dashmap", "dep:regex"]
+python = ["dep:pyo3", "dep:dashmap"]

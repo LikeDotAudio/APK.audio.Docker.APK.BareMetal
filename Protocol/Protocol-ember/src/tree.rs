@@ -8,7 +8,9 @@
 // hierarchical data structures and parameter synchronization 
 // for broadcast control networks.
 
+#[cfg(feature = "python")]
 use pyo3::prelude::*;
+#[cfg(feature = "python")]
 use pyo3::types::{PyDict, PyBytes, PyList};
 use nom::{
     IResult,
@@ -17,9 +19,11 @@ use nom::{
     error::Error,
 };
 
+#[cfg(feature = "python")]
 #[pyclass]
 struct EmberParser;
 
+#[cfg(feature = "python")]
 #[pymethods]
 impl EmberParser {
     #[new]
@@ -38,6 +42,12 @@ impl EmberParser {
     }
 }
 
+// The tag, the constructed flag and the class are on the wire and are parsed
+// out of it; today the only reader of the three is `to_py_dict`, so a build
+// without the `python` feature sees them as dead. They are not removable --
+// dropping a field from a TLV header would change what the walker parses --
+// so the lint is answered where it fires rather than crate-wide. PLAN-645.01.
+#[cfg_attr(not(feature = "python"), allow(dead_code))]
 #[derive(Debug)]
 struct BerTlv<'a> {
     tag: u32,
@@ -46,12 +56,14 @@ struct BerTlv<'a> {
     value: BerValue<'a>,
 }
 
+#[cfg_attr(not(feature = "python"), allow(dead_code))]
 #[derive(Debug)]
 enum BerValue<'a> {
     Primitive(&'a [u8]),
     Constructed(Vec<BerTlv<'a>>),
 }
 
+#[cfg(feature = "python")]
 impl<'a> BerTlv<'a> {
     fn to_py_dict<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
         let dict = PyDict::new_bound(py);
@@ -153,6 +165,7 @@ fn parse_ber_tlv(input: &[u8]) -> IResult<&[u8], BerTlv<'_>> {
     }
 }
 
+#[cfg(feature = "python")]
 #[pymodule]
 // Inline comment: Logic for oaembertree_rs
 pub fn oaembertree_rs(m: &Bound<'_, PyModule>) -> PyResult<()> {

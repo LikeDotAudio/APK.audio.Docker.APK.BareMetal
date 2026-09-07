@@ -9,11 +9,15 @@
 #![allow(unsafe_op_in_unsafe_fn)]
 //! `apkaudio-ember` — Ember+ (Lawo) tree model.
 //!
-//! **This crate is a PyO3 extension shim.** Its real implementation lives in the
-//! sibling module(s) below and is gated behind the `python` feature, which is NOT
-//! enabled by default. A default `cargo build` therefore produces an empty library
-//! — that is expected, not missing code. Build with `--features python` to compile
-//! the implementation.
+//! **This crate is a PyO3 extension shim around a real BER walker.** The walker
+//! in `tree` compiles in the default feature set, because `self_test` reads a
+//! TLV through it and `self_test` is never gated; only the `EmberParser`
+//! pyclass that hands a parsed tree to Python sits behind the `python` feature,
+//! which is NOT enabled by default. Build with `--features python` to get the
+//! Python-facing half. Until PLAN-645.01 the whole module was gated and this
+//! crate could not compile in its own default configuration at all — the
+//! sentence that stood here said a default build produced an empty library,
+//! and it produced an `E0433` instead.
 //!
 //! (The `cargo new` template `add()` that used to sit here has been removed: a
 //! function asserting 2 + 2 as the crate's public entry point misrepresented the
@@ -24,7 +28,8 @@
 // carries its own gated imports. (This was latent: CI checks only `apkaudio-komand`
 // in this workspace, so a whole crate failing to compile went unnoticed.)
 
-#[cfg(feature = "python")]
+// NOT gated: the BER walker is plain Rust and `self_test` reads a TLV
+// through it. Only the `EmberParser` pyclass inside it is. PLAN-645.01.
 pub mod tree;
 
 /// This crate's own self test — what it can prove about itself with nothing

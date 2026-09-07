@@ -10,7 +10,9 @@ pub mod scan_for_devices;
 #[cfg(feature = "python")] pub mod reset;
 #[cfg(feature = "python")] pub mod status;
 #[cfg(feature = "python")] pub mod error_check;
-#[cfg(feature = "python")] pub mod pyvisa_wrapper;
+// NOT gated. The PyVISA sessions inside it are; the error-queue reader is
+// plain Rust and `self_test` -- which is never gated -- reads it. PLAN-645.01.
+pub mod pyvisa_wrapper;
 #[cfg(feature = "python")] pub mod mqtt;
 pub mod scanner;
 pub mod mdns_zeroconf;
