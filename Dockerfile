@@ -34,13 +34,33 @@ WORKDIR /src
 # crate. Same reason as .cargo/config.toml at the repo root.
 ENV CARGO_TARGET_DIR=/src/target
 
-# SOURCE and DESTINATION differ on purpose. The left column follows whatever the
-# repository is called today; the right column is the layout the crates' own
-# relative paths already assume — `Core/Cargo.toml` reaches contracts as
-# `../../contracts/rust`, and Protocol-visa reaches the device knowledge base
-# five `..` up from its `src/`. Changing a destination changes that depth and
+# SOURCE AND DESTINATION ARE THE SAME NAME, AND THAT IS THE WHOLE RULE. The
+# node lands at the path it has in a checkout, so every relative path a crate
+# writes resolves inside the image exactly as it resolves on disk, and a crate
+# that moves needs no edit here.
+#
+# THE DESTINATION WAS THE PRE-RENAME SPELLING OF THIS TREE UNTIL 2026-09-07,
+# kept because nothing had yet noticed. A path that stays INSIDE the node cannot
+# tell: `Core/Cargo.toml` reaches contracts as `../contracts/rust` whatever the
+# tree above it is called, so the divergence was invisible for as long as no
+# dependency left the node and came back.
+#
+# `apkaudio-data-migration` is the first one that does. It was extracted from
+# `oaRustCore` on 2026-09-06 (0d21d9b58) to `APK:audio:WebPortal/APK:Softapps/`,
+# so `Core` reaches it OUT with `../../APK:audio:WebPortal/…` and it reaches
+# contracts BACK with `../../../APK:BareMetal/contracts/rust`. Under the old
+# spelling the outbound leg landed on a directory no COPY created and the build
+# died loading the manifest, minutes in; naming the tree as the checkout names
+# it fixes the return leg too. Satisfying both the old way would have meant a
+# SECOND copy of contracts at a second path, which cargo compiles as a second
+# `apkaudio-contracts` — the same crate name, a different package, and a type
+# mismatch wherever the two meet.
+#
+# Changing a destination changes the depth every relative path counts on and
 # breaks a path dependency or an `include_str!` at COMPILE time, inside an
-# image, a long way from here.
+# image, a long way from here. `APK:audio:WebPortal/Dockerfile` and
+# `Server:Broker:MQTT/Dockerfile` copy the same tree and were moved with this
+# one; the three are one layout and must stay one.
 COPY rust-toolchain.toml ./
 # THE WHOLE NODE, AT ITS OWN SHAPE. Five separate COPYs stood here naming
 # `contracts/rust`, `contracts/tokens`, `backend/Core`, `backend/ComProtocols`
@@ -61,7 +81,7 @@ COPY rust-toolchain.toml ./
 # JSON-array form because the tree contains directories with spaces
 # (`Monitor Probes`, and `MQTT Data base` until today). Docker's shell form
 # splits on whitespace and would read those as several sources.
-COPY ["APK:DOCKERS/APK:BareMetal", "./APK_BareMetal"]
+COPY ["APK:DOCKERS/APK:BareMetal", "./APK:BareMetal"]
 
 # `contracts/tokens` rides along in the COPY above, and it must: `tokens.rs`
 # compiles the brand token in with `include_str!` rather than reading it at run
@@ -73,19 +93,30 @@ COPY ["APK:DOCKERS/APK:BareMetal", "./APK_BareMetal"]
 # A tree without it does not fail at runtime — it fails to build.
 COPY APK:DOCKERS/APK:BareMetal/Instruments:VISA/_komand/knownDevices.json ./Instruments:VISA/_komand/knownDevices.json
 
+# THE ONE CRATE `Core` DEPENDS ON THAT IS NOT UNDER THE NODE. `oaRustCore`
+# re-exports `apkaudio-data-migration` as `data_migration`, so the four report
+# importers compile into the orchestrator even though they address no hardware
+# and therefore live under `APK:Softapps/` (that crate's own header says why).
+# The destination mirrors the source, like everything else here: `Core` reaches
+# it as `../../APK:audio:WebPortal/APK:Softapps/DataMigration` and it reaches
+# back for contracts as `../../../APK:BareMetal/contracts/rust`, so both legs
+# resolve only if this lands at its real relative position. 3.2 MB, most of it
+# the `test_data/` the four `test_*` runners read through CARGO_MANIFEST_DIR.
+COPY ["APK:DOCKERS/APK:audio:WebPortal/APK:Softapps/DataMigration", "./APK:audio:WebPortal/APK:Softapps/DataMigration"]
+
 # Four binaries, three workspaces, one build stage. komand is its own workspace
 # (its Cargo.toml says why), so it needs its own invocation rather than a -p;
 # apkaudio-playstation lives in the protocol workspace and needs a third, which
 # it did not while the orchestrator still spawned it in-process as a library.
 # It is a roster entry now — see agents.json and the crate's src/main.rs.
 RUN cargo build --release \
-      --manifest-path APK_BareMetal/Core/Cargo.toml \
+      --manifest-path "APK:BareMetal/Core/Cargo.toml" \
       -p apkaudio-orchestrator \
       -p apkaudio-heartbeat \
  && cargo build --release \
-      --manifest-path "APK_BareMetal/APK:audio:komand/Cargo.toml" \
+      --manifest-path "APK:BareMetal/APK:audio:komand/Cargo.toml" \
  && cargo build --release \
-      --manifest-path APK_BareMetal/Cargo.toml \
+      --manifest-path "APK:BareMetal/Cargo.toml" \
       -p apkaudio-playstation
 
 # The protocol config.ini files, and ONLY those, staged into the layout
@@ -102,7 +133,7 @@ RUN cargo build --release \
 # folder's `<Kind><sep><token>` and the section that names it, so
 # `Discovery:PlayStation` resolves to `[playstation]` at either depth.
 RUN set -eu; \
-    for crate in /src/APK_BareMetal/*/ /src/APK_BareMetal/Vendors/*/*/; do \
+    for crate in "/src/APK:BareMetal/"*/ "/src/APK:BareMetal/Vendors/"*/*/; do \
       [ -f "${crate}config.ini" ] || continue; \
       [ -f "${crate}Cargo.toml" ] || continue; \
       staged="/staged/APK:DOCKERS/APK:BareMetal/$(basename "$crate")"; \

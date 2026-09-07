@@ -429,9 +429,8 @@ mod tier_parity {
     /// one test holding the two halves of this table together stopped comparing
     /// them (PLAN-302.01, the same miss as the orchestrator's).
     ///
-    /// Only the test build reads it: the image's build stage copies
-    /// `APK_BareMetal/` and nothing under `APK:OS/`, and this module is
-    /// `#[cfg(test)]`.
+    /// Only the test build reads it: the image's build stage copies the node
+    /// and nothing under `APK:OS/`, and this module is `#[cfg(test)]`.
     const SHELL_CLOCK: &str =
         include_str!("../../../../APK:audio:WebPortal/APK:OS/Midi/heartbeat/heartbeat-clock.js");
 

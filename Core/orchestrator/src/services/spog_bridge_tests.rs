@@ -174,9 +174,10 @@ fn adding_a_strip_is_a_json_edit_and_not_rust() {
 /// to do with the scale it exists to check (PLAN-302.01). Same road the Hunters
 /// tie took in `discovered_tests.rs`.
 ///
-/// The test build is the only build that reads it: the image's build stage
-/// copies `APK_BareMetal/` and nothing under `APK:Softapps/`, and this module
-/// is `#[cfg(test)]`, so a release compile never resolves this path.
+/// The test build is the only build that reads it: of everything under
+/// `APK:Softapps/`, the image's build stage copies `DataMigration/` alone —
+/// `Core` has a path dependency on it — and this module is `#[cfg(test)]`, so
+/// a release compile never resolves this path.
 const OA_EQ_JS: &str = include_str!(
     "../../../../../APK:audio:WebPortal/APK:Softapps/SAMPLE and PLAY/libControl/Effects/Equalizer/oaEq.js"
 );
