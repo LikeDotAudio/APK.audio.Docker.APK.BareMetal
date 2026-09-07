@@ -55,7 +55,8 @@ use roster::{merge_roster, roster_path};
 
 use panel_template::{
     apply_domains, bind_control, bind_node, bind_readout, bind_state, channel_count,
-    channel_tokens, chunk, repeat_channels, stamp_bank_names, stamp_link_veto, substitute,
+    channel_tokens, chunk, prune_unbindable, repeat_channels, stamp_bank_names, stamp_link_veto,
+    substitute, with_komand_names,
 };
 
 /// The topic root every VISA instrument's Write topic starts with.
@@ -278,7 +279,7 @@ fn load_capabilities(root: &Path) -> HashMap<String, Value> {
             let key = dir_name.splitn(2, '_').last().unwrap_or(dir_name).to_string();
             if let Ok(body) = std::fs::read_to_string(&path) {
                 if let Ok(value) = serde_json::from_str::<Value>(&body) {
-                    caps.entry(key).or_insert(value);
+                    caps.entry(key).or_insert(with_komand_names(value, &model_directory));
                 }
             }
         }
@@ -514,7 +515,7 @@ fn prepare(
         .entry("slot".into())
         .or_insert_with(|| slot.map(|s| s.to_string()).unwrap_or_else(|| "-".into()));
 
-    let mut document = substitute(document, &marks);
+    let mut document = prune_unbindable(substitute(document, &marks), caps);
     apply_domains(&mut document, caps);
 
     // SCPI channel numbering is 1-based; the GPIB secondary address is 0-based.

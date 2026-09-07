@@ -21,7 +21,8 @@
 
 use regex::Regex;
 use serde_json::{Map, Value};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::path::Path;
 
 /// `${name}`, and deliberately not `<name>`: panel templates carry SCPI
 /// fragments (`"command_value": "VOLT <value>"`) and KOMAND's own command tables
@@ -328,6 +329,158 @@ pub(crate) fn bind_state(node: &mut Value, base: &str) -> usize {
     }
     bound
 }
+
+/// The key `with_komand_names` writes into a model's capability sheet.
+///
+/// Private to this file and to `prune_unbindable`. It rides in the sheet rather
+/// than in a table of its own because the sheet is the only per-model thing
+/// `prepare` is handed, and widening `prepare`'s signature would have reached
+/// into `instruments_tests.rs`.
+const KOMAND_NAMES: &str = "komand_names";
+
+/// A model's capability sheet, plus every command name its own KOMAND table holds.
+///
+/// `<Model>.gui` says what the instrument IS; `<Model>.komand` says what it can
+/// be TOLD. `load_capabilities` already walks the directory that holds both, so
+/// the second is read there and carried alongside the first.
+///
+/// ABSENT IS NOT EMPTY. A model with no `.komand` at all gets no key here, and
+/// `prune_unbindable` then prunes nothing — a console generated for a model the
+/// library has never described is a different fault, held by PLAN-750.01, and
+/// stripping every control off it would hide that rather than fix it.
+pub(crate) fn with_komand_names(mut caps: Value, model_directory: &Path) -> Value {
+    let Some(table) = std::fs::read_dir(model_directory).ok().and_then(|rd| {
+        let mut hits: Vec<std::path::PathBuf> = rd
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| p.extension().map_or(false, |e| e == "komand"))
+            .collect();
+        hits.sort();
+        hits.into_iter().next()
+    }) else {
+        return caps;
+    };
+    let Ok(body) = std::fs::read_to_string(&table) else { return caps };
+    let Ok(document) = serde_json::from_str::<Value>(&body) else { return caps };
+
+    // The four verb buckets `verbs::do_cmd`/`set` look in, and the same four
+    // `hour_chime.KOMAND_VERBS` and §8.1 of `run_harvest_section8.py` read.
+    let mut names: Vec<Value> = Vec::new();
+    for verb in ["set", "do", "rig", "nab"] {
+        if let Some(Value::Object(bucket)) = document.get(verb) {
+            names.extend(bucket.keys().map(|k| Value::String(k.clone())));
+        }
+    }
+    if names.is_empty() {
+        return caps;
+    }
+    if let Value::Object(map) = &mut caps {
+        map.insert(KOMAND_NAMES.to_string(), Value::Array(names));
+    }
+    caps
+}
+
+/// Drop every control bound to a command THIS MODEL's table cannot resolve.
+///
+/// The census asked the family and the agent asks the model, and for the whole
+/// life of the console tree those were two different questions. `Set_System_Beeper`
+/// is in the Oscilloscope family because the DS1104Z has it; the 54641D's own
+/// table has no beeper command of any kind, and the instrument itself — Agilent
+/// 54641D, MY42000785, firmware A.02.20, asked over VXI-11 on 2026-09-07 —
+/// answers `-113,"Undefined header"` to every spelling of one. So both 54641D
+/// consoles drew a BEEPER button that had never worked, and pressing it logged
+/// `Command 'Set_System_Beeper' not found in KOMAND repository for model '54641D'`
+/// into an activity log nobody was watching. PLAN-520.01.
+///
+/// A CONTROL IS DROPPED, NOT DISABLED. A greyed-out button is a promise that the
+/// instrument might one day take the command; this one cannot, ever, and the
+/// panel that shows it is lying about what the box does.
+///
+/// The write side and the read side are treated differently on purpose:
+///
+///   `command`   unresolvable -> the whole field goes. There is nothing left for
+///               it to do.
+///   `readback`  a COMMA-SEPARATED list, and the unresolvable names are struck
+///               out of it while the field stays. A working button with one dead
+///               readout is still a working button, and deleting it would take a
+///               control the operator has away for a cosmetic fault.
+///
+/// Template names (`${…}`, `<…>`) are left alone — they are resolved later, by
+/// KOMAND, against values this pass does not have.
+pub(crate) fn prune_unbindable(mut node: Value, caps: &Value) -> Value {
+    let Some(Value::Array(declared)) = caps.get(KOMAND_NAMES) else { return node };
+    let vocabulary: BTreeSet<&str> = declared.iter().filter_map(|n| n.as_str()).collect();
+    if vocabulary.is_empty() {
+        return node;
+    }
+    let model = caps.get("model").and_then(|m| m.as_str()).unwrap_or("?");
+    strike(&mut node, &vocabulary, model);
+    node
+}
+
+/// True for a name KOMAND fills in later rather than one this pass can check.
+fn deferred(name: &str) -> bool {
+    name.contains("${") || name.contains('<')
+}
+
+fn strike(node: &mut Value, vocabulary: &BTreeSet<&str>, model: &str) {
+    match node {
+        Value::Object(map) => {
+            let doomed: Vec<String> = map
+                .iter()
+                .filter(|(_, field)| {
+                    field
+                        .get("komand_handler")
+                        .and_then(|h| h.get("command"))
+                        .and_then(|c| c.as_str())
+                        .is_some_and(|c| !c.is_empty()
+                            && !deferred(c)
+                            && !vocabulary.contains(c))
+                })
+                .map(|(name, _)| name.clone())
+                .collect();
+            for name in doomed {
+                // Said out loud: a control removed in silence looks exactly like
+                // a control that was never authored, and the next person to open
+                // the template wonders why their button never appears.
+                println!(
+                    "[instrument-gui] {model}: dropping control '{name}' — its command is not \
+                     in {model}.komand"
+                );
+                map.remove(&name);
+            }
+            if let Some(Value::Object(handler)) = map.get_mut("komand_handler") {
+                if let Some(Value::String(readback)) = handler.get(KOMAND_READBACK).cloned() {
+                    let kept: Vec<&str> = readback
+                        .split(',')
+                        .map(str::trim)
+                        .filter(|n| !n.is_empty()
+                            && (deferred(n) || vocabulary.contains(n)))
+                        .collect();
+                    if kept.join(",") != readback {
+                        match kept.is_empty() {
+                            true => handler.remove(KOMAND_READBACK),
+                            false => handler
+                                .insert(KOMAND_READBACK.to_string(), Value::String(kept.join(","))),
+                        };
+                    }
+                }
+            }
+            for (_, value) in map.iter_mut() {
+                strike(value, vocabulary, model);
+            }
+        }
+        Value::Array(items) => {
+            for item in items {
+                strike(item, vocabulary, model);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// What a control asks the instrument to say back — one name, or several.
+const KOMAND_READBACK: &str = "readback";
 
 /// Recursively stamp device binding onto every `komand_handler` in a panel.
 ///
@@ -678,5 +831,111 @@ fn stamp_channel(node: &mut Value, chan: &str) {
             }
         }
         _ => {}
+    }
+}
+
+// ── the model question ───────────────────────────────────────────────────────
+//
+// Inline rather than in `instruments_tests.rs` because these two functions are
+// private to this file's own contract and are the only thing here that reads a
+// `.komand` off disk. PLAN-520.01.
+#[cfg(test)]
+mod prune_tests {
+    use super::*;
+    use serde_json::json;
+
+    /// A model whose table carries `Reset_Device` and `Get_System_Date`,
+    /// and — like the real 54641D — no beeper command of any kind.
+    fn sheet() -> Value {
+        json!({
+            "model": "54641D",
+            KOMAND_NAMES: ["Reset_Device", "Get_System_Date", "Set_System_Date"],
+        })
+    }
+
+    fn panel() -> Value {
+        json!({
+            "fields": {
+                "Reset_Device": {
+                    "komand_handler": { "command": "Reset_Device", "model": "54641D" }
+                },
+                "Beeper_State": {
+                    "komand_handler": {
+                        "command": "Set_System_Beeper",
+                        "readback": "Get_System_Beeper",
+                        "model": "54641D"
+                    }
+                },
+                "Clock": {
+                    "komand_handler": {
+                        "command": "Set_System_Date",
+                        "readback": "Get_System_Date,Get_System_Beeper",
+                        "model": "54641D"
+                    }
+                }
+            }
+        })
+    }
+
+    #[test]
+    fn a_control_its_model_cannot_resolve_is_dropped() {
+        let pruned = prune_unbindable(panel(), &sheet());
+        let fields = pruned.get("fields").unwrap();
+        assert!(fields.get("Beeper_State").is_none(), "the BEEPER button must not survive");
+        assert!(fields.get("Reset_Device").is_some(), "a command the model HAS must survive");
+    }
+
+    #[test]
+    fn a_dead_readback_strikes_the_name_and_keeps_the_button() {
+        let pruned = prune_unbindable(panel(), &sheet());
+        let clock = pruned.pointer("/fields/Clock").expect("the clock control must survive");
+        assert_eq!(
+            clock.pointer("/komand_handler/readback").and_then(|r| r.as_str()),
+            Some("Get_System_Date"),
+            "only the unresolvable half of the readback list is struck",
+        );
+    }
+
+    /// ABSENT IS NOT EMPTY — a model with no `.komand` at all keeps every
+    /// control, because "no table" is a different fault (PLAN-750.01) and
+    /// stripping the console bare would hide it.
+    #[test]
+    fn a_model_with_no_table_loses_nothing() {
+        let pruned = prune_unbindable(panel(), &json!({ "model": "8903B" }));
+        assert!(pruned.pointer("/fields/Beeper_State").is_some());
+    }
+
+    /// A name KOMAND fills in at send time is not this pass's to judge.
+    #[test]
+    fn a_template_name_is_left_alone() {
+        let doc = json!({ "f": { "komand_handler": { "command": "Set_CH<n>_Scale" } } });
+        assert!(prune_unbindable(doc, &sheet()).pointer("/f").is_some());
+    }
+
+    #[test]
+    fn a_model_with_no_komand_file_gets_no_key() {
+        let dir = std::env::temp_dir().join("apkaudio-prune-tests-empty");
+        let _ = std::fs::create_dir_all(&dir);
+        let caps = with_komand_names(json!({ "model": "X" }), &dir);
+        assert!(caps.get(KOMAND_NAMES).is_none());
+    }
+
+    #[test]
+    fn the_four_verb_buckets_are_all_read() {
+        let dir = std::env::temp_dir().join("apkaudio-prune-tests-table");
+        let _ = std::fs::create_dir_all(&dir);
+        std::fs::write(
+            dir.join("X.komand"),
+            json!({
+                "set": { "A": {} }, "do": { "B": {} },
+                "rig": { "C": {} }, "nab": { "D": {} }
+            })
+            .to_string(),
+        )
+        .unwrap();
+        let caps = with_komand_names(json!({ "model": "X" }), &dir);
+        let names: Vec<&str> =
+            caps[KOMAND_NAMES].as_array().unwrap().iter().filter_map(|n| n.as_str()).collect();
+        assert_eq!(names, ["A", "B", "C", "D"]);
     }
 }
