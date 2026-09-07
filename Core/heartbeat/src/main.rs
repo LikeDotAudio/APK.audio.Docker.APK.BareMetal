@@ -431,7 +431,7 @@ mod tier_parity {
     /// `APK_BareMetal/` and nothing under `APK:OS/`, and this module is
     /// `#[cfg(test)]`.
     const SHELL_CLOCK: &str =
-        include_str!("../../../../../../APK:audio:WebPortal/APK:OS/Midi/heartbeat/heartbeat-clock.js");
+        include_str!("../../../../APK:audio:WebPortal/APK:OS/Midi/heartbeat/heartbeat-clock.js");
 
     /// `OS.HEARTBEAT_TIERS` as the shell actually declares it.
     ///
@@ -514,7 +514,7 @@ mod agent_roster {
 
     const SCHEMA: &str = concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../../../contracts/schemas/AgentHeartbeat.schema.json"
+        "/../../contracts/schemas/AgentHeartbeat.schema.json"
     );
 
     fn schema() -> serde_json::Value {
