@@ -1,12 +1,35 @@
 #!/usr/bin/env python3
-"""
-🦀 APK.audio Rust Backend Manager (rust.py)
---------------------------------------------
-Manages bare-metal Rust services, protocol drivers, and backend binaries.
-Handles compilation (`cargo build`), execution, process supervision,
-health checking, and environment setup for APK.audio Rust services.
+"""The Rust workspace manager — one build, one launch, one supervisor.
 
-Every message includes servername, root, and topic it is publishing to.
+Owns: building the bare-metal Rust crates, launching `apkaudio-orchestrator`,
+clearing the stale process still holding its port, health-checking it, and
+granting the network capabilities it and `ptp-monitor` cannot work without.
+Reached as `--build`, `--run`, `--test` and `--mqtt`; `--target` (or
+`APK_RUST_TARGET`) picks the workspace out of `TARGETS`. Every message it
+publishes carries the servername, the root, and the topic it went to.
+
+Must not: identify a running process by a name somebody typed. Identity here is
+`/proc/<pid>/exe`, and a kernel REFUSAL to read it is a third answer rather than
+a failure — the grant below makes this launcher's own service non-dumpable, so
+the caps blind the check that runs beside them.
+
+Must not: name a crate where a folder is meant. The `ComProtocols/apkaudio-*`
+directories became `Protocol-*` without the crates being renamed, so cargo stays
+green while a hard-coded path goes stale in silence.
+
+Non-obvious constraints:
+  · SETCAP IS SPLIT WITH `grant-net-caps.sh`, AND NEITHER HALF IS REDUNDANT.
+    This file APPLIES the caps, unprivileged, after every build — the xattr
+    lives on the inode and every relink drops it, so a one-shot grant is a
+    per-build ritual. The shell script is what makes that apply succeed:
+    `--install` writes the narrow `/etc/sudoers.d/apkaudio-setcap` rule the
+    `sudo -n` here depends on. Root enables once; this grants every build.
+    Neither calls the other, and neither can: one requires root, one must not
+    have it.
+  · THAT SUDOERS RULE MATCHES ON THE EXACT CAPABILITY STRING AND THE EXACT
+    BINARY PATHS. Changing `caps` in `grant_capabilities()` without changing
+    `CAPS` in the shell script raises no error — `sudo -n` simply fails, and
+    PTP and AVB then report two symptoms that never mention capabilities.
 """
 
 import os
@@ -744,7 +767,7 @@ def main():
 
     target, core_dir = resolve_target(args.target)
     if not os.path.exists(os.path.join(core_dir, 'Cargo.toml')):
-        print(f"[rust.py] WARNING: target '{target}' has no Cargo.toml at {core_dir}", file=sys.stderr)
+        print(f"[cargo_workspace] WARNING: target '{target}' has no Cargo.toml at {core_dir}", file=sys.stderr)
 
     manager = RustBackendManager(
         release=args.release,
@@ -762,7 +785,7 @@ def main():
         mqtt_agent_path = os.path.join(MQTT_DATABASE_DIRECTORY, "mqtt_agent.py")
         manager.format_and_log("LAUNCH_MQTT_AGENT", {"agent_path": mqtt_agent_path})
         if not os.path.exists(mqtt_agent_path):
-            print(f"[rust.py] ERROR: mqtt_agent.py not found at {mqtt_agent_path}", file=sys.stderr)
+            print(f"[cargo_workspace] ERROR: mqtt_agent.py not found at {mqtt_agent_path}", file=sys.stderr)
             sys.exit(1)
         sys.exit(subprocess.call([sys.executable, mqtt_agent_path]))
     elif args.test:

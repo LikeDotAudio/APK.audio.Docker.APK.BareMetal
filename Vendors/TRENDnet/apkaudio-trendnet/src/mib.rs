@@ -6,16 +6,25 @@
 //! translation of the small integers SNMP answers with -- `ifOperStatus` 1 --
 //! into the words a display can render -- `"up"`.
 //!
-//! EVERY OID HERE IS MIB-II. RFC 1213's system group and IF-MIB's `ifTable` are
-//! the two things every SNMP-capable switch implements, from any vendor, at any
-//! firmware. NOTHING VENDOR-PRIVATE IS ASKED FOR, and that is a decision rather
-//! than an omission: an OID under `1.3.6.1.4.1.<enterprise>` is a promise about
-//! one firmware's private tree, and a poller built on those breaks on the next
-//! release with no error message worth reading. What is lost by staying in
-//! MIB-II is real -- there is no VLAN membership and no port mirroring here --
-//! and it is lost on purpose.
+//! EVERY OID HERE IS A STANDARD MIB, AND NOTHING VENDOR-PRIVATE IS ASKED FOR.
+//! That is a decision rather than an omission: an OID under
+//! `1.3.6.1.4.1.<enterprise>` is a promise about one firmware's private tree,
+//! and a poller built on those breaks on the next release with no error message
+//! worth reading. Port mirroring, QoS and ACLs are vendor-private on a switch
+//! this size and are therefore ABSENT HERE ON PURPOSE, not pending.
 //!
-//! THREE LEAVES, AND THE ONES THAT ARE ABSENT ARE ABSENT ON PURPOSE.
+//! MIB-II IS THE FLOOR, NOT THE CEILING. RFC 1213's system group and IF-MIB's
+//! `ifTable` are the two things every SNMP-capable switch implements, from any
+//! vendor at any firmware, so `device` and `ports` are never allowed to be
+//! absent. `vlans` is the one leaf reaching past that floor -- Q-BRIDGE-MIB's
+//! `dot1qVlanStaticTable`, RFC 4363, standard and vendor-neutral but OPTIONAL
+//! in a way MIB-II is not. A web-smart agent may simply not implement it, so
+//! `vlans` RETURNS `Ok(None)` RATHER THAN AN EMPTY TABLE and the leaf is not
+//! published at all. An empty VLAN list is a switch with 802.1Q configured and
+//! nothing in it; no leaf is a switch that was never asked to have one, and a
+//! display must be able to tell those apart.
+//!
+//! FOUR LEAVES, AND THE ONES THAT ARE ABSENT ARE ABSENT ON PURPOSE.
 //!   · no `poe` — a TEG-240WS has no PoE. The powered models are the TPE-
 //!     range, and a leaf that published an empty PoE table on this switch
 //!     would be a display column that reads as "all ports off" rather than
@@ -46,6 +55,36 @@ use serde_json::{json, Map, Value};
 /// interfaces; 512 is far above any switch in this plant and far below a walk
 /// that has gone wrong.
 const MAX_ROWS: usize = 512;
+
+/// A walk of the VLAN tables stops here instead. 802.1Q allows VLAN IDs 1..4094
+/// and this is that ceiling rather than a guess: unlike `ifTable`, a switch
+/// really can carry thousands of rows here, so borrowing `MAX_ROWS` would
+/// silently truncate a large VLAN table into a short and wrong one.
+const MAX_VLANS: usize = 4094;
+
+/// Q-BRIDGE-MIB's static VLAN table, `1.3.6.1.2.1.17.7.1.4.3.1.<n>`, indexed by
+/// `dot1qVlanIndex`. Column 3 -- `dot1qVlanForbiddenEgressPorts` -- is left out:
+/// it is a configuration constraint rather than a membership, and column 5 is
+/// `RowStatus`, which is the WRITE path this crate refuses to have.
+const VLAN_NAME: &[u32] = &[1, 3, 6, 1, 2, 1, 17, 7, 1, 4, 3, 1, 1];
+const VLAN_EGRESS: &[u32] = &[1, 3, 6, 1, 2, 1, 17, 7, 1, 4, 3, 1, 2];
+const VLAN_UNTAGGED: &[u32] = &[1, 3, 6, 1, 2, 1, 17, 7, 1, 4, 3, 1, 4];
+
+/// `dot1qPvid`, `1.3.6.1.2.1.17.7.1.4.5.1.1` -- the VLAN an untagged frame
+/// arriving on a port is put into. Indexed by `dot1qPort`.
+const PORT_PVID: &[u32] = &[1, 3, 6, 1, 2, 1, 17, 7, 1, 4, 5, 1, 1];
+
+/// `dot1dBasePortIfIndex`, `1.3.6.1.2.1.17.1.4.1.2`, and it is NOT decoration.
+///
+/// A BRIDGE PORT NUMBER IS NOT AN ifIndex. Every port number in this leaf --
+/// the `PortList` bits and the `dot1qPvid` index alike -- is a `dot1dBasePort`,
+/// and BRIDGE-MIB's whole reason for having this column is that the two
+/// numbering spaces are allowed to differ. They are usually equal on a switch
+/// this size, which is exactly what makes the mistake survive testing: a
+/// consumer that joins `bridgePort` to `ifIndex` directly is right on this
+/// bench and wrong on the first switch where an SFP cage shifts the numbering.
+/// The mapping is walked and published so nobody has to guess.
+const PORT_IFINDEX: &[u32] = &[1, 3, 6, 1, 2, 1, 17, 1, 4, 1, 2];
 
 /// The system group, `1.3.6.1.2.1.1.<n>.0`, plus `ifNumber`.
 ///
@@ -309,6 +348,195 @@ pub fn merge(columns: &[(&Column, Vec<Binding>)]) -> Vec<Map<String, Value>> {
     rows.into_values().collect()
 }
 
+/// The 802.1Q static VLAN table, or nothing at all.
+///
+/// `Ok(None)` IS A SWITCH WITHOUT THE TABLE AND IS NOT A FAULT. Q-BRIDGE-MIB is
+/// optional in a way MIB-II is not, and `Session::walk` is what keeps the two
+/// answers apart without a second round trip: a `noSuchObject` ENDS a walk and
+/// comes back as `Ok(vec![])`, while a switch that stopped answering comes back
+/// as `Err`. So an empty name column with no error behind it is an agent that
+/// does not implement the MIB, and the caller publishes no `vlans` leaf rather
+/// than a leaf saying this switch has zero VLANs.
+///
+/// EVERY PORT NUMBER IN HERE IS A BRIDGE PORT. See `PORT_IFINDEX`.
+pub fn vlans(session: &Session) -> Result<Option<Value>, String> {
+    /// A column that is not the presence test: a failure is carried out beside
+    /// the rows rather than dropping the table, the same way `ports()` treats a
+    /// column that would not answer.
+    fn walk_or_note(
+        session: &Session,
+        root: &'static [u32],
+        what: &'static str,
+        errors: &mut Vec<String>,
+    ) -> Vec<Binding> {
+        match session.walk(root, MAX_VLANS) {
+            Ok(rows) => rows,
+            Err(why) => {
+                errors.push(format!("{what}: {why}"));
+                Vec::new()
+            }
+        }
+    }
+
+    let mut errors: Vec<String> = Vec::new();
+
+    // The name column is the presence test, and it is the only walk here whose
+    // failure is the whole leaf's failure.
+    let names = session.walk(VLAN_NAME, MAX_VLANS)?;
+    let egress = walk_or_note(session, VLAN_EGRESS, "dot1qVlanStaticEgressPorts", &mut errors);
+
+    if names.is_empty() && egress.is_empty() {
+        // An error alongside an empty table is a read that failed, not a table
+        // that is absent, and the two must not both come back as "this switch
+        // has no VLANs" -- one of them is a silence worth reporting.
+        return if errors.is_empty() {
+            Ok(None)
+        } else {
+            Err(errors.join("; "))
+        };
+    }
+
+    let untagged = walk_or_note(session, VLAN_UNTAGGED, "dot1qVlanStaticUntaggedPorts", &mut errors);
+    let pvid = walk_or_note(session, PORT_PVID, "dot1qPvid", &mut errors);
+    let if_index = walk_or_note(session, PORT_IFINDEX, "dot1dBasePortIfIndex", &mut errors);
+
+    let rows = vlan_rows(&names, &egress, &untagged);
+    let ports = bridge_port_rows(&pvid, &if_index);
+
+    let mut out = Map::new();
+    out.insert("count".into(), json!(rows.len()));
+    out.insert("vlans".into(), Value::Array(rows.into_iter().map(Value::Object).collect()));
+    if !ports.is_empty() {
+        out.insert(
+            "bridgePorts".into(),
+            Value::Array(ports.into_iter().map(Value::Object).collect()),
+        );
+    }
+    if !errors.is_empty() {
+        out.insert("errors".into(), json!(errors));
+    }
+    Ok(Some(Value::Object(out)))
+}
+
+/// A `PortList` OCTET STRING to the port numbers whose bits are set.
+///
+/// MOST SIGNIFICANT BIT FIRST, WHICH IS THE OPPOSITE OF THE OBVIOUS READING.
+/// RFC 2674 numbers the first octet's ports 1..8 and puts the LOWEST numbered
+/// port in the HIGHEST bit, so `0x80` is port 1 and `0x01` is port 8. A decoder
+/// that shifts from the LSB is off by a mirror -- it reports port 8 for port 1
+/// on a one-port VLAN and is only visibly wrong when the membership is not
+/// symmetric, which on a small bench can take months to notice.
+///
+/// The list is one-based and its length is the switch's, not ours: a trailing
+/// zero octet contributes no ports and an empty string is a VLAN with no
+/// members, which is a legal thing to have configured.
+pub fn port_list(bytes: &[u8]) -> Vec<u32> {
+    let mut ports = Vec::new();
+    for (octet, byte) in bytes.iter().enumerate() {
+        for bit in 0..8u32 {
+            if byte & (0x80u8 >> bit) != 0 {
+                ports.push(octet as u32 * 8 + bit + 1);
+            }
+        }
+    }
+    ports
+}
+
+/// The single index arc under `root`, for a binding that carries a value.
+///
+/// A binding whose suffix is longer than one arc belongs to a table indexed
+/// some other way -- `dot1qVlanCurrentTable` is indexed by a TimeFilter AND a
+/// VLAN id, and an agent that answers a walk of the static table with a current
+/// row would otherwise fold a TimeFilter onto a VLAN number.
+fn single_index(binding: &Binding, root: &[u32]) -> Option<u32> {
+    if binding.value.is_exception() {
+        return None;
+    }
+    let suffix = &binding.oid[root.len().min(binding.oid.len())..];
+    match suffix {
+        [index] => Some(*index),
+        _ => None,
+    }
+}
+
+/// Three columns to one row per VLAN, in VLAN id order.
+///
+/// PURE, FOR THE SAME REASON `merge` IS. The part with an opinion in it -- what
+/// the index means, what a `PortList` decodes to, what happens to a VLAN that
+/// answered a name and no membership -- is the part that must be testable with
+/// no switch on the LAN.
+///
+/// A VLAN THAT ANSWERED A MEMBERSHIP AND NO NAME STILL GETS A ROW. An unnamed
+/// VLAN is a configured VLAN; dropping it because the name column was empty
+/// would under-report the tagging on a trunk.
+pub fn vlan_rows(
+    names: &[Binding],
+    egress: &[Binding],
+    untagged: &[Binding],
+) -> Vec<Map<String, Value>> {
+    use std::collections::BTreeMap;
+    let mut rows: BTreeMap<u32, Map<String, Value>> = BTreeMap::new();
+
+    fn blank(id: u32) -> Map<String, Value> {
+        let mut row = Map::new();
+        row.insert("vlanId".into(), json!(id));
+        row
+    }
+
+    for binding in names {
+        let Some(id) = single_index(binding, VLAN_NAME) else { continue };
+        rows.entry(id)
+            .or_insert_with(|| blank(id))
+            .insert("name".into(), binding.value.to_json());
+    }
+
+    for (bindings, root, key) in [
+        (egress, VLAN_EGRESS, "egress"),
+        (untagged, VLAN_UNTAGGED, "untagged"),
+    ] {
+        for binding in bindings {
+            let Some(id) = single_index(binding, root) else { continue };
+            // A PortList is bytes. Anything else on this column is an agent
+            // answering with a type the MIB does not define, and a guess at it
+            // would become a membership list nobody can trace.
+            let crate::snmp::Value::Bytes(bytes) = &binding.value else { continue };
+            rows.entry(id)
+                .or_insert_with(|| blank(id))
+                .insert(key.into(), json!(port_list(bytes)));
+        }
+    }
+
+    rows.into_values().collect()
+}
+
+/// The per-port half: PVID and the bridge-port-to-ifIndex mapping, one row per
+/// bridge port.
+///
+/// THIS IS THE JOIN KEY FOR THE `ports` LEAF AND IT IS PUBLISHED FOR THAT
+/// REASON. `ports` is indexed by `ifIndex` and everything in `vlans` is indexed
+/// by `dot1dBasePort`; without this array a consumer has to assume they are the
+/// same number, and BRIDGE-MIB exists because they are allowed not to be.
+pub fn bridge_port_rows(pvid: &[Binding], if_index: &[Binding]) -> Vec<Map<String, Value>> {
+    use std::collections::BTreeMap;
+    let mut rows: BTreeMap<u32, Map<String, Value>> = BTreeMap::new();
+
+    for (bindings, root, key) in [(pvid, PORT_PVID, "pvid"), (if_index, PORT_IFINDEX, "ifIndex")] {
+        for binding in bindings {
+            let Some(port) = single_index(binding, root) else { continue };
+            let Some(number) = binding.value.as_u64() else { continue };
+            rows.entry(port)
+                .or_insert_with(|| {
+                    let mut row = Map::new();
+                    row.insert("bridgePort".into(), json!(port));
+                    row
+                })
+                .insert(key.into(), json!(number));
+        }
+    }
+
+    rows.into_values().collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -451,5 +679,114 @@ mod tests {
         let count = keys.len();
         keys.dedup();
         assert_eq!(keys.len(), count, "two columns share a key");
+
+        // The VLAN columns are standard-MIB and table columns too. Q-BRIDGE
+        // and BRIDGE both live under mib-2.17, so this catches an enterprise
+        // OID sneaking in as much as it catches a stray instance arc.
+        for (what, oid) in [
+            ("dot1qVlanStaticName", VLAN_NAME),
+            ("dot1qVlanStaticEgressPorts", VLAN_EGRESS),
+            ("dot1qVlanStaticUntaggedPorts", VLAN_UNTAGGED),
+            ("dot1qPvid", PORT_PVID),
+            ("dot1dBasePortIfIndex", PORT_IFINDEX),
+        ] {
+            assert!(oid.starts_with(&[1, 3, 6, 1, 2, 1, 17]), "{what} is not under the bridge MIBs");
+            assert_ne!(*oid.last().unwrap(), 0, "{what} carries an instance arc");
+        }
+    }
+
+    fn at(root: &[u32], index: u32, value: Raw) -> Binding {
+        let mut oid = root.to_vec();
+        oid.push(index);
+        Binding { oid, value }
+    }
+
+    /// The mirror this decoder is most likely to be written with. RFC 2674 puts
+    /// the LOWEST numbered port in the HIGHEST bit, so `0x80` is port 1 -- an
+    /// LSB-first reading would call it port 8 and be invisible on a symmetric
+    /// membership.
+    #[test]
+    fn a_port_list_is_most_significant_bit_first() {
+        assert_eq!(port_list(&[0x80]), vec![1]);
+        assert_eq!(port_list(&[0x01]), vec![8]);
+        assert_eq!(port_list(&[0x00, 0x80]), vec![9]);
+        assert_eq!(port_list(&[0xFF, 0x01]), vec![1, 2, 3, 4, 5, 6, 7, 8, 16]);
+        // A VLAN with no members is a legal configuration, not a decode fault.
+        assert!(port_list(&[]).is_empty());
+        assert!(port_list(&[0x00, 0x00, 0x00]).is_empty());
+    }
+
+    /// The shape a display is written against: one row per VLAN, in id order,
+    /// with the port lists already decoded to numbers.
+    #[test]
+    fn columns_become_one_row_per_vlan() {
+        let names = vec![
+            at(VLAN_NAME, 20, Raw::Bytes(b"AUDIO".to_vec())),
+            at(VLAN_NAME, 1, Raw::Bytes(b"default".to_vec())),
+        ];
+        let egress = vec![
+            at(VLAN_EGRESS, 1, Raw::Bytes(vec![0xFF, 0x00])),
+            at(VLAN_EGRESS, 20, Raw::Bytes(vec![0x00, 0xC0])),
+        ];
+        let untagged = vec![at(VLAN_UNTAGGED, 1, Raw::Bytes(vec![0xF0, 0x00]))];
+
+        let rows = vlan_rows(&names, &egress, &untagged);
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0]["vlanId"], json!(1));
+        assert_eq!(rows[0]["name"], json!("default"));
+        assert_eq!(rows[0]["egress"], json!([1, 2, 3, 4, 5, 6, 7, 8]));
+        assert_eq!(rows[0]["untagged"], json!([1, 2, 3, 4]));
+        assert_eq!(rows[1]["vlanId"], json!(20));
+        assert_eq!(rows[1]["name"], json!("AUDIO"));
+        assert_eq!(rows[1]["egress"], json!([9, 10]));
+        // VLAN 20 tags every member, so it has no untagged key at all rather
+        // than an empty list that reads as "configured with none".
+        assert!(!rows[1].contains_key("untagged"));
+    }
+
+    /// An unnamed VLAN is a configured VLAN. Dropping it because the name
+    /// column was empty would under-report the tagging on a trunk.
+    #[test]
+    fn a_vlan_with_a_membership_and_no_name_still_gets_a_row() {
+        let rows = vlan_rows(&[], &[at(VLAN_EGRESS, 300, Raw::Bytes(vec![0x40]))], &[]);
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0]["vlanId"], json!(300));
+        assert_eq!(rows[0]["egress"], json!([2]));
+        assert!(!rows[0].contains_key("name"));
+    }
+
+    /// `dot1qVlanCurrentTable` is indexed by a TimeFilter AND a VLAN id. A row
+    /// from it must not fold its TimeFilter onto a VLAN number.
+    #[test]
+    fn a_two_arc_index_never_becomes_a_vlan() {
+        let mut oid = VLAN_NAME.to_vec();
+        oid.extend_from_slice(&[0, 20]);
+        let rows = vlan_rows(&[Binding { oid, value: Raw::Bytes(b"AUDIO".to_vec()) }], &[], &[]);
+        assert!(rows.is_empty());
+
+        // And a v2c exception is not a name.
+        let rows = vlan_rows(&[at(VLAN_NAME, 1, Raw::NoSuchObject)], &[], &[]);
+        assert!(rows.is_empty());
+    }
+
+    /// The join key. A bridge port number is not an ifIndex, and this array is
+    /// the only thing in the payload that says which is which.
+    #[test]
+    fn the_bridge_port_rows_carry_the_ifindex_mapping() {
+        let pvid = vec![at(PORT_PVID, 1, Raw::Int(1)), at(PORT_PVID, 2, Raw::Int(20))];
+        let if_index = vec![at(PORT_IFINDEX, 1, Raw::Int(49)), at(PORT_IFINDEX, 2, Raw::Int(50))];
+        let rows = bridge_port_rows(&pvid, &if_index);
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0]["bridgePort"], json!(1));
+        assert_eq!(rows[0]["pvid"], json!(1));
+        assert_eq!(rows[0]["ifIndex"], json!(49));
+        assert_eq!(rows[1]["pvid"], json!(20));
+        assert_eq!(rows[1]["ifIndex"], json!(50));
+
+        // A switch that answers the mapping and no PVID still yields the
+        // mapping: half the join is better than none of it.
+        let rows = bridge_port_rows(&[], &[at(PORT_IFINDEX, 3, Raw::Int(3))]);
+        assert_eq!(rows.len(), 1);
+        assert!(!rows[0].contains_key("pvid"));
     }
 }
