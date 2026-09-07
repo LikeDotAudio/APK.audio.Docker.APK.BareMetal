@@ -83,11 +83,19 @@ pub enum Command {
     Play,
     Pause,
     Stop,
+    /// Ring the agent's one configured sound and put the volume back.
+    ///
+    /// The level is optional and is the ONLY thing the bus gets to say. The
+    /// sound itself is not a parameter: a verb that took a URL would let
+    /// whoever can reach the broker point fourteen loudspeakers at any host
+    /// they like, and the broker is not an authentication boundary. The agent
+    /// resolves the URL from its own configuration — see `cast-agent`.
+    Chime(Option<f32>),
 }
 
 /// The command verbs, for subscribing and for the error message when one is
 /// misspelled.
-pub const COMMAND_VERBS: [&str; 5] = ["volume", "mute", "play", "pause", "stop"];
+pub const COMMAND_VERBS: [&str; 6] = ["volume", "mute", "play", "pause", "stop", "chime"];
 
 /// Parse one command topic's payload.
 ///
@@ -101,6 +109,27 @@ pub fn parse_command(verb: &str, payload: &str) -> Result<Command, String> {
         "play" => Ok(Command::Play),
         "pause" => Ok(Command::Pause),
         "stop" => Ok(Command::Stop),
+        // A bare press rings at the agent's default; a number rings at that
+        // level. Both scales are accepted for the same reason `volume` accepts
+        // both — a fader sends 0.35 and a person types 35.
+        "chime" => {
+            let body = raw.trim_end_matches('%');
+            if body.is_empty() {
+                return Ok(Command::Chime(None));
+            }
+            let value: f32 = body
+                .parse()
+                .map_err(|_| format!("chime: {raw:?} is not a level"))?;
+            if !value.is_finite() {
+                return Err(format!("chime: {raw:?} is not a finite level"));
+            }
+            let scaled = if raw.ends_with('%') || value > 1.0 {
+                value / 100.0
+            } else {
+                value
+            };
+            Ok(Command::Chime(Some(scaled.clamp(0.0, 1.0))))
+        }
         "mute" => match raw.to_ascii_lowercase().as_str() {
             "" | "toggle" => Ok(Command::MuteToggle),
             "1" | "true" | "on" | "yes" | "mute" | "muted" => Ok(Command::Mute(true)),
@@ -266,6 +295,20 @@ mod tests {
         assert_eq!(parse_command("mute", ""), Ok(Command::MuteToggle));
         assert_eq!(parse_command("mute", "toggle"), Ok(Command::MuteToggle));
         assert!(parse_command("mute", "sometimes").is_err());
+    }
+
+    #[test]
+    fn chime_is_a_press_that_may_carry_a_level_and_never_a_url() {
+        // A bare press: ring at whatever the agent is configured to use.
+        assert_eq!(parse_command("chime", ""), Ok(Command::Chime(None)));
+        // Both scales, same rule as `volume`.
+        assert_eq!(parse_command("chime", "0.2"), Ok(Command::Chime(Some(0.2))));
+        assert_eq!(parse_command("chime", "20"), Ok(Command::Chime(Some(0.2))));
+        assert_eq!(parse_command("chime", "20%"), Ok(Command::Chime(Some(0.2))));
+        assert_eq!(parse_command("chime", "400"), Ok(Command::Chime(Some(1.0))));
+        // The one thing the bus must never be able to say is WHERE from.
+        assert!(parse_command("chime", "http://evil.example/x.mp3").is_err());
+        assert!(parse_command("chime", "NaN").is_err());
     }
 
     #[test]

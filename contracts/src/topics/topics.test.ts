@@ -51,6 +51,16 @@ function build(family: string, rawArgs: Record<string, string | string[]>): stri
       })
     case 'webrtcSignalWildcard':
       return Topics.webrtc.wildcard(args['room'])
+    case 'midiControl':
+      return Topics.midi.control({
+        device: args['device'] as string,
+        channel: args['channel'] as Parameters<typeof Topics.midi.control>[0]['channel'],
+        control: args['control'] as string,
+      })
+    case 'midiWildcard':
+      return Topics.midi.wildcard(args['device'])
+    case 'timeMark':
+      return Topics.timeMark()
     case 'discovery':
       return Topics.discovery(args as { protocol: string; deviceId: string })
     case 'discoveryWildcard':
@@ -168,5 +178,21 @@ describe('isLegacy', () => {
     for (const v of vectors.parse) {
       expect(Topics.isLegacy(v.topic)).toBe(v.parsed['kind'] === 'legacy')
     }
+  })
+})
+
+describe('MIDI channel segment', () => {
+  // The channel arrives at `Protocol-midi/src/mapper.rs` as a `u8` — 0..=255 —
+  // and left as `format!("ch{}", channel)` for as long as no family declared
+  // this root. These two are the refusal that replaced it.
+  it('turns a raw channel number into the segment the wire carries', () => {
+    expect(Topics.midi.channel(0)).toBe('ch0')
+    expect(Topics.midi.channel(15)).toBe('ch15')
+  })
+
+  it('refuses a seventeenth channel — the status byte carries four bits', () => {
+    expect(() => Topics.midi.channel(16)).toThrow()
+    expect(() => Topics.midi.channel(200)).toThrow()
+    expect(() => Topics.midi.channel(-1)).toThrow()
   })
 })

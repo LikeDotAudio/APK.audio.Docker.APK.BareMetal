@@ -58,6 +58,30 @@ export const WEBRTC_SIGNAL_ROLES = ['offerer', 'answerer'] as const
 export type WebrtcSignalRole = (typeof WEBRTC_SIGNAL_ROLES)[number]
 
 /**
+ * The sixteen MIDI channels, spelled the way the wire spells them — `ch0`
+ * through `ch15`. A CLOSED set, and the only closed set in this file that is
+ * closed by somebody else's standard rather than by a count of this bench:
+ * the MIDI 1.0 status byte carries the channel in FOUR BITS, so there is no
+ * seventeenth and there never will be. Nothing mints one.
+ *
+ * It is a vocabulary rather than an open segment because the publisher cannot
+ * enforce it. `Protocol-midi/src/mapper.rs` takes `channel: u8` — 0..=255 —
+ * and until it was moved onto `Topics.midi.control()` it would happily have
+ * built `APK.audio/MIDI/{device}/ch200/cc7` and published into a namespace no
+ * subscriber binds. The builder now refuses that input, which is the whole
+ * benefit a family gets from being declared.
+ *
+ * The `ch` prefix is part of the segment and not a separator: `mapper.rs:50`
+ * wrote `ch{}` into the topic from the day the tree was minted, and it is on
+ * the wire that way.
+ */
+export const MIDI_CHANNELS = [
+  'ch0', 'ch1', 'ch2', 'ch3', 'ch4', 'ch5', 'ch6', 'ch7',
+  'ch8', 'ch9', 'ch10', 'ch11', 'ch12', 'ch13', 'ch14', 'ch15',
+] as const
+export type MidiChannel = (typeof MIDI_CHANNELS)[number]
+
+/**
  * The bare-metal targets that publish under `System/BareMetal/`. A CLOSED set,
  * for the reason `capturePoint` states in tree.ts: a grammar with a hole admits
  * the next drift invisibly. A target not listed here parses `unknown`, which is
@@ -272,6 +296,10 @@ export function isGuiStateRoot(value: string): value is GuiStateRoot {
 
 export function isShellSeatLeaf(value: string): value is ShellSeatLeaf {
   return (SHELL_SEAT_LEAVES as readonly string[]).includes(value)
+}
+
+export function isMidiChannel(value: string): value is MidiChannel {
+  return (MIDI_CHANNELS as readonly string[]).includes(value)
 }
 
 export function isWebrtcSignalRole(value: string): value is WebrtcSignalRole {

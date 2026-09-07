@@ -5,6 +5,7 @@
 // Description: MIDI parameter mapping engine. Translates raw 
 // MIDI control changes and notes into APK.audio state topic updates.
 
+use apkaudio_contracts::topics::{self, TopicError};
 use pyo3::prelude::*;
 use regex::Regex;
 use once_cell::sync::Lazy;
@@ -43,22 +44,37 @@ fn sanitize_id(port_name: Option<String>) -> PyResult<String> {
 /// The retained topic one MIDI event lands on, and the value it carries there.
 ///
 /// A note-off publishes 0 whatever velocity arrived with it: the topic is the
-/// note's state, and a release is not a quieter press.
+/// note's state, and a release is not a quieter press. That sentence is the
+/// measurement behind the `midi` family's `retained-state` class in
+/// `contracts/src/topics/tree.ts`; nothing publishes this tree yet, so there is
+/// no `retain=` flag anywhere to read it off instead.
+///
+/// BUILT BY THE CONTRACT, NOT BY `format!` (guideline T2). Until PLAN-452.01
+/// this concatenated the topic here, which meant it could not refuse anything:
+/// `channel` is a `u8` and `ch200` was a topic this would have published into a
+/// namespace no subscriber binds, with no error at either end. The builder
+/// returns `Err` for that, and for a device or message type carrying a `/`.
 pub fn topic_and_value(
     device_identifier: &str, message_type: &str, channel: u8, note_or_control: u8, value: u8,
-) -> (String, u8) {
-    let base = format!("APK.audio/MIDI/{}/ch{}", device_identifier, channel);
-    match message_type {
-        "control_change" => (format!("{}/cc{}", base, note_or_control), value),
-        "note_on" => (format!("{}/note{}", base, note_or_control), value),
-        "note_off" => (format!("{}/note{}", base, note_or_control), 0),
-        _ => (format!("{}/{}", base, message_type), 0),
-    }
+) -> Result<(String, u8), TopicError> {
+    let channel_leaf = topics::midi_channel(channel)?;
+    let (control, carried) = match message_type {
+        "control_change" => (format!("cc{}", note_or_control), value),
+        "note_on" => (format!("note{}", note_or_control), value),
+        "note_off" => (format!("note{}", note_or_control), 0),
+        other => (other.to_string(), 0),
+    };
+    let topic = topics::midi_control(device_identifier, &channel_leaf, &control)?;
+    Ok((topic, carried))
 }
 
+/// The refusal reaches Python as a `ValueError` rather than a topic nobody
+/// binds: the caller passed a channel or a message type the tree cannot carry,
+/// and that is a fact about its input, not a transport failure.
 #[pyfunction]
 fn midi_to_topic(dev_id: String, message_type: String, channel: u8, note_or_cc: u8, value: u8) -> PyResult<(String, u8)> {
-    Ok(topic_and_value(&dev_id, &message_type, channel, note_or_cc, value))
+    topic_and_value(&dev_id, &message_type, channel, note_or_cc, value)
+        .map_err(|bad| PyErr::new::<pyo3::exceptions::PyValueError, _>(bad.to_string()))
 }
 
 /// The first run of digits in a topic segment, or 0 when it carries none.
@@ -96,7 +112,7 @@ mod tests {
     #[test]
     fn control_change_becomes_its_topic_and_carries_its_value() {
         assert_eq!(
-            topic_and_value("nanokontrol2", "control_change", 0, 7, 100),
+            topic_and_value("nanokontrol2", "control_change", 0, 7, 100).unwrap(),
             ("APK.audio/MIDI/nanokontrol2/ch0/cc7".to_string(), 100)
         );
     }
@@ -104,7 +120,7 @@ mod tests {
     #[test]
     fn note_off_publishes_zero_whatever_velocity_arrived_with_it() {
         assert_eq!(
-            topic_and_value("keystep", "note_off", 3, 60, 127),
+            topic_and_value("keystep", "note_off", 3, 60, 127).unwrap(),
             ("APK.audio/MIDI/keystep/ch3/note60".to_string(), 0)
         );
     }
@@ -112,9 +128,28 @@ mod tests {
     #[test]
     fn an_unknown_message_type_still_lands_somewhere_named() {
         assert_eq!(
-            topic_and_value("keystep", "Aftertouch", 1, 0, 9),
+            topic_and_value("keystep", "Aftertouch", 1, 0, 9).unwrap(),
             ("APK.audio/MIDI/keystep/ch1/Aftertouch".to_string(), 0)
         );
+    }
+
+    /// The channel arrives as a `u8` and the MIDI 1.0 status byte carries four
+    /// bits, so 16 is not a channel. Before the contract built this topic there
+    /// was nothing here to say so and `ch200` went out silently.
+    #[test]
+    fn a_channel_the_wire_cannot_carry_is_refused_rather_than_published() {
+        assert!(topic_and_value("keystep", "note_on", 16, 60, 100).is_err());
+        assert!(topic_and_value("keystep", "note_on", 200, 60, 100).is_err());
+        assert!(topic_and_value("keystep", "note_on", 15, 60, 100).is_ok());
+    }
+
+    /// A message type is passed through verbatim by the fourth arm above, so it
+    /// is the one segment a driver rather than this crate decides. A `/` in it
+    /// would publish one level deeper than anything subscribes.
+    #[test]
+    fn a_message_type_carrying_a_separator_is_refused() {
+        assert!(topic_and_value("keystep", "sysex/raw", 0, 0, 0).is_err());
+        assert!(topic_and_value("key/step", "note_on", 0, 60, 1).is_err());
     }
 
     #[test]

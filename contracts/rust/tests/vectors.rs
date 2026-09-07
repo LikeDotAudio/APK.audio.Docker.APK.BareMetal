@@ -27,6 +27,9 @@ fn build(family: &str, args: &Value) -> Result<String, topics::TopicError> {
     match family {
         "webrtcSignal" => topics::webrtc_signal(s(args, "room"), s(args, "role")),
         "webrtcSignalWildcard" => topics::webrtc_signal_wildcard(args["room"].as_str()),
+        "midiControl" => topics::midi_control(s(args, "device"), s(args, "channel"), s(args, "control")),
+        "midiWildcard" => topics::midi_wildcard(args["device"].as_str()),
+        "timeMark" => Ok(topics::time_mark()),
         "discovery" => topics::discovery(s(args, "protocol"), s(args, "deviceId")),
         "discoveryWildcard" => topics::discovery_wildcard(args["protocol"].as_str()),
         "guiWildcard" => Ok(topics::gui_wildcard()),

@@ -141,6 +141,46 @@ export const TOPIC_FAMILIES = {
     producer: 'komand-agent',
     consumers: ['CommandRouter'],
   },
+  /**
+   * Every MIDI event this bench maps, as the topic it lands on:
+   * `MIDI/{device}/{channel}/{control}`. One publisher — `Protocol-midi`,
+   * through `mapper.rs`'s `topic_and_value` — and, measured on 2026-09-06, no
+   * subscriber at all: it is a tree that is written and not yet read.
+   *
+   * A TOP-LEVEL SEGMENT, DECLARED RATHER THAN MOVED, and the alternative was
+   * real: `System/` already holds the bench's own infrastructure and a case
+   * could be made that this belongs there. It was declined for the reason
+   * `webrtcSignal` was declared rather than renamed — the namespace is on the
+   * wire, `Protocol-midi/config.ini` documents it in prose as the tree this
+   * crate publishes to, and a rename to make the table look tidier breaks a
+   * running thing to buy nothing. `System/Protocols/midi/**` already exists
+   * beside it and is a different tree: that one is the AGENT's config and
+   * status (the legacy `midiDeviceTree`/`protocolConfig` arms), this one is
+   * the DATA the agent produces.
+   *
+   * retained-state, and the reason is the module's own docstring rather than a
+   * `retain=` flag: nothing publishes this today, so there is no flag to read.
+   * `mapper.rs:43` opens *"The retained topic one MIDI event lands on"* and
+   * `:45` gives the argument — *"A note-off publishes 0 whatever velocity
+   * arrived with it: the topic is the note's state, and a release is not a
+   * quieter press."* That is the `guiState` argument in MIDI's words: a fader
+   * position is a SETTING, and a desk that comes up blank after a reconnect is
+   * a broken desk. A publisher that lands here and passes `retain: false` is a
+   * disagreement with this line, and `check.sh retainclass` is where it shows.
+   *
+   * `{channel}` is the CLOSED enum `MIDI_CHANNELS` in grammar.ts — closed at
+   * sixteen by the MIDI 1.0 status byte, not by a count of this bench.
+   * `{control}` is OPEN and deliberately so: `cc{n}` and `note{n}` are minted
+   * by `mapper.rs`, and its fourth arm passes the message type through
+   * verbatim, so the leaf is whatever the driver called the message.
+   */
+  midi: {
+    pattern: 'APK.audio/MIDI/{device}/{channel}/{control}',
+    retain: 'retained-state',
+    payload: '-',
+    producer: 'APK:BareMetal/Protocol-midi (mapper.rs topic_and_value)',
+    consumers: ['(none yet — this tree is written and not read)'],
+  },
   tests: {
     // live-event, not retained: the family mixes setpoints with one-shot
     // commands (JumpCommand, RunSequence, TriggerSweep), and a retained command
@@ -150,6 +190,49 @@ export const TOPIC_FAMILIES = {
     payload: '-',
     producer: 'test-orchestrator + browser widgets',
     consumers: ['test-orchestrator', '2_Tests panels'],
+  },
+  /**
+   * The bench's clock of record: one message saying when the next NRC minute
+   * mark falls and how far this bench's clock is from the official one.
+   *
+   * The whole family is ONE EXACT TOPIC. `APK.audio/Time/Mark` has no
+   * variable segment and no sibling — measured, not assumed: the only
+   * publisher is `APK:Softapps/TIME/NRC Time Signal/index.html`, the only
+   * subscriber is `APK:BareMetal/APK:audio:komand/src/mqtt.rs:183`, and both
+   * name that one string. It is declared as a leaf rather than as
+   * `Time/{...path}` for the reason `capturePointSweep` is: a family with a
+   * hole in it admits the next drift invisibly.
+   *
+   * A TOP-LEVEL SEGMENT, DECLARED RATHER THAN MOVED to `System/`. The case for
+   * `System/Time/Mark` is the same one `System/Counters` and `System/Agents`
+   * make, and it was declined the same way `webrtcSignal` was: the topic is on
+   * the wire between two running things today (PLAN-458.01 landed the
+   * subscriber on 2026-09-06), a rename needs both ends changed in one act,
+   * and a RETAINED message would be left behind on the old topic for every
+   * broker that has one. Tidiness is not worth a stale mark nobody clears.
+   *
+   * retained-state, and MEASURED off the publisher rather than chosen:
+   * `index.html:644` passes `{ retain: true, qos: 0 }` and `:784` clears the
+   * topic with a zero-length retained publish when nothing is armed. The page
+   * states the reason in its own header — *"the useful question is 'when is
+   * the next mark' asked by something that has just connected, and a message
+   * that only exists at the moment it is sent cannot answer it."*
+   *
+   * THE RETAINED-MARK TRAP IS THE CONSUMER'S, and it is worth stating here
+   * because the family declares the retain class. Two of the five payload
+   * fields are INSTANTS (`nextMarkEpochMs`, `computedAt`) and a subscriber
+   * connecting an hour later is handed an hour-old one. `time_of_day.rs:15-20`
+   * reads `offsetMs` alone for exactly that reason: an offset is a measured
+   * quantity rather than a moment, so a stale copy of it is still very nearly
+   * true. `payload: '-'` because that shape is stated in two docstrings and
+   * has never been written as a schema — see PLAN-656.01.
+   */
+  timeMark: {
+    pattern: 'APK.audio/Time/Mark',
+    retain: 'retained-state',
+    payload: '-',
+    producer: 'APK:Softapps/TIME/NRC Time Signal (index.html:632)',
+    consumers: ['APK:BareMetal/APK:audio:komand (time_of_day.rs)'],
   },
   agents: {
     pattern: 'APK.audio/System/Agents/{agent}',

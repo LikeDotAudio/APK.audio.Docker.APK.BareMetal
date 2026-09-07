@@ -26,14 +26,28 @@
 //! with a real connect timeout, media status is only requested from an app that
 //! advertises the media namespace, and the MQTT agent gives every device its
 //! own thread so one wedged box cannot stall the rest.
+//!
+//! # A cast device fetches its own media
+//!
+//! [`Session::load`] hands the device a URL, not bytes. The device opens that
+//! URL itself, from where it is standing, so a `file://` path or a
+//! `127.0.0.1` address means nothing to it — the host must be reachable on the
+//! device's own network. This module does not decide where that host is; it
+//! takes a `content_id` and says so plainly when the device refuses one.
 
 use std::io;
 use std::net::{TcpStream, ToSocketAddrs};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use rust_cast::CastDevice;
-use rust_cast::channels::media::PlayerState;
-use rust_cast::channels::receiver::Volume;
+use rust_cast::channels::media::Media;
+use rust_cast::channels::receiver::{CastDeviceApp, Volume};
+
+// Re-exported because they appear in this module's public signatures. A
+// `StreamType` argument on [`Session::load`] that a caller outside this crate
+// cannot name is a method nobody outside this crate can call — which is how the
+// first version of it shipped, and how the bench probe found out.
+pub use rust_cast::channels::media::{PlayerState, StreamType};
 
 use crate::discovery::CastEndpoint;
 use crate::status::{DeviceStatus, NowPlaying, from_receiver};
@@ -50,6 +64,31 @@ const BACKDROP_APP_ID: &str = "E8C28D3C";
 
 /// How long to wait for the TCP port before giving up on a device.
 pub const DEFAULT_CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
+
+/// How loud a chime rings when the caller does not say.
+///
+/// Not the level the device was found at: a bench speaker left at full scale
+/// overnight would ring the hour at full scale, and a chime that startles the
+/// room is a chime somebody unplugs. The level found is restored afterwards —
+/// see [`Session::chime`] — so this is borrowed, not imposed.
+pub const DEFAULT_CHIME_LEVEL: f32 = 0.35;
+
+/// Longest a chime is allowed to hold a device before its volume is put back.
+///
+/// A ceiling, not a duration: [`Session::chime`] returns as soon as the player
+/// goes idle. It exists because the restore must happen even when the device
+/// never reports finishing — a stream that stalls must not leave the speaker
+/// parked at the chime's level forever.
+pub const DEFAULT_CHIME_SETTLE: Duration = Duration::from_secs(20);
+
+/// Added to a receiver-reported duration before the volume is put back, so the
+/// last note is not clipped by the restore.
+const CHIME_TAIL: Duration = Duration::from_millis(750);
+
+/// How far a read-back level may sit from the one asked for and still count as
+/// restored. Devices quantise: asking for 0.71 and reading 0.70 is the device
+/// behaving correctly, and `set_volume` already says so.
+const VOLUME_STEP_TOLERANCE: f32 = 0.03;
 
 /// What can go wrong talking to a Cast device.
 #[derive(Debug)]
@@ -229,6 +268,75 @@ impl Session {
         self.transport(Transport::Stop)
     }
 
+    /// Hand the device a sound.
+    ///
+    /// This is the Cast V2 `LOAD` on `urn:x-cast:com.google.cast.media`, and it
+    /// is the one verb that puts new content on a device rather than nudging
+    /// whatever was already there. `play`/`pause`/`stop` are transport over an
+    /// existing session; without this there is none to transport.
+    ///
+    /// The Default Media Receiver is launched first, unconditionally. A `LOAD`
+    /// is addressed to an application's transport, so there has to be one, and
+    /// launching an app that is already running is how the Cast protocol says
+    /// "give me its session" — the receiver answers with the running instance
+    /// rather than restarting it.
+    ///
+    /// **This interrupts whatever the device was doing.** Launching the Default
+    /// Media Receiver over a running Spotify or YouTube session ends it, and
+    /// nothing here can put it back — a sender cannot resume another sender's
+    /// session. Callers that care must check [`Session::status`] first.
+    ///
+    /// `content_id` is a URL the DEVICE will fetch, from its own network
+    /// position. `content_type` is the MIME type the device is told to expect;
+    /// [`guess_content_type`] covers the handful of extensions a chime or a
+    /// test tone actually arrives as.
+    pub fn load(
+        &self,
+        content_id: &str,
+        content_type: &str,
+        stream_type: StreamType,
+    ) -> Result<Loaded, CastError> {
+        let app = self
+            .device
+            .receiver
+            .launch_app(&CastDeviceApp::DefaultMediaReceiver)?;
+
+        // The media channel lives behind the app's transport, not the platform
+        // receiver — same virtual connection `now_playing` opens to read.
+        self.device
+            .connection
+            .connect(app.transport_id.to_string())?;
+
+        let media = Media {
+            content_id: content_id.to_string(),
+            stream_type,
+            content_type: content_type.to_string(),
+            metadata: None,
+            duration: None,
+        };
+
+        let status = self
+            .device
+            .media
+            .load(app.transport_id.clone(), app.session_id.clone(), &media)?;
+
+        let entry = status.entries.first();
+        Ok(Loaded {
+            player_state: entry.map(|e| e.player_state).unwrap_or(PlayerState::Idle),
+            media_session_id: entry.map(|e| e.media_session_id),
+            // The receiver fills this in once it has read enough of the stream
+            // to know. Absent is normal on the LOAD response itself.
+            duration_secs: entry.and_then(|e| e.media.as_ref()).and_then(|m| m.duration),
+            // Carried because a LOAD that the receiver ACCEPTED and then could
+            // not play answers `Ok` with `Idle` here, and this field is the
+            // only thing that says why. Dropping it is how a chime that never
+            // made a sound reads as a chime that worked.
+            idle_reason: entry
+                .and_then(|e| e.idle_reason.as_ref())
+                .map(|r| format!("{r:?}")),
+        })
+    }
+
     /// Every transport command needs the same two ids, and the only way to
     /// learn them is to ask — so resolve them once, here, rather than making
     /// each caller carry a stale transport id around.
@@ -275,6 +383,72 @@ enum Transport {
     Stop,
 }
 
+/// What one `LOAD` produced.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Loaded {
+    /// What the player said in the LOAD response.
+    pub player_state: PlayerState,
+    /// The receiver's id for this playback, when it gave one.
+    pub media_session_id: Option<i32>,
+    /// How long the receiver thinks the content is, when it already knows.
+    pub duration_secs: Option<f32>,
+    /// Why the player is idle, when it is and the receiver said. `ERROR` here
+    /// alongside an `Ok` return is a LOAD the device took and could not play.
+    pub idle_reason: Option<String>,
+}
+
+/// What one chime did, and whether it actually put the device back.
+///
+/// `found_level` and `found_muted` are `Option` because a device that has no
+/// volume control — a television answering through its own amplifier — reports
+/// neither, and "nothing to restore" is an answer rather than a zero.
+///
+/// `restored` is a measurement, not an intention. It was `bool`-shaped from the
+/// first draft and it earned that: the first live run against a real speaker
+/// left it at the chime's level because the restore was written onto a session
+/// the device had already dropped, and a swallowed `let _ =` reported success.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Chime {
+    /// What the player said after the LOAD.
+    pub player_state: PlayerState,
+    /// The level the chime actually rang at.
+    pub rang_at: f32,
+    /// The level the device was found at.
+    pub found_level: Option<f32>,
+    /// The mute state the device was found in.
+    pub found_muted: Option<bool>,
+    /// Whether the level and mute state were confirmed back on the device.
+    pub restored: bool,
+}
+
+/// The MIME type to tell a Cast device to expect, from a URL's extension.
+///
+/// A guess, and deliberately a small one: the receiver rejects a LOAD whose
+/// `contentType` it cannot play, so the failure mode of a wrong answer here is
+/// a clear protocol error rather than silence. `audio/mpeg` is the fallback
+/// because every Cast device plays MP3 and a chime is an MP3 far more often
+/// than it is anything else.
+pub fn guess_content_type(content_id: &str) -> &'static str {
+    // Query strings and fragments are not part of the filename.
+    let path = content_id
+        .split(['?', '#'])
+        .next()
+        .unwrap_or(content_id);
+    let ext = path
+        .rsplit('.')
+        .next()
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    match ext.as_str() {
+        "wav" => "audio/wav",
+        "ogg" | "opus" => "audio/ogg",
+        "flac" => "audio/flac",
+        "m4a" | "aac" => "audio/mp4",
+        "webm" => "audio/webm",
+        _ => "audio/mpeg",
+    }
+}
+
 /// Is anything listening on the Cast port, within `timeout`?
 pub fn probe(host: &str, port: u16, timeout: Duration) -> io::Result<()> {
     let mut last = io::Error::new(io::ErrorKind::NotFound, "no address resolved");
@@ -299,10 +473,144 @@ fn unix_now() -> u64 {
         .unwrap_or(0)
 }
 
+/// Ring one sound on a device and put the device back the way it was found.
+///
+/// # Why this is a free function and not a method
+///
+/// It is **three** short sessions, not one long one, and that is forced by the
+/// limitation this module opens with: `rust_cast` never answers the device's
+/// `PING`, so a session held open across the length of a sound is dropped by
+/// the device partway through. Measured, not feared — the first live run held
+/// one session for the whole chime, and the volume restore written onto it at
+/// the end reached a socket the speaker had already closed. The speaker stayed
+/// at the chime's level.
+///
+/// So: open, read and set and load, close. Wait with no socket held. Open
+/// again, restore, close. The restore is a fresh conversation and cannot be
+/// lost to a session that expired while a sound was playing.
+///
+/// # What it cannot put back
+///
+/// The volume and the mute state, yes. **Not the app that was running** — see
+/// [`Session::load`]: a chime interrupts a device that was already playing
+/// something, and no sender can resume another sender's session.
+pub fn chime(
+    endpoint: &CastEndpoint,
+    content_id: &str,
+    level: Option<f32>,
+    settle: Duration,
+    connect_timeout: Duration,
+) -> Result<Chime, CastError> {
+    let ring_at = level.unwrap_or(DEFAULT_CHIME_LEVEL);
+
+    // --- session one: find out where it was, set the chime level, load ---
+    let (found_level, found_muted, outcome) = {
+        let session = Session::open(endpoint, connect_timeout)?;
+        let before = session.status()?;
+        let (found_level, found_muted) = (before.volume_level, before.muted);
+
+        // Unmute first, then set the level. Both are the same upstream call
+        // distinguished by argument type (see `Session::set_muted`), so they
+        // are two round trips and cannot be one.
+        if found_muted == Some(true) {
+            let _ = session.set_muted(false);
+        }
+        let _ = session.set_volume(ring_at);
+
+        let outcome = session.load(
+            content_id,
+            guess_content_type(content_id),
+            StreamType::Buffered,
+        );
+        (found_level, found_muted, outcome)
+    };
+
+    // --- no socket held while the sound plays ---
+    if let Ok(loaded) = &outcome {
+        // The receiver's own duration when it has one, capped by `settle`;
+        // `settle` outright when it does not. Either way the wait is bounded:
+        // a stream that never finishes must not park a speaker at the chime's
+        // level for the rest of the day.
+        let wait = loaded
+            .duration_secs
+            .filter(|d| d.is_finite() && *d > 0.0)
+            .map(|d| Duration::from_secs_f32(d) + CHIME_TAIL)
+            .unwrap_or(settle)
+            .min(settle);
+        std::thread::sleep(wait);
+    }
+
+    // --- session two: put it back, and prove it went back ---
+    let restored = restore(endpoint, found_level, found_muted, connect_timeout);
+
+    outcome.map(|loaded| Chime {
+        player_state: loaded.player_state,
+        rang_at: ring_at,
+        found_level,
+        found_muted,
+        restored,
+    })
+}
+
+/// Put a device's level and mute state back, and say whether it took.
+///
+/// Read back rather than assumed: devices quantise a level, so the check is
+/// "within one step", not equality. A device that reported no level in the
+/// first place has nothing to restore and is trivially restored.
+fn restore(
+    endpoint: &CastEndpoint,
+    level: Option<f32>,
+    muted: Option<bool>,
+    connect_timeout: Duration,
+) -> bool {
+    let Ok(session) = Session::open(endpoint, connect_timeout) else {
+        return false;
+    };
+    if let Some(level) = level
+        && session.set_volume(level).is_err()
+    {
+        return false;
+    }
+    if muted == Some(true) && session.set_muted(true).is_err() {
+        return false;
+    }
+    let Ok(after) = session.status() else {
+        return false;
+    };
+    let level_ok = match (level, after.volume_level) {
+        (None, _) => true,
+        (Some(want), Some(got)) => (want - got).abs() <= VOLUME_STEP_TOLERANCE,
+        (Some(_), None) => false,
+    };
+    level_ok && after.muted == muted
+}
+
 /// Open a session, read status, close. The whole poll in one call.
 pub fn read_status(
     endpoint: &CastEndpoint,
     connect_timeout: Duration,
 ) -> Result<DeviceStatus, CastError> {
     Session::open(endpoint, connect_timeout)?.status()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn content_type_is_read_off_the_extension_not_the_host() {
+        assert_eq!(guess_content_type("http://h/chime.wav"), "audio/wav");
+        assert_eq!(guess_content_type("http://h/a.b/chime.flac"), "audio/flac");
+        assert_eq!(guess_content_type("http://h/chime.OGG"), "audio/ogg");
+        // A dotted host with no extension must not be read as one.
+        assert_eq!(guess_content_type("http://44.44.44.156/chime"), "audio/mpeg");
+    }
+
+    #[test]
+    fn a_query_string_is_not_part_of_the_filename() {
+        assert_eq!(guess_content_type("http://h/chime.wav?v=2"), "audio/wav");
+        assert_eq!(guess_content_type("http://h/chime.wav#t=0"), "audio/wav");
+        // and the query's own dots do not become the extension
+        assert_eq!(guess_content_type("http://h/chime?f=x.mp3"), "audio/mpeg");
+    }
 }

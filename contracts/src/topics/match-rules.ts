@@ -40,7 +40,7 @@
 export type SegMatcher =
   | { lit: string }
   | { rule: 'segment' | 'deviceId' | 'address' | 'capability' | 'any'; name: string }
-  | { oneOf: 'komandVerb' | 'monitorDir' | 'logLevel' | 'bareMetalTarget' | 'bareMetalStreamLeaf' | 'guiStateRoot' | 'webrtcSignalRole'; name: string }
+  | { oneOf: 'komandVerb' | 'monitorDir' | 'logLevel' | 'bareMetalTarget' | 'bareMetalStreamLeaf' | 'guiStateRoot' | 'webrtcSignalRole' | 'midiChannel'; name: string }
   | { rest: 'segment' | 'address' | 'any'; name: string }
 
 export interface MatchRule {
@@ -85,7 +85,14 @@ export const MATCH_RULES: readonly MatchRule[] = [
   { kind: 'komandMonitor', segs: [{ lit: 'Komand' }, { lit: 'monitor' }, { oneOf: 'monitorDir', name: 'dir' }] },
   { kind: 'komandCmd', segs: [{ lit: 'Komand' }, { lit: 'cmd' }, { oneOf: 'komandVerb', name: 'verb' }, { rule: 'segment', name: 'deviceClass' }, { rule: 'segment', name: 'model' }] },
   { kind: 'komandState', segs: [{ lit: 'Komand' }, { lit: 'state' }, { rule: 'segment', name: 'deviceClass' }, { rule: 'segment', name: 'model' }, { rule: 'any', name: 'capability' }] },
+  // Its own top-level segment, like webrtcSignal above: nothing here can shadow
+  // it and nothing it can shadow, so its position is documentation order.
+  { kind: 'midi', segs: [{ lit: 'MIDI' }, { rule: 'segment', name: 'device' }, { oneOf: 'midiChannel', name: 'channel' }, { rule: 'segment', name: 'control' }] },
   { kind: 'tests', segs: [{ lit: 'Tests' }, { rule: 'segment', name: 'suite' }, { rest: 'segment', name: 'path' }] },
+  // An exact leaf and the whole family — `Time/Mark` has no variable segment
+  // and no sibling. Two `lit` matchers rather than a `{...path}`, the shape
+  // capturePointSweep uses and for the same reason.
+  { kind: 'timeMark', segs: [{ lit: 'Time' }, { lit: 'Mark' }] },
   { kind: 'agents', segs: [{ lit: 'System' }, { lit: 'Agents' }, { rule: 'segment', name: 'agent' }] },
   { kind: 'config', segs: [{ lit: 'System' }, { lit: 'Config' }, { rule: 'segment', name: 'agent' }] },
   { kind: 'log', segs: [{ lit: 'System' }, { lit: 'Log' }, { rule: 'segment', name: 'source' }, { oneOf: 'logLevel', name: 'level' }] },

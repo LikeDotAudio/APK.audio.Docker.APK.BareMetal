@@ -6,11 +6,21 @@
 //!
 //! Usage:
 //!   cast-agent [--mqtt-host H] [--mqtt-port N] [--interval S]
-//!              [--rediscover S] [--source mdns|mqtt]
+//!              [--rediscover S] [--source mdns|mqtt] [--chime-url URL]
 //!
 //! `--source mqtt` takes the device list from the retained tree that
 //! `apkaudio-chromecast` already publishes instead of browsing mDNS here. Use
 //! it when that agent is running: it is the same discovery, done once.
+//!
+//! # The chime URL is configuration, not a command
+//!
+//! `--chime-url` (or `APKAUDIO_CHIME_URL`) is the ONE sound a `cmd/chime`
+//! rings, and it is set where the agent is started rather than sent over the
+//! bus. The device fetches that URL itself, so it must name a host reachable
+//! from the DEVICE's network — not `localhost`, not a `file://` path on this
+//! machine. There is no default: an agent with no chime configured refuses the
+//! verb and says so, because guessing a host here would be inventing an
+//! answer nobody decided.
 //!
 //! # Shape
 //!
@@ -30,7 +40,9 @@ use apkaudio_google_cast::discovery::{self, CastEndpoint};
 use apkaudio_google_cast::mqtt::{
     self, AGENT_ONLINE_TOPIC, Command, TOPIC_ROOT, parse_command, parse_command_topic,
 };
-use apkaudio_google_cast::session::{DEFAULT_CONNECT_TIMEOUT, Session};
+use apkaudio_google_cast::session::{
+    self, DEFAULT_CHIME_SETTLE, DEFAULT_CONNECT_TIMEOUT, Session,
+};
 use apkaudio_google_cast::{device_segment, status::DeviceStatus};
 
 struct Config {
@@ -39,6 +51,9 @@ struct Config {
     interval: Duration,
     rediscover: Duration,
     source: Source,
+    /// Where the chime sound lives, as the DEVICES will fetch it. `None` means
+    /// no chime is configured and the verb is refused rather than guessed.
+    chime_url: Option<String>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -60,7 +75,7 @@ fn main() {
         Err(msg) => {
             eprintln!("{msg}");
             eprintln!(
-                "usage: cast-agent [--mqtt-host H] [--mqtt-port N] [--interval S] [--rediscover S] [--source mdns|mqtt]"
+                "usage: cast-agent [--mqtt-host H] [--mqtt-port N] [--interval S] [--rediscover S] [--source mdns|mqtt] [--chime-url URL]"
             );
             std::process::exit(2);
         }
@@ -103,6 +118,10 @@ fn main() {
     );
     println!("   state   {TOPIC_ROOT}/<device>/<field>");
     println!("   command {TOPIC_ROOT}/<device>/cmd/<verb>");
+    match config.chime_url.as_deref() {
+        Some(url) => println!("   chime   {url}"),
+        None => println!("   chime   not configured — cmd/chime will be refused"),
+    }
 
     // Every device this agent knows how to reach, by topic segment. Shared with
     // the command handler so an arriving command can be routed without waiting
@@ -162,8 +181,9 @@ fn main() {
                 // loop, and a wedged device must not stall every other command.
                 let client = client.clone();
                 let segment = segment.to_string();
+                let chime_url = config.chime_url.clone();
                 std::thread::spawn(move || {
-                    run_command(&client, &segment, &endpoint, command);
+                    run_command(&client, &segment, &endpoint, command, chime_url.as_deref());
                 });
             }
             Err(e) => eprintln!("   ⚠️  [CAST] broker: {e}"),
@@ -270,7 +290,53 @@ fn publish(client: &Client, segment: &str, status: &DeviceStatus) {
 /// Execute one command against a device and publish the result immediately,
 /// so a subscriber sees the effect of its own command without waiting for the
 /// next poll cycle.
-fn run_command(client: &Client, segment: &str, endpoint: &CastEndpoint, command: Command) {
+fn run_command(
+    client: &Client,
+    segment: &str,
+    endpoint: &CastEndpoint,
+    command: Command,
+    chime_url: Option<&str>,
+) {
+    // Chime is handled before the shared session is opened, and it is the only
+    // command that is: `session::chime` opens its own short sessions on purpose
+    // — a session held across the length of a sound is dropped by the device,
+    // and the volume restore written onto it is lost. See its module docs.
+    if let Command::Chime(level) = command {
+        let Some(url) = chime_url else {
+            eprintln!(
+                "   ❌ [CAST] {} chime: no --chime-url / APKAUDIO_CHIME_URL configured",
+                endpoint.label()
+            );
+            return;
+        };
+        match session::chime(endpoint, url, level, DEFAULT_CHIME_SETTLE, DEFAULT_CONNECT_TIMEOUT) {
+            Ok(rung) => {
+                println!(
+                    "   🔔 [CAST] {} rang at {:.2}; found {}, restored: {}",
+                    endpoint.label(),
+                    rung.rang_at,
+                    rung.found_level
+                        .map(|l| format!("{l:.2}"))
+                        .unwrap_or_else(|| "no level".to_string()),
+                    rung.restored
+                );
+                // The restore is the half that can fail quietly, so it is said
+                // out loud when it does rather than folded into the success.
+                if !rung.restored {
+                    eprintln!(
+                        "   ⚠️  [CAST] {} was NOT put back to the level it was found at",
+                        endpoint.label()
+                    );
+                }
+                if let Ok(status) = session::read_status(endpoint, DEFAULT_CONNECT_TIMEOUT) {
+                    publish(client, segment, &status);
+                }
+            }
+            Err(e) => eprintln!("   ❌ [CAST] {} chime: {e}", endpoint.label()),
+        }
+        return;
+    }
+
     let session = match Session::open(endpoint, DEFAULT_CONNECT_TIMEOUT) {
         Ok(s) => s,
         Err(e) => {
@@ -302,6 +368,8 @@ fn run_command(client: &Client, segment: &str, endpoint: &CastEndpoint, command:
         Command::Play => session.play().map(|_| ()),
         Command::Pause => session.pause().map(|_| ()),
         Command::Stop => session.stop().map(|_| ()),
+        // Handled above, before this session was opened.
+        Command::Chime(_) => unreachable!("chime returns before the shared session is opened"),
     };
 
     match outcome {
@@ -325,6 +393,11 @@ fn parse_args() -> Result<Config, String> {
         interval: Duration::from_secs(5),
         rediscover: Duration::from_secs(60),
         source: Source::Mdns,
+        // The environment is the default so a systemd unit or a compose file
+        // can set it once; the flag overrides it for a one-off run.
+        chime_url: std::env::var("APKAUDIO_CHIME_URL")
+            .ok()
+            .filter(|u| !u.trim().is_empty()),
     };
 
     // Every flag here takes exactly one value, so the pair is read up front and
@@ -356,6 +429,17 @@ fn parse_args() -> Result<Config, String> {
                     .parse()
                     .map_err(|_| "--rediscover must be seconds".to_string())?;
                 config.rediscover = Duration::from_secs_f32(secs.max(5.0));
+            }
+            "--chime-url" => {
+                // A cast device fetches this itself. A loopback address here is
+                // the device's own loopback, which is never this machine, and
+                // the failure would be a silent "nothing happened".
+                if value.starts_with("file:") || value.contains("//127.0.0.1") || value.contains("//localhost") {
+                    return Err(format!(
+                        "--chime-url {value:?} names this machine; a Cast device fetches the URL itself and must be able to reach the host"
+                    ));
+                }
+                config.chime_url = Some(value.to_string())
             }
             "--source" => {
                 config.source = match value {

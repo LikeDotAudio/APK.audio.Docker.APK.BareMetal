@@ -38,8 +38,11 @@
 use apkaudio_contracts::time::time_of_day_micro_hz;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-/// The Time Signal's retained mark. `APK.audio/Time/**` is a family no contract
-/// declares yet — that is PLAN-452.01's, and this is its second reader.
+/// The Time Signal's retained mark, and the whole `timeMark` family: the
+/// contract declares `APK.audio/Time/Mark` with no variable segment and no
+/// sibling, retain class `retained-state` (PLAN-452.01). Spelled here rather
+/// than built because the family is one constant and `apkaudio_contracts`
+/// agrees with this string — `topics::time_mark()`.
 pub const MARK_TOPIC: &str = "APK.audio/Time/Mark";
 
 /// The value a `Frequency_Presets` button publishes to ARM this. Not a
@@ -155,6 +158,16 @@ mod tests {
             let sent = crate::converters::apply_converter("khz_to_hz", Some(&serde_json::json!(khz)));
             assert_eq!(sent, serde_json::json!(hz), "{micro_hz} µHz went out as {sent}");
         }
+    }
+
+    /// The subscription and the contract agree, proved rather than asserted.
+    /// `MARK_TOPIC` is a `const` and cannot call a builder, so this is the only
+    /// thing standing between the two spellings — and a family declared in one
+    /// file and subscribed by a literal in another is exactly the drift the
+    /// `timeMark` family was declared to stop (PLAN-452.01).
+    #[test]
+    fn the_topic_this_subscribes_is_the_one_the_contract_declares() {
+        assert_eq!(MARK_TOPIC, apkaudio_contracts::topics::time_mark());
     }
 
     /// The retained-mark trap, asserted rather than described: an unmeasured

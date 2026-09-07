@@ -77,7 +77,7 @@ pub mod session;
 pub mod status;
 
 pub use discovery::{CastEndpoint, browse_mdns, from_mqtt_retained};
-pub use session::{CastError, Session, read_status};
+pub use session::{CastError, Chime, Loaded, Session, StreamType, chime, read_status};
 pub use status::{DeviceStatus, NowPlaying};
 
 /// Topic-safe name for a device, for both the retained tree and the menu.

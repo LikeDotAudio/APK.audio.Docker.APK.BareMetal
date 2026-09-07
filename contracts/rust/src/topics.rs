@@ -35,6 +35,15 @@ pub const LOG_LEVELS: [&str; 5] = ["trace", "debug", "info", "warn", "error"];
 /// exactly two agents and leaves a stray third inert.
 pub const WEBRTC_SIGNAL_ROLES: [&str; 2] = ["offerer", "answerer"];
 
+/// The sixteen MIDI channels as the wire spells them. TS twin:
+/// `topics/grammar.ts` MIDI_CHANNELS. CLOSED by somebody else's standard
+/// rather than by a count of this bench — the MIDI 1.0 status byte carries the
+/// channel in four bits, so there is no seventeenth and nothing mints one.
+pub const MIDI_CHANNELS: [&str; 16] = [
+    "ch0", "ch1", "ch2", "ch3", "ch4", "ch5", "ch6", "ch7", "ch8", "ch9", "ch10", "ch11", "ch12",
+    "ch13", "ch14", "ch15",
+];
+
 /// Leaves under `System/CapturePoints/` that name a STREAM about the set of
 /// points rather than a point. Reserved as a category for that reason: a point
 /// called `Sweep` would be indistinguishable from the stream reporting on it.
@@ -199,6 +208,52 @@ pub fn webrtc_signal_wildcard(room: Option<&str>) -> Result<String, TopicError> 
             Ok(format!("{ROOT}/Audio/WebRTC/{r}/+"))
         }
     }
+}
+
+/// `chN` for a raw MIDI channel number, refusing anything outside 0..=15.
+///
+/// This is the refusal `Protocol-midi/src/mapper.rs` did not have: it takes the
+/// channel as a `u8` and wrote `format!("ch{}", channel)`, so `ch200` was a
+/// topic it would publish into a namespace nothing binds, with no error at
+/// either end.
+pub fn midi_channel(channel: u8) -> Result<String, TopicError> {
+    let leaf = format!("ch{channel}");
+    if !MIDI_CHANNELS.contains(&leaf.as_str()) {
+        return Err(err("midi channel", &leaf));
+    }
+    Ok(leaf)
+}
+
+/// One mapped MIDI event's topic: `MIDI/{device}/{channel}/{control}`.
+///
+/// `control` is OPEN — `cc{n}` and `note{n}` are minted by the mapper and its
+/// fourth arm passes the driver's message type through verbatim — and is still
+/// held to the segment charset, which is the part that was missing.
+pub fn midi_control(device: &str, channel: &str, control: &str) -> Result<String, TopicError> {
+    require_segment("device", device)?;
+    if !MIDI_CHANNELS.contains(&channel) {
+        return Err(err("midi channel", channel));
+    }
+    require_segment("control", control)?;
+    Ok(format!("{ROOT}/MIDI/{device}/{channel}/{control}"))
+}
+
+/// Every channel and control of one surface, or of every surface.
+pub fn midi_wildcard(device: Option<&str>) -> Result<String, TopicError> {
+    match device {
+        None => Ok(format!("{ROOT}/MIDI/#")),
+        Some(d) => {
+            require_segment("device", d)?;
+            Ok(format!("{ROOT}/MIDI/{d}/#"))
+        }
+    }
+}
+
+/// The bench's clock of record — the whole family, which is one exact topic.
+/// One publisher (`APK:Softapps/TIME/NRC Time Signal`), one subscriber
+/// (`APK:audio:komand`), and both name this string.
+pub fn time_mark() -> String {
+    format!("{ROOT}/Time/Mark")
 }
 
 pub fn discovery(protocol: &str, device_id: &str) -> Result<String, TopicError> {
@@ -496,6 +551,10 @@ pub fn log(source: &str, level: &str) -> Result<String, TopicError> {
 pub enum ParsedTopic {
     #[serde(rename = "webrtcSignal")]
     WebrtcSignal { room: String, role: String },
+    #[serde(rename = "midi")]
+    Midi { device: String, channel: String, control: String },
+    #[serde(rename = "timeMark")]
+    TimeMark,
     #[serde(rename = "discovery")]
     Discovery {
         protocol: String,
@@ -670,6 +729,24 @@ pub fn parse(raw: &str) -> ParsedTopic {
             {
                 ParsedTopic::WebrtcSignal { room: room.to_string(), role: role.to_string() }
             }
+            _ => unknown,
+        },
+        Some("MIDI") => match (s2, s3, s4, s5) {
+            (Some(device), Some(channel), Some(control), None)
+                if is_segment(device) && MIDI_CHANNELS.contains(&channel) && is_segment(control) =>
+            {
+                ParsedTopic::Midi {
+                    device: device.to_string(),
+                    channel: channel.to_string(),
+                    control: control.to_string(),
+                }
+            }
+            _ => unknown,
+        },
+        // The whole family, and an exact leaf: `Time/Mark` alone. Anything
+        // else under `Time/` is a topic nobody declared, and says so.
+        Some("Time") => match (s2, s3) {
+            (Some("Mark"), None) => ParsedTopic::TimeMark,
             _ => unknown,
         },
         Some("Discovery") => match (s2, s3, s4) {

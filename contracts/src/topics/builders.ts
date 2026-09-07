@@ -13,6 +13,7 @@ import {
   GUI_ROOT,
   GUI_STATE_ROOTS,
   LOG_LEVELS,
+  MIDI_CHANNELS,
   MONITOR_DIRS,
   ROOT,
   SHELL_SEAT_LEAVES,
@@ -28,6 +29,7 @@ import {
   isBareMetalTarget,
   isDeviceId,
   isGuiStateRoot,
+  isMidiChannel,
   isSegment,
   isShellSeatLeaf,
   isWebrtcSignalRole,
@@ -35,6 +37,7 @@ import {
   type BareMetalTarget,
   type GuiStateRoot,
   type LogLevel,
+  type MidiChannel,
   type ShellSeatLeaf,
   type MonitorDir,
   type KomandVerb,
@@ -52,7 +55,9 @@ export type ParsedTopic =
   | { kind: 'komandCmd'; verb: KomandVerb; deviceClass: string; model: string }
   | { kind: 'komandState'; deviceClass: string; model: string; capability: string }
   | { kind: 'komandMonitor'; dir: MonitorDir }
+  | { kind: 'midi'; device: string; channel: MidiChannel; control: string }
   | { kind: 'tests'; suite: string; path: string[] }
+  | { kind: 'timeMark' }
   | { kind: 'agents'; agent: string }
   | { kind: 'config'; agent: string }
   | { kind: 'dataMigration'; source: string; key: string }
@@ -162,6 +167,46 @@ export const Topics = {
       if (!MONITOR_DIRS.includes(dir)) throw rangeError('monitor dir', dir)
       return `${ROOT}/Komand/monitor/${dir}`
     },
+  },
+
+  /**
+   * One mapped MIDI event's topic. `Protocol-midi` is the only producer and
+   * `mapper.rs` is the only call-site; before this builder existed it wrote
+   * the topic with `format!` and could not refuse a channel outside 0..15 or
+   * a control name carrying a `/`.
+   *
+   * `control` is OPEN on purpose — `cc{n}` and `note{n}` are minted by the
+   * mapper and its fourth arm passes the driver's message type through
+   * verbatim, so the leaf is whatever the driver called the message. It is
+   * still held to the segment charset, which is the part that was missing.
+   */
+  midi: {
+    ROOT: `${ROOT}/MIDI`,
+    channels: MIDI_CHANNELS,
+    /** `chN` for a raw MIDI channel number, refusing anything outside 0..15. */
+    channel(n: number): MidiChannel {
+      const leaf = `ch${n}`
+      if (!isMidiChannel(leaf)) throw new TopicError('midi channel', String(n))
+      return leaf
+    },
+    control(args: { device: string; channel: MidiChannel; control: string }): string {
+      if (!isMidiChannel(args.channel)) throw new TopicError('midi channel', args.channel)
+      return `${ROOT}/MIDI/${assertSegment('device', args.device)}/${args.channel}/${assertSegment('control', args.control)}`
+    },
+    wildcard(device?: string): string {
+      return device === undefined
+        ? `${ROOT}/MIDI/#`
+        : `${ROOT}/MIDI/${assertSegment('device', device)}/#`
+    },
+  },
+
+  /**
+   * The bench's clock of record — the whole family, which is one exact topic.
+   * A function rather than a constant so it reads like every other builder and
+   * so the one spelling of the string lives here.
+   */
+  timeMark(): string {
+    return `${ROOT}/Time/Mark`
   },
 
   /**
@@ -339,6 +384,12 @@ export const Topics = {
           return { kind: 'webrtcSignal', room: s3, role: s4 }
         }
         return unknown
+      case 'MIDI':
+        if (s2 !== undefined && s3 !== undefined && s4 !== undefined && s5 === undefined
+            && isSegment(s2) && isMidiChannel(s3) && isSegment(s4)) {
+          return { kind: 'midi', device: s2, channel: s3, control: s4 }
+        }
+        return unknown
       case 'Discovery':
         if (s2 !== undefined && s3 !== undefined && s4 === undefined && isSegment(s2) && isDeviceId(s3)) {
           return { kind: 'discovery', protocol: s2, deviceId: s3 }
@@ -380,6 +431,11 @@ export const Topics = {
         if (s2 !== undefined && isSegment(s2) && segs.slice(3).every(isSegment)) {
           return { kind: 'tests', suite: s2, path: segs.slice(3) }
         }
+        return unknown
+      case 'Time':
+        // The whole family, and an exact leaf: `Time/Mark` alone. Anything else
+        // under `Time/` is a topic nobody declared, and says so.
+        if (s2 === 'Mark' && s3 === undefined) return { kind: 'timeMark' }
         return unknown
       case 'System':
         if (s2 === 'Agents' && s3 !== undefined && s4 === undefined && isSegment(s3)) {
