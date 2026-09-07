@@ -13,7 +13,7 @@ rumqttc = "0.24"
 
 # Names the manufacturer behind each entity's OUI. Never blocks the capture
 # loop: an unknown OUI resolves in the background and lands on a later refresh.
-apkaudio-maclookup = { path = "../../Protocol-MacLookup" }
+apkaudio-maclookup = { path = "../../Protocol/Protocol-MacLookup" }
 
 [[bin]]
 name = "avdecc-probe"

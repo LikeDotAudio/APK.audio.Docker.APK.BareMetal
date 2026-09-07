@@ -24,4 +24,4 @@ rustls = { version = "0.23", default-features = false, features = ["ring", "std"
 
 # Cast hardware is not all Google-built — JBL, Sony and Lenovo ship Cast
 # devices — so the OUI in the SLAAC address says who actually made the box.
-apkaudio-maclookup = { path = "../../../Protocol-MacLookup" }
+apkaudio-maclookup = { path = "../../../Protocol/Protocol-MacLookup" }

@@ -4,7 +4,7 @@ version = "0.1.0"
 edition.workspace = true
 
 [dependencies]
-apkaudio-contracts = { path = "../contracts/rust" }
+apkaudio-contracts = { path = "../../contracts/rust" }
 
 prost = { version = "0.12", optional = true }
 pyo3 = { version = "0.21.2", optional = true }

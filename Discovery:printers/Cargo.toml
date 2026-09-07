@@ -9,4 +9,4 @@ mdns-sd = "0.20"
 rumqttc = "0.24"
 
 # The MAC a SLAAC address was built from, and who IEEE gave that block to.
-apkaudio-maclookup = { path = "../Protocol-MacLookup" }
+apkaudio-maclookup = { path = "../Protocol/Protocol-MacLookup" }

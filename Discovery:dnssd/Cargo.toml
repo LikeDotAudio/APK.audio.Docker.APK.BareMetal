@@ -10,4 +10,4 @@ rumqttc = "0.24"
 
 # DNS-SD advertises no hardware address, but a SLAAC link-local address
 # contains one. See Oui::from_ipv6 — that is the whole reason this is here.
-apkaudio-maclookup = { path = "../Protocol-MacLookup" }
+apkaudio-maclookup = { path = "../Protocol/Protocol-MacLookup" }

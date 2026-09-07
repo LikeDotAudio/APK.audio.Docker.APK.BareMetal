@@ -9,7 +9,7 @@ edition.workspace = true
 # thread — there is no runtime to borrow, and one GET does not justify pulling
 # tokio into an agent that captures raw Ethernet.
 [dependencies]
-apkaudio-contracts = { path = "../contracts/rust" }
+apkaudio-contracts = { path = "../../contracts/rust" }
 ureq = "2.12"
 
 [[bin]]

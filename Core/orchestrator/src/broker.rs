@@ -215,58 +215,84 @@ fn holds_a_module(directory: &Path) -> bool {
     })
 }
 
-/// The vendor tree, whose crates are modules one level further down.
+/// How far below the node a module crate is allowed to sit.
+///
+/// Three, and each level was learned rather than chosen. The node root is 1;
+/// a GROUP folder — `Protocol/`, `AUDIO/`, `CLOCK/` — puts its crates at 2;
+/// `Vendors/<vendor>/` puts its crates at 3. Measured on 2026-09-07, depth 4
+/// holds no module and never has.
 ///
 /// `Vendors/Google/Discovery:ChromeCast` is the single busiest module on this
 /// bus — 150 retained topics — and until 2026-09-05 neither the publisher nor
-/// the census could see it, because both walked exactly one level under the node
-/// and a vendor crate sits two. The census reported it, and `appletv` beside it,
-/// as `on-the-bus-not-in-the-tree`: a module publishing from a folder that was
-/// there all along.
-const VENDOR_TREE: &str = "Vendors";
+/// the census could see it, because both walked exactly one level under the
+/// node. The census reported it, and `appletv` beside it, as
+/// `on-the-bus-not-in-the-tree`: a module publishing from a folder that was
+/// there all along. That was repaired by hard-coding `Vendors` as a second
+/// depth, and the hard-coding is what failed next.
+const MAX_MODULE_DEPTH: usize = 3;
 
 /// Every module folder this node carries, in a stable order.
 ///
-/// TWO DEPTHS, NOT ONE. A module is a crate directory holding a `config.ini`
-/// whose name the taxonomy recognises; the node root holds most of them and
-/// `Vendors/<vendor>/` holds the rest. Sorted, and vendors after the root, so
-/// two benches serving the same commit publish the same list in the same order —
+/// A DEPTH, NOT A LIST OF NAMED TREES. A module is a crate directory holding a
+/// `config.ini` whose name the taxonomy recognises. Everything else that is a
+/// directory is a GROUP, and this walk descends through groups to
+/// `MAX_MODULE_DEPTH` rather than naming them.
+///
+/// It was `node root, plus the one folder called Vendors` until 2026-09-07, and
+/// that spelling went quiet twice in three days for the same reason
+/// `protocol_token` above went quiet three times. `Audio:*` and `CLOCK:PTP`
+/// moved into `AUDIO/` and `CLOCK/` on 2026-09-04 and `Protocol-*` into
+/// `Protocol/` on 2026-09-07; each move dropped its crates out of this walk
+/// with no error anywhere, because a directory whose modules have gone one
+/// level down reads exactly like a directory that never had any. Measured at
+/// the moment of repair: this function returned **5** module folders — the
+/// five `Discovery:*` crates that had not moved yet — where the tree holds
+/// **23**. Eighteen crates' `config.ini` stopped being published to
+/// `<topic>/config`, and the shell's Listening column stopped having anything
+/// to read.
+///
+/// A group folder is not a module and cannot become one by accident: it needs
+/// a name the closed taxonomy in `KIND_PREFIXES` recognises AND a `config.ini`
+/// beside it. `Modules:ESP32/` and `Instruments:VISA/` are groups today for
+/// the second reason and would still be groups under a kind prefix.
+///
+/// Sorted at every level, and modules ahead of the groups beside them, so two
+/// benches serving the same commit publish the same list in the same order —
 /// `read_dir` order is a fact about a filesystem, not about this repository.
 pub fn module_dirs(root: &Path) -> Vec<PathBuf> {
-    fn modules_in(directory: &Path, out: &mut Vec<PathBuf>) {
+    fn is_module(path: &Path) -> bool {
+        path.file_name()
+            .and_then(|n| n.to_str())
+            .and_then(protocol_token)
+            .is_some()
+            && path.join("config.ini").is_file()
+    }
+
+    fn modules_in(directory: &Path, depth: usize, out: &mut Vec<PathBuf>) {
         let Ok(entries) = fs::read_dir(directory) else {
             return;
         };
-        let mut found: Vec<PathBuf> = entries
+        let mut children: Vec<PathBuf> = entries
             .flatten()
             .map(|entry| entry.path())
-            .filter(|path| {
-                path.file_name()
-                    .and_then(|n| n.to_str())
-                    .and_then(protocol_token)
-                    .is_some()
-                    && path.join("config.ini").is_file()
-            })
+            .filter(|path| path.is_dir())
             .collect();
-        found.sort();
-        out.append(&mut found);
+        children.sort();
+
+        let (modules, groups): (Vec<PathBuf>, Vec<PathBuf>) =
+            children.into_iter().partition(|path| is_module(path));
+        out.extend(modules);
+
+        if depth + 1 >= MAX_MODULE_DEPTH {
+            return;
+        }
+        for group in groups {
+            modules_in(&group, depth + 1, out);
+        }
     }
 
-    let node = node_directory(root);
     let mut modules = Vec::new();
-    modules_in(&node, &mut modules);
-
-    let mut vendors: Vec<PathBuf> = fs::read_dir(node.join(VENDOR_TREE))
-        .into_iter()
-        .flatten()
-        .flatten()
-        .map(|entry| entry.path())
-        .filter(|path| path.is_dir())
-        .collect();
-    vendors.sort();
-    for vendor in vendors {
-        modules_in(&vendor, &mut modules);
-    }
+    modules_in(&node_directory(root), 0, &mut modules);
     modules
 }
 

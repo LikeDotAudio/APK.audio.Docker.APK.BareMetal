@@ -6,7 +6,7 @@ edition.workspace = true
 [dependencies]
 # The bus credentials policy (which environment variables carry them), shared
 # with every other agent so that one broker password does not need 21 spellings.
-apkaudio-contracts = { path = "../contracts/rust" }
+apkaudio-contracts = { path = "../../contracts/rust" }
 # UUIDv7: the leading 48 bits are the Unix millisecond, so keys sort by time and
 # the primary key index is also the timeline index. v4 would scatter inserts
 # across the B-tree of the one table that grows forever.

@@ -16,7 +16,7 @@ rumqttc = "0.24"
 # says who built the box without a single extra packet, and "Sony Interactive
 # Entertainment" is read from IEEE's register rather than hardcoded from the
 # fact that this is a PlayStation.
-apkaudio-maclookup = { path = "../../../Protocol-MacLookup" }
+apkaudio-maclookup = { path = "../../../Protocol/Protocol-MacLookup" }
 
 # For the Spotify Connect `getInfo` body, and nothing else. No HTTP client
 # beside it: the interesting half of the Remote Play answer is a header on a
