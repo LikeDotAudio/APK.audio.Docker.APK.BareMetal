@@ -347,6 +347,152 @@ fn every_authored_device_family_actually_stamps_a_console() {
     let _ = std::fs::remove_dir_all(&temporary);
 }
 
+/// Every family the tree AUTHORS, and the manifest that declares it — read off
+/// the disk rather than through `template_roots`.
+///
+/// UNBOUNDED ON PURPOSE, and the one walk in this file that must NOT agree with
+/// the walk under test. The test below compares the two, and a helper that
+/// restated `MAX_TEMPLATE_DEPTH` would be comparing that function with itself:
+/// it would pass however far a crate had moved, which is the state the suite
+/// was already in.
+///
+/// `target/` is pruned because it is 300 MB of build output holding no authored
+/// panel. Nothing else is — "somewhere nobody thought to look" is the whole of
+/// what is being measured.
+fn families_authored_on_disk(baremetal: &Path) -> BTreeMap<String, PathBuf> {
+    fn walk(directory: &Path, found: &mut BTreeMap<String, PathBuf>) {
+        let Ok(entries) = std::fs::read_dir(directory) else { return };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if !path.is_dir() { continue }
+            let name = entry.file_name();
+            if name == "target" || name == "node_modules" || name == ".git" { continue }
+            if name == "gui" {
+                let manifest = path.join("manifest.json");
+                if let Some(Value::Object(declared)) = read_panel(&manifest) {
+                    for key in declared.keys() {
+                        // `_note` and its kin are prose for whoever edits the
+                        // file; `read_manifest` drops them for the same reason.
+                        if key.starts_with('_') { continue }
+                        found.entry(key.clone()).or_insert_with(|| manifest.clone());
+                    }
+                }
+                continue;
+            }
+            walk(&path, found);
+        }
+    }
+
+    let mut found = BTreeMap::new();
+    walk(baremetal, &mut found);
+    found
+}
+
+/// A family authored anywhere under the node root is a family the walk reaches.
+///
+/// THE DISK IS THE AUTHORITY, and that is the whole of this test.
+/// `every_authored_device_family_actually_stamps_a_console` above takes its
+/// family list FROM `read_manifest`, so a crate root the walk cannot see
+/// contributes no family, is asserted about nothing, and the suite stays green
+/// while that crate's consoles go dark. That is not hypothetical: `AUDIO/` and
+/// `CLOCK/` arrived on 2026-09-04 and `Protocol/` on 2026-09-07, and measured
+/// against this tree the pre-repair walk reached 8 of 14 roots and 20 of 28
+/// families — avb, dante, dante_channels, midi, nmos, ptp, Serial_Port and
+/// Unknown_Instrument were gone, with every test in this file passing over it.
+///
+/// The cost of that silence is not an empty panel. A family with no template
+/// builds no device, a device that is not built is not in `wanted`, and `prune`
+/// deletes every stamped folder that is not: 55 console folders and 110 tracked
+/// files were prune bait for any pass that built anything. PLAN-649.01, carved
+/// by PLAN-566.01 whose offline rebuild is what made the deletion visible.
+///
+/// So this fails whenever a manifest exists that the walk cannot reach — a
+/// fourth reorg, a group folder one level deeper, or the bound raised in one of
+/// the three places the template walk is written and not the other two.
+#[test]
+fn every_manifest_authored_on_disk_is_one_the_template_walk_reaches() {
+    let root = repository_root();
+    let authored = families_authored_on_disk(&crate::baremetal_root(&root));
+    // The yardstick has to fail when it measures nothing, or it agrees with
+    // everything. Thirteen `gui/manifest.json` declare fifteen families here.
+    assert!(
+        authored.len() >= 15,
+        "only {} authored family(ies) found under the node root — the walk that \
+         measures the other walk has itself stopped working",
+        authored.len(),
+    );
+
+    let manifest = read_manifest(&root).expect("some manifest.json must declare a family");
+    let reached = manifest.as_object().unwrap();
+    let unreachable: Vec<String> = authored
+        .iter()
+        .filter(|(family, _)| !reached.contains_key(*family))
+        .map(|(family, declared_in)| format!("{family} — {}", declared_in.display()))
+        .collect();
+    assert!(
+        unreachable.is_empty(),
+        "{} authored family(ies) sit where `template_roots` cannot see them, so \
+         every console they have already stamped is prune bait:\n  {}",
+        unreachable.len(),
+        unreachable.join("\n  "),
+    );
+}
+
+/// The check above has teeth: a crate past the bound is NAMED, not dropped.
+///
+/// It asserts that two walks agree, and two walks agree just as readily when
+/// neither of them finds anything — so the fourth reorg is staged here and the
+/// disagreement is required to show up. `MAX_TEMPLATE_DEPTH` is read rather
+/// than restated: if the bound moves, this fixture must move one level with it.
+#[test]
+fn a_crate_buried_past_the_depth_bound_is_reported_rather_than_going_dark() {
+    let temporary = std::env::temp_dir().join(format!("oa-reach-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&temporary);
+    let baremetal = temporary.join("APK:DOCKERS").join("APK:BareMetal");
+
+    // `<node>/GROUP/<crate>/gui` — the shape `AUDIO/` and `CLOCK/` introduced,
+    // and the one the walk learned to reach.
+    let reachable = baremetal.join("GROUP").join("Audio:Fixture").join("gui");
+    std::fs::create_dir_all(&reachable).unwrap();
+    std::fs::write(
+        reachable.join("manifest.json"),
+        r#"{"_note": "prose, not a family", "reachable_family": {"tree": "7_Device_Consoles"}}"#,
+    ).unwrap();
+
+    // One group deeper than the bound allows: this is the next reorg.
+    let buried = baremetal
+        .join("GROUP").join("SUB").join("DEEPER").join("Audio:Buried").join("gui");
+    std::fs::create_dir_all(&buried).unwrap();
+    std::fs::write(
+        buried.join("manifest.json"),
+        r#"{"buried_family": {"tree": "7_Device_Consoles"}}"#,
+    ).unwrap();
+
+    let authored = families_authored_on_disk(&baremetal);
+    assert!(authored.contains_key("reachable_family"));
+    assert!(authored.contains_key("buried_family"), "the disk walk finds it wherever it is");
+    assert!(!authored.contains_key("_note"), "an underscore key is prose, not a family");
+
+    let manifest = read_manifest(&temporary).expect("the reachable crate declares one");
+    let reached = manifest.as_object().unwrap();
+    assert!(reached.contains_key("reachable_family"), "a group folder must be descended into");
+    assert!(
+        !reached.contains_key("buried_family"),
+        "MAX_TEMPLATE_DEPTH is {}; if the bound moved, this fixture has to move with it",
+        MAX_TEMPLATE_DEPTH,
+    );
+
+    // Which is exactly the difference the test above reports rather than swallows.
+    let unreachable: Vec<String> = authored
+        .keys()
+        .filter(|family| !reached.contains_key(*family))
+        .cloned()
+        .collect();
+    assert_eq!(unreachable, vec!["buried_family".to_string()]);
+
+    let _ = std::fs::remove_dir_all(&temporary);
+}
+
 #[test]
 fn a_bench_instrument_gets_a_console_and_keeps_its_bench_tab() {
     // The bug this pins: Device Consoles promised "every thing the scan
@@ -460,6 +606,82 @@ fn the_roster_keeps_a_bench_that_a_scan_missed() {
     let rows = saved["devices"].as_array().unwrap();
     assert_eq!(rows.len(), 3, "a newly found instrument is recorded");
     assert!(rows.iter().any(|r| r["model"] == json!("6060B")));
+
+    let _ = std::fs::remove_dir_all(&temporary);
+}
+
+/// Two boxes of one model, found by two sweeps, must not land on one topic.
+///
+/// `Protocol-visa`'s `resource_manager.rs` counts `Dev<n>` per `(category,
+/// model)` over ONE sweep's enumeration order, so the meter behind the GPIB
+/// gateway and the meter on the local card BOTH arrive as `Dev0`. Appending
+/// that verbatim is how 8 of the 28 Write topics under `7_Device_Consoles`
+/// came to be claimed by two or three consoles — every button on the losing
+/// panel driving the winning instrument. PLAN-519.01.
+///
+/// Three things are asserted, and the third is the one that makes the first two
+/// safe: the newcomer gets a FREE index, the listed row keeps the one it was
+/// pinned to, and a serial shared by two addresses is ONE identity, so the
+/// 33210A answering at three addresses still holds a single `Dev0` between them.
+#[test]
+fn a_second_box_of_the_same_model_cannot_take_an_index_that_is_taken() {
+    let temporary = std::env::temp_dir()
+        .join(format!("apkaudio-roster-collide-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&temporary);
+    // A NODE, not a bare directory — `roster_path` resolves through
+    // `broker::node_directory`, which takes a candidate only when it holds a
+    // module crate. Same fixture as `the_roster_keeps_a_bench_that_a_scan_missed`.
+    std::fs::create_dir_all(temporary.join("APK:BareMetal/Protocol-mqtt")).unwrap();
+    std::fs::write(temporary.join("APK:BareMetal/Protocol-mqtt/config.ini"), "[mqtt]\n").unwrap();
+    std::fs::create_dir_all(temporary.join("APK:BareMetal/Core/Database")).unwrap();
+    std::fs::write(
+        roster_path(&temporary),
+        serde_json::to_string_pretty(&json!({
+            "schemaVersion": 1,
+            "devices": [
+                {"resource": "TCPIP::1.1.1.1::gpib7,4::INSTR", "type": "DMM",
+                 "model": "34401A", "dev": 0},
+                // One generator, three addresses, one serial — see the header.
+                {"resource": "TCPIP::1.1.1.1::160::INSTR", "type": "Generator",
+                 "model": "33210A", "dev": 0, "serial": "MY48000299"},
+                {"resource": "TCPIP::1.1.1.1::171::INSTR", "type": "Generator",
+                 "model": "33210A", "dev": 0, "serial": "MY48000299"},
+            ]
+        })).unwrap(),
+    ).unwrap();
+
+    // A DIFFERENT meter, on the local GPIB card, whose own sweep called it Dev0.
+    let newcomer = vec![Device {
+        dtype: "DMM".into(),
+        model: "34401A".into(),
+        resource: "GPIB0::22::INSTR".into(),
+        write_topic: "APK.audio/System/Protocols/visa/Device/DMM/34401A/Dev0/Write".into(),
+    }];
+    let merged = merge_roster(&temporary, &newcomer);
+
+    let listed = merged.iter().find(|d| d.resource.ends_with("gpib7,4::INSTR")).unwrap();
+    assert!(listed.write_topic.ends_with("/DMM/34401A/Dev0/Write"),
+            "a listed row must never be renumbered: {}", listed.write_topic);
+    let fresh = merged.iter().find(|d| d.resource == "GPIB0::22::INSTR").unwrap();
+    assert!(fresh.write_topic.ends_with("/DMM/34401A/Dev1/Write"),
+            "the newcomer took an index that was already held: {}", fresh.write_topic);
+
+    // Not just in memory — the record has to carry it, or the next scan
+    // allocates over the top of it again.
+    let saved: Value = serde_json::from_str(
+        &std::fs::read_to_string(roster_path(&temporary)).unwrap()).unwrap();
+    let row = saved["devices"].as_array().unwrap().iter()
+        .find(|r| r["resource"] == json!("GPIB0::22::INSTR")).unwrap();
+    assert_eq!(row["dev"], json!(1), "the free index was not written down");
+
+    // The two addresses on one serial are one identity and hold one index —
+    // fixing the collision must not split a box that is deliberately shared.
+    let generators: Vec<&Device> = merged.iter().filter(|d| d.dtype == "Generator").collect();
+    assert_eq!(generators.len(), 2);
+    for g in &generators {
+        assert!(g.write_topic.ends_with("/Generator/33210A/Dev0/Write"),
+                "one instrument at two addresses was split: {}", g.write_topic);
+    }
 
     let _ = std::fs::remove_dir_all(&temporary);
 }
