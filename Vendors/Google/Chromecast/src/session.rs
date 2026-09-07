@@ -34,6 +34,25 @@
 //! `127.0.0.1` address means nothing to it — the host must be reachable on the
 //! device's own network. This module does not decide where that host is; it
 //! takes a `content_id` and says so plainly when the device refuses one.
+//!
+//! # LOAD is accepted and not acted on, on this bench — measured 2026-09-06
+//!
+//! Against `Garage speaker` (cast build 1.68), `Basement speaker` and `Tannoys`
+//! (3.78 / 1.56), a `LOAD` through `rust_cast` 0.21 is **accepted**: the
+//! receiver allocates a fresh `mediaSessionId` for every call. It then reports
+//! `IDLE` with no `idleReason` and never fetches the URL — verified from the
+//! serving side, where an HTTP/1.1 range-capable server on the same subnet
+//! logged no request at all, and against a public Google-hosted sample, which
+//! also never played. One device closed the virtual connection immediately
+//! after the LOAD.
+//!
+//! The most likely cause is upstream and is named here so the next session does
+//! not re-measure it: `rust_cast`'s connection channel sends
+//! `{"type":"CONNECT","userAgent":…}` and nothing else — no `origin`, no
+//! `senderInfo`, no `connType` — and current Cast firmware wants those on a
+//! virtual connection to an *application's* transport. Reading an app someone
+//! else launched works without them, which is why status polling has never
+//! shown this. PLAN-521.01 holds the finding.
 
 use std::io;
 use std::net::{TcpStream, ToSocketAddrs};

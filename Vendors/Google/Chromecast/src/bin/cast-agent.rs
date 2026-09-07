@@ -41,7 +41,7 @@ use apkaudio_google_cast::mqtt::{
     self, AGENT_ONLINE_TOPIC, Command, TOPIC_ROOT, parse_command, parse_command_topic,
 };
 use apkaudio_google_cast::session::{
-    self, DEFAULT_CHIME_SETTLE, DEFAULT_CONNECT_TIMEOUT, Session,
+    self, DEFAULT_CHIME_SETTLE, DEFAULT_CONNECT_TIMEOUT, PlayerState, Session,
 };
 use apkaudio_google_cast::{device_segment, status::DeviceStatus};
 
@@ -320,6 +320,16 @@ fn run_command(
                         .unwrap_or_else(|| "no level".to_string()),
                     rung.restored
                 );
+                // An accepted LOAD is not a sound. The receiver answers IDLE
+                // for a LOAD it took and did not act on, and reporting that as
+                // a rung chime is the exact failure this whole command exists
+                // to avoid — see the LOAD note in `session`'s module docs.
+                if rung.player_state == PlayerState::Idle {
+                    eprintln!(
+                        "   ⚠️  [CAST] {} took the LOAD and stayed IDLE — nothing was heard",
+                        endpoint.label()
+                    );
+                }
                 // The restore is the half that can fail quietly, so it is said
                 // out loud when it does rather than folded into the success.
                 if !rung.restored {
