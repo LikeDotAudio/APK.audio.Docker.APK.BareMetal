@@ -68,11 +68,26 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
 
 /// The address `Server:Netbox/docker-compose.yml` publishes.
 ///
-/// Spelled here, in `config.ini` beside this crate, and in
-/// `Server:Netbox/netbox_probe.py` — three copies of one fact, which is two
-/// too many. It is not lifted into a shared constant because the two trees do
-/// not share a language; `docker scripts/endpoints.sh` is what the dashboard
-/// reads and what settles a disagreement.
+/// THIS COMMENT USED TO SAY "three copies of one fact", AND IT WAS COUNTING
+/// ITSELF SHORT — which is how the fourth one stayed. Measured 2026-09-07 by
+/// `.apk.scripts/audit_netbox_alignment.py --section B`, these are every place
+/// a RUNNING program takes the address from, as opposed to prose about it:
+///
+/// | where | what reads it |
+/// |---|---|
+/// | `Server:Netbox/docker-compose.yml` | docker, publishing the port — the origin of the fact |
+/// | `docker scripts/endpoints.sh` | three `emit_endpoint Netbox-App` rows; the dashboard, `apps.sh`, `api.sh` and `netbox_probe.py` all resolve through it |
+/// | `config.ini` beside this crate | the orchestrator's module config, not this crate's code |
+/// | here | this crate, which must build with no shell in reach |
+///
+/// `Server:Netbox/netbox_probe.py` was the fifth until PLAN-687.01 and is not
+/// one any more: it reads the `endpoints.sh` declaration instead of carrying a
+/// `DEFAULT_NETBOX` of its own.
+///
+/// This one is not lifted into a shared constant because the two trees do not
+/// share a language, and this crate must compile on a box with no checkout of
+/// the shell scripts beside it. `docker scripts/endpoints.sh` is what settles
+/// a disagreement.
 pub const DEFAULT_BASE: &str = "http://127.0.0.1:8081";
 
 /// The environment variables holding a READ token, in the order they are tried.
