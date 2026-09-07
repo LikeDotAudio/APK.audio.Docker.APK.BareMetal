@@ -37,24 +37,30 @@
 //! device's own network. This module does not decide where that host is; it
 //! takes a `content_id` and says so plainly when the device refuses one.
 //!
-//! # LOAD is accepted and not acted on, on this bench — measured 2026-09-06
+//! # LOAD works. The URL has to be reachable FROM THE DEVICE — measured 2026-09-07
 //!
-//! Against `Garage speaker` (cast build 1.68), `Basement speaker` and `Tannoys`
-//! (3.78 / 1.56), a `LOAD` through `rust_cast` 0.21 is **accepted**: the
-//! receiver allocates a fresh `mediaSessionId` for every call. It then reports
-//! `IDLE` with no `idleReason` and never fetches the URL — verified from the
-//! serving side, where an HTTP/1.1 range-capable server on the same subnet
-//! logged no request at all, and against a public Google-hosted sample, which
-//! also never played. One device closed the virtual connection immediately
-//! after the LOAD.
+//! A LOAD through `rust_cast` 0.21 plays. Against `Garage speaker` (cast build
+//! 1.68) the wire sequence this module sends — LAUNCH `CC1AD845`, CONNECT to
+//! the app transport, LOAD — reached `playerState: PLAYING` with the receiver
+//! reporting the file's own duration, and the serving side logged
+//! `GET /probe-tone.mp3 200` **from the speaker's own address**.
 //!
-//! The most likely cause is upstream and is named here so the next session does
-//! not re-measure it: `rust_cast`'s connection channel sends
-//! `{"type":"CONNECT","userAgent":…}` and nothing else — no `origin`, no
-//! `senderInfo`, no `connType` — and current Cast firmware wants those on a
-//! virtual connection to an *application's* transport. Reading an app someone
-//! else launched works without them, which is why status polling has never
-//! shown this. PLAN-521.01 holds the finding.
+//! The `rust_cast` CONNECT payload is NOT the problem, and this is written down
+//! because the opposite was. `{"type":"CONNECT","userAgent":"RustCast"}` with no
+//! `origin`, no `senderInfo` and no `connType` opens the virtual connection to
+//! an application's transport perfectly well: the receiver answers
+//! `senderConnected: true` and accepts the LOAD. The same LOAD sent behind a
+//! CONNECT carrying all three failed and succeeded in exactly the same cases, so
+//! the richer payload changes nothing here. Do not fork or bump the crate for it.
+//!
+//! What actually failed on this bench was the fetch, and it failed OUTSIDE this
+//! crate: the host runs `ufw` with `DEFAULT_INPUT_POLICY="DROP"` and no rule for
+//! the media port, so the speaker's SYN to the serving host was dropped by the
+//! host it was aimed at — `SRC=44.44.44.154 DST=44.44.44.156 DPT=8767` in
+//! `/var/log/ufw.log`, four times, once per retry. A `content_id` this crate
+//! cannot make audible is nearly always an address the device cannot open, and
+//! the two places to look are the firewall on the serving host and whether the
+//! server is bound to a LAN address rather than to loopback. PLAN-658.01.
 
 use std::io;
 use std::net::{TcpStream, ToSocketAddrs};
@@ -343,7 +349,15 @@ impl Session {
 
         let entry = status.entries.first();
         Ok(Loaded {
-            player_state: entry.map(|e| e.player_state).unwrap_or(PlayerState::Idle),
+            player_state: entry
+                .map(|e| {
+                    accepted_state(
+                        e.player_state,
+                        e.idle_reason.is_some(),
+                        e.extended_status.is_some(),
+                    )
+                })
+                .unwrap_or(PlayerState::Idle),
             media_session_id: entry.map(|e| e.media_session_id),
             // The receiver fills this in once it has read enough of the stream
             // to know. Absent is normal on the LOAD response itself.
@@ -404,10 +418,47 @@ enum Transport {
     Stop,
 }
 
+/// What a LOAD reply actually means, as a player state.
+///
+/// The top-level `playerState` of a LOAD reply is `IDLE` on every device on
+/// this bench, whether the load goes on to play or not: the receiver has taken
+/// the request and has not started yet, and it says so in
+/// `extendedStatus.playerState: LOADING` rather than in the field a caller
+/// reads. Reporting the top-level field alone turns *about to try* into *doing
+/// nothing* — which is exactly how a LOAD that never made a sound read as a
+/// LOAD that worked, and cost a bench session to find.
+///
+/// So an `IDLE` with no `idleReason` and an `extendedStatus` present is
+/// reported as [`PlayerState::Buffering`]; upstream defines that as "in PLAY
+/// mode but not actively playing content", which is what LOADING is. An `IDLE`
+/// that carries a reason is left exactly as it came: the reason IS the outcome,
+/// and promoting it would hide a failure behind a hopeful state.
+fn accepted_state(state: PlayerState, has_idle_reason: bool, loading: bool) -> PlayerState {
+    if state == PlayerState::Idle && !has_idle_reason && loading {
+        PlayerState::Buffering
+    } else {
+        state
+    }
+}
+
 /// What one `LOAD` produced.
+///
+/// **This is the receiver ACCEPTING the request, not the sound being made.**
+/// The outcome — `LOAD_FAILED`, or a `FINISHED` when the content ends — arrives
+/// in a later, *unsolicited* `MEDIA_STATUS` that `rust_cast`'s `media.load()`
+/// filters out, because it matches only the reply carrying its own `requestId`.
+/// Nothing here waits for it, and that is deliberate: a `Garage speaker` on
+/// build 1.68 answered `LOAD_FAILED` about two seconds later, but a
+/// `Family Room speaker` handed a URL it could not open answered **none** of
+/// sixteen `GET_STATUS` requests over the following eight seconds — it was
+/// still inside the fetch's own TCP timeout. A blocking poll here would hang
+/// the caller for minutes on that device.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Loaded {
-    /// What the player said in the LOAD response.
+    /// What the LOAD reply means, as a player state — see [`accepted_state`].
+    ///
+    /// `Buffering` here is *accepted and loading*, which is as much as a LOAD
+    /// reply can honestly say. It is not a promise of sound.
     pub player_state: PlayerState,
     /// The receiver's id for this playback, when it gave one.
     pub media_session_id: Option<i32>,
@@ -415,6 +466,10 @@ pub struct Loaded {
     pub duration_secs: Option<f32>,
     /// Why the player is idle, when it is and the receiver said. `ERROR` here
     /// alongside an `Ok` return is a LOAD the device took and could not play.
+    ///
+    /// Usually absent in a LOAD reply, and its absence is not good news — see
+    /// the type's own note above. It is the field to read on a *status* poll,
+    /// where the receiver has had time to answer.
     pub idle_reason: Option<String>,
 }
 
@@ -633,5 +688,53 @@ mod tests {
         assert_eq!(guess_content_type("http://h/chime.wav#t=0"), "audio/wav");
         // and the query's own dots do not become the extension
         assert_eq!(guess_content_type("http://h/chime?f=x.mp3"), "audio/mpeg");
+    }
+
+    // The shape every LOAD reply on this bench came back in, on three devices:
+    // IDLE, no idleReason, extendedStatus LOADING. Reported as Idle it reads as
+    // "the device did nothing", which is the false negative this maps away.
+    #[test]
+    fn an_accepted_load_does_not_report_as_idle() {
+        assert_eq!(
+            accepted_state(PlayerState::Idle, false, true),
+            PlayerState::Buffering
+        );
+    }
+
+    // An idleReason IS the outcome. Promoting it would hide a failure behind a
+    // hopeful state, which is the exact defect in the other direction.
+    #[test]
+    fn a_reason_for_being_idle_survives_the_mapping() {
+        assert_eq!(
+            accepted_state(PlayerState::Idle, true, true),
+            PlayerState::Idle
+        );
+        assert_eq!(
+            accepted_state(PlayerState::Idle, true, false),
+            PlayerState::Idle
+        );
+    }
+
+    // Idle with neither a reason nor an extendedStatus is a receiver that has
+    // genuinely nothing loaded, and must not be dressed up as buffering.
+    #[test]
+    fn an_idle_receiver_with_nothing_loaded_stays_idle() {
+        assert_eq!(
+            accepted_state(PlayerState::Idle, false, false),
+            PlayerState::Idle
+        );
+    }
+
+    // Every state the receiver states outright is passed through untouched.
+    #[test]
+    fn a_state_the_receiver_stated_is_never_rewritten() {
+        for state in [
+            PlayerState::Playing,
+            PlayerState::Buffering,
+            PlayerState::Paused,
+        ] {
+            assert_eq!(accepted_state(state, false, true), state);
+            assert_eq!(accepted_state(state, false, false), state);
+        }
     }
 }
