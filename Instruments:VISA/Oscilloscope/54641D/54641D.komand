@@ -3865,16 +3865,6 @@
       "subsystem": "SYST",
       "unverified": true
     },
-    "Get_System_Dsp": {
-      "scpi": "SYSTEM:DSP?",
-      "scpiFast": "SYST:DSP?",
-      "description": "Message Queue",
-      "returns": {
-        "count": 1
-      },
-      "subsystem": "SYSTEM",
-      "unverified": true
-    },
     "Get_System_Lock": {
       "scpi": ":SYSTem:LOCK?",
       "scpiFast": ":SYST:LOCK?",
