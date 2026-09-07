@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! Locates the instrument knowledge base and stages it for `include_str!`.
 //!
 //! `knownDevices.json` lives outside this crate, and the number of `..` between

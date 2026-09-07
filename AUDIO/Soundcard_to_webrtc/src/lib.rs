@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! System sound card in, Opus over WebRTC out.
 //!
 //! The chain is one direction and four hops: cpal capture -> conform to

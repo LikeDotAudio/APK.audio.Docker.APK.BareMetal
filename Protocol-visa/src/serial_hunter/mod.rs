@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! Find instruments on RS-232, where "reachable" is not a yes/no question.
 //!
 //! This module owns serial discovery: which ports are real, what is physically

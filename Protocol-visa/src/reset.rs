@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 use pyo3::prelude::*;
 use crate::pyvisa_wrapper::execute_write;
 

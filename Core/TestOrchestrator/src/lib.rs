@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! The four bench test stages, and the manager that steps them.
 //!
 //! Owns: the `TestOrchestrator` trait's lifecycle — one stage per measurement

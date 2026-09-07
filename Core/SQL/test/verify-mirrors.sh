@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 # Prove the three mirrors are mirrors.
 #
 # Spins a throwaway MariaDB, PostgreSQL and SQL Server in Docker, applies

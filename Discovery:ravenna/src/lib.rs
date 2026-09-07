@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! `apkaudio-ravenna` — RAVENNA / AES67 audio stream discovery.
 //!
 //! A RAVENNA node announces itself over mDNS and describes its audio streams

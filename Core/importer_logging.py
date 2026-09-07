@@ -1,3 +1,4 @@
+# Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 # The one place `backend/Core`'s Python importers get `matrix_log` from.
 #
 # Owns: resolving the logging call, and nothing else. It re-exports the real

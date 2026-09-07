@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 use pyo3::prelude::*;
 use pyo3::exceptions::PyException;
 use crate::resource_manager::ResourceManager;

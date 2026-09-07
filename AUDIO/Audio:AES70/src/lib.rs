@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! AES70 / OCA frame parsing over OCP.1.
 //!
 //! ONE lint is allowed crate-wide and it is not this crate's code:

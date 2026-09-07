@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! avb's self test — the ADP codec still round-trips, and the NICs are still there.
 //!
 //! Owns: the checks THIS crate can make about itself, and nothing about how

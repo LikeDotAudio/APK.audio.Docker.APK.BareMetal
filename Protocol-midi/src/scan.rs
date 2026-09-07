@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 use midir::{MidiInput, MidiOutput};
 
 // Inline comment: Logic for scan_inputs

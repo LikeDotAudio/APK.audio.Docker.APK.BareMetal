@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! Native MQTT subscription routing: a topic in, the callbacks that want it out.
 //!
 //! Owns the TOPIC FILTER GRAMMAR and nothing else. It holds no connection,

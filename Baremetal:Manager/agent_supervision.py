@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 """The bare-metal agent supervisor — PID 1 of the terminal-node container.
 
 Owns: reading `agents.json`, telling every agent where the bus is, starting it,

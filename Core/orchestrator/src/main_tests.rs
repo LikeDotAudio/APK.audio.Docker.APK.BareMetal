@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! Unit tests for `main.rs` — browsable_host across loopback, LAN and public addresses.
 //!
 //! Lives beside its subject rather than inside it: `main.rs` is one of the

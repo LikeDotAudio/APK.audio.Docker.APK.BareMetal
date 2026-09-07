@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! `apkaudio-chromecast` — Google Cast device **discovery**.
 //!
 //! Browses `_googlecast._tcp` and publishes one retained topic tree per device,

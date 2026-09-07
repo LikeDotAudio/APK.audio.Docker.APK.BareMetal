@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! Opus packets in, 48 kHz stereo PCM out.
 //!
 //! A LOST PACKET IS NOT A SKIPPED PACKET. Opus is a predictive codec, so

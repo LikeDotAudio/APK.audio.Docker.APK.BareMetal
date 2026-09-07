@@ -1,3 +1,4 @@
+# Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 from oaRustCore.csv_parser import *
 
 __doc__ = oaCSVParser_rs.__doc__

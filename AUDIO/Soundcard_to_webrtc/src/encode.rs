@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! PCM frames in, Opus packets out.
 //!
 //! Runs on its own OS thread, between the audio callback and the async

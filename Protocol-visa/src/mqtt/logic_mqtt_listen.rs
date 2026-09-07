@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 /**
  * Header: logic_mqtt_listen.rs
  * Purpose: The bus side of a catalogued instrument — its command path and its

@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! osc's self test — the agent still constructs against a host and port.
 //!
 //! Owns: the checks THIS crate can make about itself, and nothing about how

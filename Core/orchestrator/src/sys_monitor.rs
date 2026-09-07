@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 /**
  * Header: sys_monitor.rs
  * Purpose: Linux System Telemetry Monitor for APK.audio Rust Orchestrator.

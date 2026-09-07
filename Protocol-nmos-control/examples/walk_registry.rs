@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! Walk a live IS-04 Query API and print what each collection actually holds.
 //!
 //! An example rather than a test: it needs a registry on the other end, and a

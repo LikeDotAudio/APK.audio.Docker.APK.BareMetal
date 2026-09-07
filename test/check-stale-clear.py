@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 """A launcher may not report a stale-clear it could not perform.
 
 Owns `rust.py`'s `_scan_for_binary()` and `clear_stale()` -- the pair deciding

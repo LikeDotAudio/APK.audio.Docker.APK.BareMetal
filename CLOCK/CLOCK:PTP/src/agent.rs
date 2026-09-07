@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! The MQTT agent: publish discovered clocks as retained topics.
 //!
 //! Publishing policy differs from every other discovery agent here, and for a

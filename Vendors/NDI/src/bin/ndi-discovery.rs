@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! `ndi-discovery` — the Discovery Server manager, and the sources it is for.
 //!
 //! Usage:

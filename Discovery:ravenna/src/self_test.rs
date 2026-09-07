@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! ravenna's self test — the SDP reader still finds a stream in a session description.
 //!
 //! Owns: the checks THIS crate can make about itself, and nothing about how

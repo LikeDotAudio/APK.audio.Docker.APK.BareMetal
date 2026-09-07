@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! ember's self test — the BER/TLV reader still walks a tag it has always walked.
 //!
 //! Owns: the checks THIS crate can make about itself, and nothing about how

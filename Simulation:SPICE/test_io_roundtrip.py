@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 """
 ✅ Round-trip tests for the import/export layer (test_io_roundtrip.py)
 --------------------------------------------------------------------------------------

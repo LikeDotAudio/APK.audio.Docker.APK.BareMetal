@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! `apkaudio-avb-milan` — AVB / Milan device discovery via AVDECC (IEEE 1722.1).
 //!
 //! # Why this agent shares no code with the others

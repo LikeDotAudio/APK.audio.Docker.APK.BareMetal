@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! `apkaudio-snmp` — SNMP helpers.
 //!
 //! **This crate is a PyO3 extension shim.** Its real implementation lives in the

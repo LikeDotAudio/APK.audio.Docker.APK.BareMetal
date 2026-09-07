@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! The KOMAND command vocabulary, loaded once and answered from memory.
 //!
 //! Owns `Instruments/<Family>/<Model>/<Model>.komand` — the whole SCPI

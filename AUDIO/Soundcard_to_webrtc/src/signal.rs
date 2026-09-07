@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! SDP and ICE exchange over MQTT, because that is the bus this bench already has.
 //!
 //! WebRTC needs a signalling channel it does not itself provide, and adding an

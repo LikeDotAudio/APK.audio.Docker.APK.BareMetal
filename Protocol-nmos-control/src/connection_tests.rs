@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! Unit tests for the IS-05 Connection client.
 //!
 //! What is tested here is the SHAPE of what goes on the wire and the rule that a

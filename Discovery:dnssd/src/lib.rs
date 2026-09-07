@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! apkaudio-dnssd — DNS-SD / mDNS (Bonjour, Zeroconf) discovery agent.
 //!
 //! Was a 25-line stub; now browses the network for real. Strategy: browse

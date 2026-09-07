@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! IS-04 Query **WebSocket** subscription — the point where a controller stops
 //! being a script.
 //!

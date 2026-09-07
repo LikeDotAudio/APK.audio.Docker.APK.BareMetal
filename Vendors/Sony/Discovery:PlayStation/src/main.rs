@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! `apkaudio-playstation` — the bare-metal agent, as its own process.
 //!
 //! # It is a roster entry, not a thread inside the orchestrator

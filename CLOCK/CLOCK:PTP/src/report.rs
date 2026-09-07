@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! The capture, rendered as one JSON object.
 //!
 //! `ptp-monitor` is a tool you watch; this is the same run rendered for

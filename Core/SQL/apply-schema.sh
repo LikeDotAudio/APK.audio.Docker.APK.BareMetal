@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 # Apply the delta-capture schema to a real database.
 #
 # Reads its connection from the environment, using the SAME names as the GitHub

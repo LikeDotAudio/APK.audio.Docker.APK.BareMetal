@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! Capture for all three PTP transports at once.
 //!
 //! Running PTPv1, PTPv2 and gPTP on one NIC means listening two different ways

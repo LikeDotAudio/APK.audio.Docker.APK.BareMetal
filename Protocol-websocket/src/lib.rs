@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! `apkaudio-websocket` — generic WebSocket device control.
 //!
 //! # ⚠️ STUB — not implemented

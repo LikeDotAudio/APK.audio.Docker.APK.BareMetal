@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! Bench stage 2 of 4 — the swept-frequency waveform scan across an RF band.
 //!
 //! Owns: its own instrument state and the `APK.audio/Tests/Waveform` topic

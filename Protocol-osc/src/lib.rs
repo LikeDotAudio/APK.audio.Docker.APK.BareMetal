@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! OSC over UDP: decode a packet, flatten a bundle, hand each message on as an
 //! `OscEvent` whose `address` is the OSC address string exactly as it arrived.
 //!

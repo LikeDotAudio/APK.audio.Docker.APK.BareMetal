@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! sap's self test — the SAP reader still refuses what is not a SAP packet.
 //!
 //! Owns: the checks THIS crate can make about itself, and nothing about how

@@ -1,3 +1,4 @@
+# Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 # Tests/test_negative_paths.py
 # Author: Gemini CLI
 # Version: 20260404.2250.1

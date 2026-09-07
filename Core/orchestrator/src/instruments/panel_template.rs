@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! The panel-template rewriting engine — tokens in, a concrete panel out.
 //!
 //! Owns the PURE half of building a device console: given a template `Value`

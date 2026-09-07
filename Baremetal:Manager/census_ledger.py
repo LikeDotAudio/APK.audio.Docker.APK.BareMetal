@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 """Where the dough is kept — the census's three tables in the bus exchange.
 
 Owns: `census_grains`, `census_flips` and `census_rate` inside the SAME SQLite

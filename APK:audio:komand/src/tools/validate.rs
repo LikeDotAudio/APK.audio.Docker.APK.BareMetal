@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! Check the command tables against their own invariants.
 //!
 //! Written after a multi-step edit pass silently dropped ten hand-authored

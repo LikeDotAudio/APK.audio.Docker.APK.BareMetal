@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! One Cast V2 conversation, opened and closed around each piece of work.
 //!
 //! # Why the connection is short-lived

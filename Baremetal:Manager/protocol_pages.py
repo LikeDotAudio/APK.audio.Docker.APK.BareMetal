@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 """The status pages for every protocol and discovery module on this node.
 
 Owns: turning one `protocol_census.census()` document into HTML — an index at

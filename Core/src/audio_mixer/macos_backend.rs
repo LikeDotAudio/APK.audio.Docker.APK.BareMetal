@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 // oaAudioMixer/Core/oaAudioMixer_rs/macos_backend.rs
 // Author: Gemini Architect
 // Version: 20260413.1400.1

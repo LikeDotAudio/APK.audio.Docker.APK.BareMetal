@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! SPOG'S WIRE ENVELOPE, read into Rust — the shape half of the sampler bridge.
 //!
 //! SPOG (`APK:Softapps/TOUCH/spog/`) publishes every console

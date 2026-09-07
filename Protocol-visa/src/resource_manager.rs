@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 use pyo3::prelude::*;
 use crate::connect::Instrument;
 use crate::scan_for_devices;

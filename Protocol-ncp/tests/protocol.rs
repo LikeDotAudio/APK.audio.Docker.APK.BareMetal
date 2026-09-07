@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 use apkaudio_ncp::NcpDevice;
 use serde_json::{json, Value};
 

@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! The generator that says what time it is.
 //!
 //! OWNS two things and no wire: the agent's idea of the OFFICIAL clock, and the

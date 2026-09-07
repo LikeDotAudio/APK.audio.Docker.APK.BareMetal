@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! A sighting, said as the one document the registry reads.
 //!
 //! Owns: turning what a hunter can see into the retained DeviceRecord at

@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! rest's self test — the placeholder is still a placeholder, and says so.
 //!
 //! Owns: the checks THIS crate can make about itself, and nothing about how

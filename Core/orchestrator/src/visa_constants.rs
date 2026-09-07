@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! Constant payloads `main.rs` hands to something outside itself.
 //!
 //! Two complete Python programs and the retained-topic key list. None of it is

@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! `apkaudio-printers` — network printer discovery.
 //!
 //! Printers are the most standardised thing on a typical network. Every modern

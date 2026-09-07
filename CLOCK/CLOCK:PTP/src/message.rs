@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! PTPv2 / gPTP message parsing — IEEE 1588-2008 and IEEE 802.1AS.
 //!
 //! Both use the same 34-byte common header and the same wire format; 802.1AS

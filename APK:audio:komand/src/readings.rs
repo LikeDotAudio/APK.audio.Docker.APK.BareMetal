@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! Turning one instrument reply into individually addressable readings.
 //!
 //! THE TALKER / LISTENER SPLIT

@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! Clock and synchronization diagnostics — the three measurements that
 //! separate a network that carries audio from one that drops it.
 

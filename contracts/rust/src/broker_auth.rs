@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! WHO THIS AGENT IS TO THE BROKER — the one place credentials are read.
 //!
 //! The bus was anonymous because it was loopback: `allow_anonymous true` and

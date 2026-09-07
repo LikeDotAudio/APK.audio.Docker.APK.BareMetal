@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! Whether a route can carry the stream somebody wants over it.
 //!
 //! Not "is the picture good" — that needs a decoded frame and this crate has no

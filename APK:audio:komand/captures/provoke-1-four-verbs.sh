@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 # PLAN-22.01 provocation: reproduce EXACTLY what OS.sendKomand() puts on the wire.
 #   1) <base>/config  {"komand_handler": {...}}   non-retained, qos 0
 #   2) <base>         {"value": X, "full_id": base}  non-retained, qos 0

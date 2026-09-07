@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! The bench roster — what is INSTALLED, as against what answered today.
 //!
 //! Carved out of `instruments/mod.rs` under PLAN-343.01, which holds the seven

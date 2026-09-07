@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 """Real VISA tester: list instruments, or open a resource and query *IDN?.
     python3 Validations/Protocols/visa/visa_tester.py list
     python3 Validations/Protocols/visa/visa_tester.py idn [--resource RSRC]

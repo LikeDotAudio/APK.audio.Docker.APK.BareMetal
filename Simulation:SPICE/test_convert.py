@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 """Tests for convert.py -- the only module with a CLI and, until 2026-08-29, the
 only one with no test at all.
 

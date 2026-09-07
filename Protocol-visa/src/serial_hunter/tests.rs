@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! Everything here is hardware-free on purpose.
 //!
 //! The parts of serial discovery that can be got wrong silently are the parts

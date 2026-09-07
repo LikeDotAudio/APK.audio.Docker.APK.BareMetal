@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! The peer connection: one Opus track out, offer first, ICE trickled both ways.
 //!
 //! THIS SIDE ALWAYS OFFERS. It is the one with media to send, so it knows when

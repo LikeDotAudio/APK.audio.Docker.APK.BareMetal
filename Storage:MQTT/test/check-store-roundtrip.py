@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 """The MQTT store's schema round trips, and the forwarding shim resolves.
 
 WHAT THIS OWNS

@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! Golden-vector suite — consumes the SAME ../../vectors/topics.json as the
 //! TypeScript tests. Add cases to the vector file, not here.
 

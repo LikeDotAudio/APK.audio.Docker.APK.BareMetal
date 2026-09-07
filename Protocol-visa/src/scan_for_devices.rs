@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! Enumerate every VISA resource this machine can reach.
 //!
 //! Three independent sources, asked at the same time, merged once.

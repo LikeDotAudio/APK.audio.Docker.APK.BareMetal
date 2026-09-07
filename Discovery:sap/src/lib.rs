@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! `apkaudio-sap` — SAP/SDP session announcement discovery agent.
 //!
 //! AES67 standardises how audio is clocked, packetised and transported, but

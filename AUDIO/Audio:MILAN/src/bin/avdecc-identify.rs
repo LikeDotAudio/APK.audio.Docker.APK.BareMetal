@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! `avdecc-identify` — make an AVB device blink its front-panel LED.
 //!
 //! The "which box in the rack are you" tool. This is Hive's Identify button as

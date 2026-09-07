@@ -1,3 +1,4 @@
+# Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 # Tests/test_readers.py
 #
 # Verification test for the Basic CSV venue asset.

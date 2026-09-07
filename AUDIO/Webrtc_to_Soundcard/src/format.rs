@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! The frame shape arriving from the network, and how it reaches the card.
 //!
 //! Opus in WebRTC is 48 kHz; the decoder always hands back 48 kHz stereo

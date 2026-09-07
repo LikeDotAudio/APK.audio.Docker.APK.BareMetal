@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! PTPv1 (IEEE 1588-2002) parsing.
 //!
 //! # Why this needs its own parser

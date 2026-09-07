@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 /**
  * The declared v41 topic tree (guidelines T1): every family as data —
  * pattern, retain class, payload, roles. This table IS the namespace

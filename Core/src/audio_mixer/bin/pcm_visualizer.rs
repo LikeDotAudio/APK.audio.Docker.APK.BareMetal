@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 // oaAudioMixer/Core/oaAudioMixer_rs/src/bin/pcm_visualizer.rs
 use std::process::{Command, Stdio};
 use std::io::Read;

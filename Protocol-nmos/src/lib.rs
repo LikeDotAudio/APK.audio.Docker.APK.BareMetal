@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! `apkaudio-nmos` — AMWA NMOS discovery (IS-04 / IS-09).
 //!
 //! NMOS is how professional media-over-IP gear finds itself. Unlike the printer

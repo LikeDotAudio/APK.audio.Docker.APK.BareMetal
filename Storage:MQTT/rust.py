@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 """DEPRECATED - forwards to the Rust manager at the BareMetal root.
 
 This file used to be a divergent FORK of that manager. The two copies resolved

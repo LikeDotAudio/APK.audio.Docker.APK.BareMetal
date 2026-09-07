@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! `trendnet-agent` — the half of this crate that talks to the DataBus.
 //!
 //! WHAT THIS OWNS. One long-lived process for one switch: a broker connection,

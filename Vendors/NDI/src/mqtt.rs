@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! The bus face: what is on the network, and whether the path can carry it.
 //!
 //! Under `System/Vendors/NDI/` and deliberately not under `System/Protocols/`.

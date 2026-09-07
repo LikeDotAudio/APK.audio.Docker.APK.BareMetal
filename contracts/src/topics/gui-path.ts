@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 /**
  * Panel path → GUI topic derivation — the canonized semantics of
  * `FrontEnd/comMQTT/topicMaker.jsx` (`buildGuiPrefix`), which is the variant

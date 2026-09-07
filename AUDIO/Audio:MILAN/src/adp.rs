@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! ADP — the AVDECC Discovery Protocol, IEEE 1722.1 clause 6.
 //!
 //! An AVB entity announces itself by emitting an ADPDU inside an IEEE 1722

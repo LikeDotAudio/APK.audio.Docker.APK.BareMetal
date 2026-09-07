@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! The cpal output stream, fed from a lock-free ring the network side writes.
 //!
 //! THE AUDIO CALLBACK NEVER LOCKS AND NEVER ALLOCATES. It is called from a

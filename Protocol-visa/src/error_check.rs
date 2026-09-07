@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 /**
  * Header: mod.rs
  * Purpose: One on-demand check-in with an instrument, published to the bus.

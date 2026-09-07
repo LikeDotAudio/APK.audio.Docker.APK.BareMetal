@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! The socket half of discovery: who to ask, and how to ask them.
 //!
 //! # Broadcast does not find a PlayStation on this network. Unicast does.

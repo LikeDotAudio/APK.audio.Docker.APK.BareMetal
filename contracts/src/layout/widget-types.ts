@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 /**
  * Widget type vocabulary — guidelines L1. Seeded from the live dispatch code
  * on 2026-07-17 (WidgetFactory.jsx container registry + fuzzy gate,

@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 /**
  * The counter contract, and specifically the cases where a rate must NOT be
  * computed. Refusing to subtract is the behaviour worth testing.

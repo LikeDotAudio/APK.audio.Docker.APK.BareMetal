@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! SAP packet header parsing — RFC 2974.
 //!
 //! A SAP packet is a small binary header followed by the payload the

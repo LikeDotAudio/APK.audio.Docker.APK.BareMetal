@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! mDNS/DNS-SD discovery of VISA-reachable instruments.
 //!
 //! Browses the service types instruments actually advertise -- not only

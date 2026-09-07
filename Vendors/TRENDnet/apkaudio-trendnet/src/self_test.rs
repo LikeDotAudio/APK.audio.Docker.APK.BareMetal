@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! trendnet's self test — the OID round-trip and the interface tables still hold.
 //!
 //! Owns: the checks THIS crate can make about itself, and nothing about how

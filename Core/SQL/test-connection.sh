@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 # Can the tables be reached?
 #
 # Answers that in stages, so a failure says WHICH stage failed rather than just

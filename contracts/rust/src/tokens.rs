@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! The brand's visual constants — the Rust reader for `contracts/tokens/brand.json`.
 //!
 //! The accent was written out 914 times across 404 files and declared nowhere;

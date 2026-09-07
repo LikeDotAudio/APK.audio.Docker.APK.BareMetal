@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! aes70's self test — the OCP.1 parser still reads a PDU it has always read.
 //!
 //! Owns: the checks THIS crate can make about itself, and nothing about how

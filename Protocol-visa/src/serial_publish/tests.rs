@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! No broker, no serial port. Everything asserted here is a naming or payload
 //! decision, and those are the ones that silently break a GUI.
 

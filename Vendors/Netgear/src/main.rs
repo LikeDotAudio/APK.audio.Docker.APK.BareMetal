@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! `netgear-cli` — one question to one Netgear M4350, answered as JSON on stdout.
 //!
 //! This binary is the wire. APK:OS/server.py's `/api/netgear/*` routes run it as

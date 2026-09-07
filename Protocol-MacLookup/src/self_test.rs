@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! maclookup's self test — the OUI table still resolves a vendor this bench actually owns.
 //!
 //! Owns: the checks THIS crate can make about itself, and nothing about how

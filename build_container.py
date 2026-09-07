@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 """Build the terminal-node image and bring the node up.
 
 Owns: the docker invocations for this node, and the preflight in front of them

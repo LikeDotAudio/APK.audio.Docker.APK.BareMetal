@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! Which objects are worth asking a web-smart switch for, and what its answers
 //! mean.
 //!

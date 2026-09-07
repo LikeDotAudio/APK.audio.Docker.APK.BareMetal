@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! # ⚠️ STUB — not implemented
 //!
 //! Would walk a directory tree and return a file-system inventory, for the project

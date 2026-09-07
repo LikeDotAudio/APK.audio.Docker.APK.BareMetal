@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! The live capture — the layer that connects the bus to the tables.
 //!
 //! [`crate::DeltaEngine`] decides what changed and [`crate::mariadb::Writer`]

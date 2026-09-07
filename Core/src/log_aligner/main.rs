@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 // oaStand_Alone_Utilities/Methods/oaLogAligner_rs/main.rs
 // Author: Anthony Peter Kuzub (via Gemini)
 // Version: 20260413.0010.1

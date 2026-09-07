@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! One authenticated session against one Netgear M4350, and nothing else.
 //!
 //! This module owns the three facts about the switch's REST API that no caller

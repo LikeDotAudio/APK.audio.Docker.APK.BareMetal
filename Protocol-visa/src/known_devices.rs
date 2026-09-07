@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 use serde::Deserialize;
 use std::collections::HashMap;
 use std::fs;

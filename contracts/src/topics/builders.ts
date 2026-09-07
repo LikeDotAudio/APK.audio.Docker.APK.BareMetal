@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 /**
  * Typed build + parse for the whole namespace (guidelines T2: no string
  * concatenation outside contracts). Builders throw `TopicError` on any

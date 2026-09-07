@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 

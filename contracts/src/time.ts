@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 /**
  * Boundary time conversions (guidelines §2.2 of Phase 1: ISO-8601 UTC
  * everywhere on the bus; unix-seconds converts AT the contract boundary).

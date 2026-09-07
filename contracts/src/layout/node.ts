@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 /**
  * Layout document validation — guidelines L1/L2/L5. Two modes in one walker:
  * every finding is an issue with a level; `strict` mode treats deprecations

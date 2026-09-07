@@ -1,3 +1,4 @@
+# Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 # Asserts every Python name imported from `oaRustCore` is one the Rust registry
 # actually registers.
 #

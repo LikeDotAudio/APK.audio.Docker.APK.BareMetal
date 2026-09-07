@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! The PlayStation **Device Discovery Protocol** — the wire format, and nothing else.
 //!
 //! DDP is an HTTP-shaped datagram protocol: a request line, `key:value` headers,

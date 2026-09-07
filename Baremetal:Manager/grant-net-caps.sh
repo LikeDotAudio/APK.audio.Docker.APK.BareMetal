@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 # Grant the network capabilities PTP and AVB cannot work without.
 #
 # ---------------------------------------------------------------------------

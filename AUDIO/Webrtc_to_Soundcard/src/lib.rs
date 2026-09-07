@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! Opus over WebRTC in, system sound card out.
 //!
 //! The chain is one direction and four hops: a WebRTC audio track -> Opus

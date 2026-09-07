@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 """The broker candidate list puts the loopback first, and public brokers last.
 
 WHAT THIS OWNS

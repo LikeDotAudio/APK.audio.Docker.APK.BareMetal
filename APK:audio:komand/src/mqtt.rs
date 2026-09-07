@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! The agent's broker session and event loop: subscribe, remember, dispatch.
 //!
 //! Owns the connection — heartbeat, Last Will, the `APK.audio/Gui/#` and reply

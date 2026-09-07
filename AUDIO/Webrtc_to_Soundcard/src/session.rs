@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! The peer connection: one Opus track in, answered rather than offered.
 //!
 //! THIS SIDE ALWAYS ANSWERS. It has no media of its own and cannot know when a

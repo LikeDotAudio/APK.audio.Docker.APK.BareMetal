@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! # ⚠️ STUB — not implemented
 //!
 //! Would monitor thread health and emit system-wide synchronization pulses.

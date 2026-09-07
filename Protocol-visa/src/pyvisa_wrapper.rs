@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 /**
  * Header: mod.rs
  * Purpose: Every PyVISA session this crate opens, and the only place one is opened.

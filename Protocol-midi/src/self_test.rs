@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! midi's self test — a port name still becomes the same topic segment it always did.
 //!
 //! Owns: the checks THIS crate can make about itself, and nothing about how

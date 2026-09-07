@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 """
 📡 Bare Metal Comprehensive MQTT Hardware & Manager Exchange Agent (mqtt_agent.py)
 --------------------------------------------------------------------------------------

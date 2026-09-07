@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 /**
  * The in-file komand binding block — guidelines L3, schema'd AS IT EXISTS
  * (62 occurrences, keys: enable, komand_type, sub_path, command, input_name,

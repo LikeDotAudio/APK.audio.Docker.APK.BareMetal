@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! # ⚠️ STUB — not implemented
 //!
 //! Would resize images in Rust so the GUI does not do pixel work on the main thread. Registers no function and no class, so

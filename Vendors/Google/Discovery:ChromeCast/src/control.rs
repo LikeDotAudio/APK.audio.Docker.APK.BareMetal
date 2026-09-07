@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! The bridge between a device console and a Cast device.
 //!
 //! Subscribes to the control topics the per-device consoles publish on, and

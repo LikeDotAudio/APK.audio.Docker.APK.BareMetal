@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! PTP (IEEE 1588) clock, parser and monitor.
 //!
 //! ONE lint is allowed crate-wide and it is not this crate's code:

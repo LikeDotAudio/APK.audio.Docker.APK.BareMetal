@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! The MariaDB writer — the layer that turns a [`Delta`] into rows.
 //!
 //! Deliberately separate from [`crate::DeltaEngine`], which holds no connection

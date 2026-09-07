@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! THE SPOG -> SAMPLER TRANSLATOR — one console's writes, arbitrated here and
 //! republished in the sampler's own dialect.
 //!

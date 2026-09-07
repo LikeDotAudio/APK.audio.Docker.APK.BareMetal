@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 /**
  * BareMetalTelemetry — the retained table a `System/BareMetal/…` leaf answers
  * with. (PLAN-131.05 step 2, the F3 gap in the Bare Metal Consistency Audit.)

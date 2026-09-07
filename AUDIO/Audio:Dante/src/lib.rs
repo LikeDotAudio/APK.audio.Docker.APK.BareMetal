@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! `apkaudio-dante` — Dante discovery, in both of its personalities.
 //!
 //! Dante announces itself two entirely different ways depending on what it is

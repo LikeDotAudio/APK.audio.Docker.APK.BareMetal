@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 """The standing subscription — one connection to the bus, held for the life of
 the node, that never stops accumulating.
 

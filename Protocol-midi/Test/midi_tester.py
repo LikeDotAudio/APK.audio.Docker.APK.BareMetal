@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 """
 MIDI Tester Script for APK.audio
 Tests the rust backend (oamidiengine_rs) MIDI engine.

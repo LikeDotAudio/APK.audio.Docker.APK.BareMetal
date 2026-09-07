@@ -1,3 +1,4 @@
+# Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 # Asserts that each file importer declares what it actually is.
 #
 # Owns: the STATUS constant on the four `oaFileImport*` importers, and the

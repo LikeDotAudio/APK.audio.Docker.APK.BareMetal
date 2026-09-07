@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 """The supervisor's IS-04 surface: the roster, and nothing the roster cannot say.
 
     python3 "APK:DOCKERS/APK:BareMetal/test/check-nmos-node.py"

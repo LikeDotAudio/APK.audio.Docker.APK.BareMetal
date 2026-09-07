@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 /**
  * Folder grammar — guidelines L4. The filesystem IS parsed syntax:
  * `N_` prefixes order tabs, `left_50`-style names split panes

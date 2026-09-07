@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 """
 🎛️  A/V matrix + patch bay, factored as a signal path (examples/av_matrix.py)
 --------------------------------------------------------------------------------------

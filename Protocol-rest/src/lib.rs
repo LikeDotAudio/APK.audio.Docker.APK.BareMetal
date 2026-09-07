@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! `apkaudio-rest` — generic REST device control.
 //!
 //! # ⚠️ STUB — not implemented

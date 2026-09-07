@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! Bench stage 3 of 4 — the audio-band frequency sweep, 20 Hz to 20 kHz.
 //!
 //! Owns: its own instrument state and the `APK.audio/Tests/Audio` topic

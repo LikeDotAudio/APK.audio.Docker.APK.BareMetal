@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! The KOMAND binary: one entry point, two jobs.
 //!
 //! With NO subcommand this starts the agent — the MQTT client that translates

@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! Long-running background services spawned by `main`.
 //!
 //! WP-18 / PLAN-45.02: `orchestrator/src` was thirteen flat files with the

@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 /**
  * Payload-vector suite (step 3a/3e). Cases live in vectors/payloads/ and
  * vectors/identity.json — shared with contracts/rust. Add cases THERE.

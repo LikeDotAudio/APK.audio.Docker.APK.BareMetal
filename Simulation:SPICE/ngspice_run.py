@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 """
 🧮 ngspice runner + output parser (ngspice_run.py)
 --------------------------------------------------------------------------------------

@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! Cast V2 — the control half of Google Cast.
 //!
 //! Discovery answers "what Cast hardware is on this network". This answers the

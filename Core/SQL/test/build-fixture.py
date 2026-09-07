@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 """Emit the same delta-capture fixture in all three dialects.
 
 One definition, three files. The point is that the DATA is byte-identical --

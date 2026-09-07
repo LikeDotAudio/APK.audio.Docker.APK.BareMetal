@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! # ⚠️ STUB — not implemented
 //!
 //! Would place panel children from a layout description. Registers no function and no class, so

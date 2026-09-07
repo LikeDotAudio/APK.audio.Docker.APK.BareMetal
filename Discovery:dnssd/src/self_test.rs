@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! dnssd's self test — the browser's landing spots are still legal, and mDNS still opens.
 //!
 //! Owns: the checks THIS crate can make about itself, and nothing about how

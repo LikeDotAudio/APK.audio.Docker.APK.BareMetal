@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! Process entry point for the orchestrator: what starts, in what order, and
 //! what is deliberately not ordered at all.
 //!

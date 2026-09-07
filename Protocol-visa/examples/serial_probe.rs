@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! Run the serial discovery engine once, by hand, and print what it found.
 //!
 //! The orchestrator runs this same `hunt()` on a schedule and publishes the

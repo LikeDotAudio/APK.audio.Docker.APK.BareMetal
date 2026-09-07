@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 use midir::{MidiInput, MidiInputConnection, Ignore};
 use serde_json::{json, Value};
 use tokio::sync::mpsc;

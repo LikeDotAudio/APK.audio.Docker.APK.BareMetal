@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! Everything `discovered.rs` puts ON the bus — live table rows, the narration
 //! feed, and the change token that decides whether either is worth sending.
 //!

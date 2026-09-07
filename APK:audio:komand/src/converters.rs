@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! GUI payload in, SCPI argument out — the value translation and nothing else.
 //!
 //! Owns the two things a widget's value needs before it can be substituted into

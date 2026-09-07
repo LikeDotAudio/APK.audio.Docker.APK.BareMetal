@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! Subnet hunt for VXI-11 gateways and LAN instruments.
 //!
 //! One rolling pool of TCP probes over the local /24, then a gateway HTML

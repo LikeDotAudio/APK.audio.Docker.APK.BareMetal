@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! `apkaudio-maclookup` — who made this device, from the first 24 bits of its MAC.
 //!
 //! Every discovery agent here ends up holding a hardware address and nothing

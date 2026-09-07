@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 import { WebSocketServer, WebSocket } from 'ws';
 import { spawn } from 'child_process';
 import * as fs from 'fs';

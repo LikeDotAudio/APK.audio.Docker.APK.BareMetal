@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! # ⚠️ STUB — not implemented
 //!
 //! Would parse the console's CSS dialect into style records. Registers no function and no class, so

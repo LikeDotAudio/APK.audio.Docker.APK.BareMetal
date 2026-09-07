@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! Payload-vector suite — consumes the SAME vectors/payloads and
 //! vectors/identity.json as the TypeScript tests, but through the
 //! typify-GENERATED types: this is the codegen-fidelity proof (step 3b).

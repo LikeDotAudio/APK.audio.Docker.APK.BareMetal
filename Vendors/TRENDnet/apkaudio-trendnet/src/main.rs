@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! `trendnet-cli` — ask one TRENDnet web-smart switch one question, print JSON,
 //! exit.
 //!

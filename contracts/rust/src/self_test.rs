@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! SelfTest — taking one bare-metal item off the bench to prove it still works.
 //!
 //! Owns: the two inputs an operator presses, the words their answers may carry,

@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! Which sound cards this host will let us record from.
 //!
 //! Enumeration is a READ of the live system and can fail per-device without

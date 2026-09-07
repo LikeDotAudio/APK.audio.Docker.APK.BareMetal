@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 /**
  * The codegen pipeline (Phase 1 §1.3), both stages:
  *   src schemas ──z.toJSONSchema──► schemas/*.schema.json ──cargo-typify──► rust/src/gen/*.rs

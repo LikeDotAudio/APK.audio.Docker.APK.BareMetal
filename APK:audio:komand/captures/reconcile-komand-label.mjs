@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 /* Run the SHIPPING OS.komandLabel() over a real wire capture, and print what a
    K-menu row would actually say for every message the daemon put on a monitor
    topic.

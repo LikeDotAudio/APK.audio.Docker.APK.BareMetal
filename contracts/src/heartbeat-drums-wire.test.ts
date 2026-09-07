@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 import { describe, expect, it } from 'vitest'
 
 describe('Heartbeat Enable/Drums Wire Retain Agreement', () => {

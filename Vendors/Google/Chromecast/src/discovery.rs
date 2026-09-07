@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! Where the devices come from.
 //!
 //! Neither the menu nor the agent should ever ask you to type an IP address:

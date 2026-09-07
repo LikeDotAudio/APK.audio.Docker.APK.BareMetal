@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! `cast-menu` — interactive terminal menu for the Cast devices on this network.
 //!
 //! Discover, pick a device, see what it is doing, change it. No IP addresses to

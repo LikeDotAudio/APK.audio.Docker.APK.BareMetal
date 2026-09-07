@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! ncp's self test — the device model still answers a command it has always answered.
 //!
 //! Owns: the checks THIS crate can make about itself, and nothing about how

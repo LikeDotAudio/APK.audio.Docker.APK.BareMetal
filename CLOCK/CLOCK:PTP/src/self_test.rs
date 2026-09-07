@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! ptp's self test — the clock identity still renders and still maps back to a MAC.
 //!
 //! Owns: the checks THIS crate can make about itself, and nothing about how

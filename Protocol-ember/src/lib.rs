@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! Ember+ BER tree parsing.
 //!
 //! ONE lint is allowed crate-wide and it is not this crate's code:

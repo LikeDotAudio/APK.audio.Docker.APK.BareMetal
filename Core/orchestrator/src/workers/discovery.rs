@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! Protocol discovery workers launcher.
 
 use std::path::PathBuf;

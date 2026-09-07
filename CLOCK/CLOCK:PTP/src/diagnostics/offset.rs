@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! Offset from master, clock drift, and the delays a passive listener can
 //! actually measure.
 

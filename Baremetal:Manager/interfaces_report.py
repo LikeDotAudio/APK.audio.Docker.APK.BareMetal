@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 """SPLINK: INTERFACES — the machine reporter.
 
 Walks the Linux box it runs on and writes every physical I/O path it can find

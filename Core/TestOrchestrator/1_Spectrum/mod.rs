@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! Bench stage 1 of 4 — the spectrum analyser sweep (centre, span, RBW).
 //!
 //! Owns: its own instrument state and the `APK.audio/Tests/Spectrum` topic

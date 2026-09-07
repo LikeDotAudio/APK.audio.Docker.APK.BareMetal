@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 """Everything that must pass before this node is built into an image.
 
 Owns: the pre-build gate for the terminal node — the structural checks, the

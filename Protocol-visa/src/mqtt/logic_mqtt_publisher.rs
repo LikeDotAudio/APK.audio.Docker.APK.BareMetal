@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 use rumqttc::{Client, MqttOptions, QoS};
 use std::time::Duration;
 

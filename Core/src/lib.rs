@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 // `oaRustCore` — the pyo3 extension module every Python caller in `backend/`
 // imports. It owns the module tree and the name each Rust engine answers to
 // from Python; the engines themselves own their behaviour.

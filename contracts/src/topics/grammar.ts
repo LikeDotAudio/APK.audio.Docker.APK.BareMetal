@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 /**
  * Segment grammar for the APK.audio topic tree (guidelines T4).
  *

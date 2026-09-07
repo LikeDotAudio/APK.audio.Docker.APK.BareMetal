@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! The TRENDnet web-smart switch half of this bench, as a library, so the two
 //! binaries beside it cannot drift into two ideas of what a switch says.
 //!

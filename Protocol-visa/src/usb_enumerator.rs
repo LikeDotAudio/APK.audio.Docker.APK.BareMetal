@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! Serial resource NAMES, and nothing else.
 //!
 //! This is the cheap half of serial discovery: which `ASRL` addresses exist on

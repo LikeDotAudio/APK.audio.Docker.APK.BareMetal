@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! The capture loop shared by the live monitor and the MQTT agent.
 //!
 //! Polls every transport in turn, parses whatever arrives, correlates it into

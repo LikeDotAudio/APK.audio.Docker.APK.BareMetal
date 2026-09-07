@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! `cast-agent` — the bare-metal MQTT agent for Google Cast hardware.
 //!
 //! Discovers every Cast device on the network, polls each one on its own

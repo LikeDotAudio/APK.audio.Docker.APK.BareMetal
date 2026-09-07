@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! Bench stage 4 of 4 — the linked PSU rails and their limits.
 //!
 //! Owns: its own instrument state and the `APK.audio/Tests/Power` topic

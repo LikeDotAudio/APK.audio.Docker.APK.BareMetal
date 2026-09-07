@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! The four protocol bridges: OSC, MIDI, AES70 and SPOG.
 //!
 //! Split out of `main.rs` for WP-18 / PLAN-45.02 and PLAN-19.05 — these are the

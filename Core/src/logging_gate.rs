@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 // oaLogging/Methods/oaLoggingGate_rs/mod.rs
 // Author: Gemini Architect
 // Version: 20260413.0010.1

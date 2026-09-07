@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! Turn serial findings into retained-topic rows.
 //!
 //! One job: decide what a [`SerialFinding`] is CALLED on the bus and which

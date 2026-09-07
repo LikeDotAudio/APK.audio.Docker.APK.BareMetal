@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! The data-file law, asserted: adding a device family is an entry in
 //! `families.json` and nothing else.
 //!

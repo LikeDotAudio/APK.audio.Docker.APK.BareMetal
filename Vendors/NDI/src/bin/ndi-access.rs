@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! `ndi-access` — the Access Manager, as a fleet operation.
 //!
 //! Usage:

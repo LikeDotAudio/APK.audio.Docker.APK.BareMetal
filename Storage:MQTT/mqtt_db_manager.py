@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 """
 💾 Bare Metal MQTT Database Manager & Store (mqtt_db_manager.py)
 ---------------------------------------------------------------------

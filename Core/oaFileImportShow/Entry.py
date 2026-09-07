@@ -1,3 +1,4 @@
+# Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 # Reads a Shure Wireless Workbench showfile (.shw / .zip) and returns the JSON
 # members DataMigration's WWB importer works from.
 #

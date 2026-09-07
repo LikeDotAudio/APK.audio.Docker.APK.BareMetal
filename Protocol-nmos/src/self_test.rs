@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! nmos's self test — the API version summariser still reads a node's version list.
 //!
 //! Owns: the checks THIS crate can make about itself, and nothing about how

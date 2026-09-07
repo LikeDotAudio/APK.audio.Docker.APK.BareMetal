@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! Per-device instrument panels — one control surface per discovered instrument.
 //!
 //! The Rust port of `build_instrument_panels.py`. Authored panels live in

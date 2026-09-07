@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! The `[komand]` section of `config.ini`, and the defaults that stand in for it.
 //!
 //! Owns nothing but the read. Every field has a default so a missing or partial

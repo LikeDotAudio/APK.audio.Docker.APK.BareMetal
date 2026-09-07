@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! `ndi-validate` — can this route carry that stream.
 //!
 //! Usage:

@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! The two landing spots every bare-metal item owns: what it REPORTS, and what
 //! it is TOLD.
 //!

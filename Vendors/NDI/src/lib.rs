@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! `apkaudio-ndi` — finding NDI sources, and saying what a path can carry.
 //!
 //! Three tools over one library: [`access`] edits the Access Manager's config

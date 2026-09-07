@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! `apkaudio-appletv` — Apple TV / AirPlay receiver discovery.
 //!
 //! An Apple TV is chatty on mDNS, and each service answers a different question:

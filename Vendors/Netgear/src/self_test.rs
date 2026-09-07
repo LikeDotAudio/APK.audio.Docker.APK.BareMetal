@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! netgear's self test — the switch's topics and envelopes still build for a host with a dot in it.
 //!
 //! Owns: the checks THIS crate can make about itself, and nothing about how

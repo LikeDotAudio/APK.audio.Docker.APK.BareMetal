@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! Rows built from captured registry JSON. No broker, no network.
 //!
 //! The fixtures are the shapes this bench's own registry actually answers with:

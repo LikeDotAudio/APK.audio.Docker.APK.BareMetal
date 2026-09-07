@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! SET — write a component parameter, then ask what actually stuck.
 //!
 //! The verb whose payload IS the value: a converter runs over it, and both

@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 /**
  * Device identity derivation — guidelines D2, as a contract in code.
  * Priority: serial → protocol-native stable address → FNV-1a 64-bit content

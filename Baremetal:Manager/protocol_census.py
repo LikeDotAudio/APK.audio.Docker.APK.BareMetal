@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 """What every protocol and discovery module in this node is ACTUALLY doing.
 
 Owns: the join of four independent sources into one document per module —

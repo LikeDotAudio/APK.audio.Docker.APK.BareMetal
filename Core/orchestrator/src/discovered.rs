@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! Discovered-device panels and live tables — the Rust port of
 //! `build_discovered_gui.py`.
 //!

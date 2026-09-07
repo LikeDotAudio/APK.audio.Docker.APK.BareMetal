@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! What an **awake** console will tell you beyond discovery, and what it refuses.
 //!
 //! Discovery ([`crate::ddp`]) works in rest mode and answers "is it on". This

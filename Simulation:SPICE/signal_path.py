@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 """
 🔌 APK Signal-Path SPICE Factoring Engine (signal_path.py)
 --------------------------------------------------------------------------------------

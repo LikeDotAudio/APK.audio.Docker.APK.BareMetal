@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 #[cfg(feature = "python")]
 use pyo3::prelude::*;
 

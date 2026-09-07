@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! RIG — configure the system: the multi-argument verb.
 //!
 //! `APPLy:SINusoid <freq>, <amp>, <offset>` is one press and three sibling

@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! The translator, exercised against REAL SPOG payloads and against the real
 //! JavaScript it must agree with. Boots neither app and needs no broker.
 //!

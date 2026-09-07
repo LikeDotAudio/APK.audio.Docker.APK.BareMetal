@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! apkaudio-contracts — the Rust mirror of `@apkaudio/contracts`.
 //!
 //! `topics`, `identity`, and `time` are HAND-WRITTEN (behavior, not shape)

@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 use apkaudio_contracts::device_publish::{Register, Sighting};
 use apkaudio_contracts::device_record::{
     DeviceRecordExtra, DeviceRecordExtraMidi, DeviceRecordExtraMidiDirection, DeviceRecordStatus,

@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! Where a switch's answers go on the DataBus, and in what envelope.
 //!
 //! WHAT THIS OWNS. The topic each leaf is addressed by, the sanitisation that

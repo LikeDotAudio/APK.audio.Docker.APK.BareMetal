@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! apkaudio-heartbeat — the bench's metronome.
 //!
 //! The Missions "Timer" is a clock that does not tell you the time; it tells

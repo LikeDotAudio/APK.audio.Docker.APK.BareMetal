@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! The two wire shapes KOMAND reads off the bus.
 //!
 //! `KomandHandler` is what a GUI frame declares on its `/config` topic: which

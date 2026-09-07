@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! The bridge between a PlayStation console panel and the console.
 //!
 //! Same shape as the Cast and AirPlay bridges: the panel publishes a value on

@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 // Inline comment: Logic for main
 fn main() {
     // `src/codec.rs` (the pyo3 ST2138 codec) is only compiled under the

@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! The Access Manager's config file, edited as a fleet rather than a machine.
 //!
 //! NDI's own Access Manager is a dialog on one box. What it writes is

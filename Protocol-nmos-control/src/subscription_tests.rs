@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! Grains, decoded off messages recorded from this bench's registry.
 //!
 //! A test that needs the rig up is a test that passes silently when the rig is

@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! The contract every bench test stage implements.
 //!
 //! Owns: the four types the manager and the GUI both speak — the trait, the

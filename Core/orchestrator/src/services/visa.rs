@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! The VISA background services: liveness heartbeat, and the write daemon.
 //!
 //! Split out of `main.rs` for WP-18 / PLAN-45.02 — the orchestrator's entry

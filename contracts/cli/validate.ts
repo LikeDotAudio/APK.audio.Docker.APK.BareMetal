@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 /**
  * apkaudio-validate — the walk-and-report CLI (guidelines §7).
  *

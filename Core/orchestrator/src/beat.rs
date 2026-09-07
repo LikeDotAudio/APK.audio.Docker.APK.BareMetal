@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! THE ORCHESTRATOR'S OWN PULSE — the one message that says this Rust process
 //! is running, repeated for as long as it is.
 //!

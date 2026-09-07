@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! ControlValue wrapper — re-exports the generated types (gen/ is typify
 //! output, never hand-edited) and adds the behavior half of the contract: the
 //! constructors that make an envelope buildable, and `present_control()`, the

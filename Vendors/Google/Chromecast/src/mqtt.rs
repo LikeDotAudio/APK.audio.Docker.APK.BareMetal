@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! The bus face: retained state out, commands in.
 //!
 //! # Topic tree

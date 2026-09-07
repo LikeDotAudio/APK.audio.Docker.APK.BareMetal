@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! The registry, read back onto the DataBus — one row per registered Device.
 //!
 //! # What this owns, and why it is not in `apkaudio-nmos`

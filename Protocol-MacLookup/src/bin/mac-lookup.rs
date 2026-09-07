@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! `mac-lookup` — resolve hardware addresses to manufacturers from the shell.
 //!
 //! The agents use the non-blocking path; this one waits, because a person typing
