@@ -350,6 +350,14 @@ pub fn komand_state(device_class: &str, model: &str, capability: &str) -> Result
     Ok(format!("{ROOT}/Komand/state/{device_class}/{model}/{capability}"))
 }
 
+/// What KOMAND is doing, so a restart does not forget it — the whole family,
+/// which is one exact topic. Retained, and cleared with a zero-length publish
+/// when nothing is armed; `komand_clock` owns the document that goes on it and
+/// says why the arm could not be read back off the `gui` topic that set it.
+pub fn komand_clock_armed() -> String {
+    format!("{ROOT}/Komand/Clock/Armed")
+}
+
 pub fn komand_monitor(dir: &str) -> Result<String, TopicError> {
     if !MONITOR_DIRS.contains(&dir) {
         return Err(err("monitor dir", dir));
@@ -594,6 +602,8 @@ pub enum ParsedTopic {
     },
     #[serde(rename = "komandMonitor")]
     KomandMonitor { dir: String },
+    #[serde(rename = "komandClockArmed")]
+    KomandClockArmed,
     #[serde(rename = "tests")]
     Tests { suite: String, path: Vec<String> },
     #[serde(rename = "agents")]
@@ -816,6 +826,9 @@ pub fn parse(raw: &str) -> ParsedTopic {
                     capability: cap.to_string(),
                 }
             }
+            // The exact leaf, and nothing under it: `Komand/Clock` alone, or
+            // anything below `Armed`, is a topic nobody declared and says so.
+            (Some("Clock"), Some("Armed"), None, _) => ParsedTopic::KomandClockArmed,
             _ => unknown,
         },
         // `APK.audio/Tests/{suite}` alone is the orchestrator's prefix and parses

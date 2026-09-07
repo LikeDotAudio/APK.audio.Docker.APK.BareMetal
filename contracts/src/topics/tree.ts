@@ -136,6 +136,43 @@ export const TOPIC_FAMILIES = {
     producer: 'komand-agent',
     consumers: ['browser widgets'],
   },
+  /**
+   * WHAT THE AGENT IS DOING, so that a restart does not forget it — the whole
+   * family, and it is one exact topic.
+   *
+   * `APK.audio/Komand/Clock/Armed` carries the controls that are reading the
+   * bench clock out loud. It is the agent's own state about itself, in the
+   * shape `agent_state` already uses on this bus: a conclusion that stays true
+   * while the process is down, so it is retained, and CLEARED with a
+   * zero-length retained publish the moment nothing is armed. A retained value
+   * that outlives the thing it describes is the mirror bug, six instances deep
+   * in this tree; the clear is what keeps this off that list.
+   *
+   * WHY THIS FAMILY HAD TO EXIST AT ALL. Arming is published on a `gui` topic,
+   * and KOMAND refuses to act on a RETAINED value there — that refusal is what
+   * stops a reconnect re-firing every panel's last position, `*RST` at every
+   * discovered instrument included. So the arming word is a command, it is
+   * gone the instant it is delivered, and an agent that restarts a second
+   * later has no way to learn it happened: `armed` was a `HashMap` in a stack
+   * frame and every tick box stayed ticked over a generator that had quietly
+   * stopped following the clock. This family is the state half, on a topic of
+   * its own, so nothing about `p.retain` on `gui` has to move. PLAN-736.01.
+   *
+   * PRODUCED AND CONSUMED BY ONE AGENT, which is why the payload is Rust-only
+   * (`contracts/rust/src/komand_clock.rs`) for the reason `agent_state` gives:
+   * every publisher and every reader of this topic is a Rust binary, and a
+   * zod schema with no TypeScript consumer is a second shape to keep in step
+   * for nobody. The arming WORD inside the document is carried opaquely — the
+   * vocabulary lives in `time_of_day.rs::read_arm` and is gated by
+   * `check.sh clocksync`, and restating it here would be its fifth statement.
+   */
+  komandClockArmed: {
+    pattern: 'APK.audio/Komand/Clock/Armed',
+    retain: 'retained-state',
+    payload: 'KomandClockArmed',
+    producer: 'komand-agent (mqtt.rs, on every arm and disarm)',
+    consumers: ['komand-agent itself, on connect'],
+  },
   komandMonitor: {
     pattern: 'APK.audio/Komand/monitor/{in|out}',
     retain: 'live-event',
@@ -200,7 +237,7 @@ export const TOPIC_FAMILIES = {
    * The whole family is ONE EXACT TOPIC. `APK.audio/Time/Mark` has no
    * variable segment and no sibling — measured, not assumed: the only
    * publisher is `APK:Softapps/TIME/NRC Time Signal/index.html`, the only
-   * subscriber is `APK:BareMetal/APK:audio:komand/src/mqtt.rs:183`, and both
+   * subscriber is `APK:BareMetal/APK:audio:komand/src/mqtt.rs`, and both
    * name that one string. It is declared as a leaf rather than as
    * `Time/{...path}` for the reason `capturePointSweep` is: a family with a
    * hole in it admits the next drift invisibly.
@@ -214,8 +251,13 @@ export const TOPIC_FAMILIES = {
    * broker that has one. Tidiness is not worth a stale mark nobody clears.
    *
    * retained-state, and MEASURED off the publisher rather than chosen:
-   * `index.html:644` passes `{ retain: true, qos: 0 }` and `:784` clears the
-   * topic with a zero-length retained publish when nothing is armed. The page
+   * `index.html` passes `{ retain: true, qos: 0 }` on the scheduling publish
+   * and clears the topic with a zero-length retained publish when nothing is
+   * armed. NO LINE NUMBER IS TYPED HERE, in this row or in this comment: the
+   * one that was drifted twelve lines and nothing re-read it (PLAN-724.01).
+   * `check_retain_class.py` resolves both call sites on every run and prints
+   * the live numbers, so the fact exists in a tool and does not need to exist
+   * in a literal that only rots. The page
    * states the reason in its own header — *"the useful question is 'when is
    * the next mark' asked by something that has just connected, and a message
    * that only exists at the moment it is sent cannot answer it."*
@@ -223,17 +265,18 @@ export const TOPIC_FAMILIES = {
    * THE RETAINED-MARK TRAP IS THE CONSUMER'S, and it is worth stating here
    * because the family declares the retain class. Two of the five payload
    * fields are INSTANTS (`nextMarkEpochMs`, `computedAt`) and a subscriber
-   * connecting an hour later is handed an hour-old one. `time_of_day.rs:15-20`
+   * connecting an hour later is handed an hour-old one. `time_of_day.rs`
    * reads `offsetMs` alone for exactly that reason: an offset is a measured
    * quantity rather than a moment, so a stale copy of it is still very nearly
-   * true. `payload: '-'` because that shape is stated in two docstrings and
-   * has never been written as a schema — see PLAN-656.01.
+   * true. That hazard, and the seven fields it applies to, are now a schema
+   * rather than two prose docstrings — `src/time-mark.ts`, PLAN-656.01, which
+   * also carries `disciplineOffsetMs()`, the rule above as code.
    */
   timeMark: {
     pattern: 'APK.audio/Time/Mark',
     retain: 'retained-state',
-    payload: '-',
-    producer: 'APK:Softapps/TIME/NRC Time Signal (index.html:632)',
+    payload: 'TimeMark',
+    producer: 'APK:Softapps/TIME/NRC Time Signal (index.html)',
     consumers: ['APK:BareMetal/APK:audio:komand (time_of_day.rs)'],
   },
   agents: {

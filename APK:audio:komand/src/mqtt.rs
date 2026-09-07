@@ -30,7 +30,7 @@ use apkaudio_contracts::topics::MQTT_DEFAULT_PORT;
 ///
 /// Mirrors the orchestrator's rule for its own Rescan/Clear triggers, so the
 /// whole system agrees on what counts as "the button was pressed".
-fn is_truthy_trigger(v: &serde_json::Value) -> bool {
+pub(crate) fn is_truthy_trigger(v: &serde_json::Value) -> bool {
     match v {
         serde_json::Value::Bool(b) => *b,
         serde_json::Value::Number(n) => n.as_f64().unwrap_or(0.0) != 0.0,
@@ -50,7 +50,7 @@ fn is_truthy_trigger(v: &serde_json::Value) -> bool {
 ///
 /// A control whose input the clock does not know is never armed (see the arming
 /// branch), so the `unwrap_or_default` below is unreachable rather than lenient.
-async fn send_time_of_day(
+pub(crate) async fn send_time_of_day(
     client: &AsyncClient,
     config: &Config,
     repo: &KomandRepository,
@@ -72,14 +72,6 @@ async fn send_time_of_day(
         obj.insert("value".to_string(), serde_json::Value::String(spoken));
     }
     verbs::set::handle(client, config, &message, repo).await;
-}
-
-/// One armed control: which tier it speaks on, the interval it last spoke in,
-/// and the message that armed it — replayed with a fresh value on every fire.
-struct ArmedControl {
-    tier: crate::time_of_day::Tier,
-    slot: i64,
-    msg: crate::models::IncomingMessage,
 }
 
 pub async fn start_mqtt_client(config: Config, repo: Arc<KomandRepository>) -> Result<(), Box<dyn std::error::Error>> {
@@ -194,6 +186,15 @@ pub async fn start_mqtt_client(config: Config, repo: Arc<KomandRepository>) -> R
     eprintln!("   📡 [KOMAND AGENT] Subscribing to instrument replies: {}", reply_filter);
     client.subscribe(reply_filter, QoS::AtMostOnce).await?;
 
+    // THE AGENT'S OWN RECORD OF WHAT IT WAS DOING, subscribed to before
+    // anything can arm: the broker replays it retained on connect, which is the
+    // only moment a restarted agent can learn what it was following. Its own
+    // publishes come back here too, and `adopt` drops what is already armed so
+    // a reconnect cannot re-fire at an instrument.
+    let armed_ledger_topic = apkaudio_contracts::topics::komand_clock_armed();
+    eprintln!("   🕰️  [KOMAND AGENT] Subscribing to the armed-clock ledger: {}", armed_ledger_topic);
+    client.subscribe(&armed_ledger_topic, QoS::AtLeastOnce).await?;
+
     // The bench's clock of record, for the TIME OF DAY preset — PLAN-458.01.
     // One more topic on a session that already holds one, and the only
     // subscriber `APK.audio/Time/Mark` has ever had.
@@ -208,11 +209,14 @@ pub async fn start_mqtt_client(config: Config, repo: Arc<KomandRepository>) -> R
     // topic that armed them. One entry per instrument, so two generators can
     // say the time at once and a third can stay on 1 kHz.
     //
-    // `slot` is the tier interval this entry last spoke in, seeded at the arming
-    // write. The tick below fires on a CHANGE of it rather than on a boundary
-    // instant, so a 15-minute tier cannot be missed by a free-running interval
-    // that drifted past :00 without ever landing on it — see `Tier::slot`.
-    let mut armed: HashMap<String, ArmedControl> = HashMap::new();
+    // IT IS WRITTEN DOWN NOW, and that is PLAN-736.01. This was a bare
+    // `HashMap` in this stack frame and nothing outlived the process: a KOMAND
+    // restart forgot every armed clock while every tick box stayed ticked, and
+    // the only symptom was a valid frequency that had stopped changing.
+    // `clock_ledger` publishes it retained on a topic of its own and reads it
+    // back at connect, so the retained-command refusal below does not have to
+    // move an inch to fix the forgetting.
+    let mut clocks = crate::clock_ledger::ClockLedger::new();
 
     // Last value seen on every GUI topic.
     //
@@ -241,19 +245,37 @@ pub async fn start_mqtt_client(config: Config, repo: Arc<KomandRepository>) -> R
     let mut ticker = tokio::time::interval(Duration::from_secs(1));
     ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
 
+    // WHEN THE RESTORE DECIDES. `Some` from the moment a ledger is adopted
+    // until the intents in it have been settled once; `None` at every other
+    // time, so this branch cannot spin. A retained tick box arriving inside the
+    // window is simply cached like every other GUI value and read when the
+    // window closes.
+    let mut settle_at: Option<tokio::time::Instant> = None;
+
     loop {
         let event = tokio::select! {
+            // The retained flood has landed. Decide every restored arm once,
+            // against a complete view of the tick boxes.
+            _ = tokio::time::sleep_until(settle_at.unwrap_or_else(tokio::time::Instant::now)),
+                if settle_at.is_some() =>
+            {
+                settle_at = None;
+                if crate::clock_ledger::restore_armed_clocks(&client, &config, &repo, &clock, &mut clocks,
+                                        &topic_configs, &topic_values).await {
+                    crate::clock_ledger::publish_armed_ledger(&client, &clocks).await;
+                }
+                if clocks.pending_count() > 0 {
+                    eprintln!("   🕰️  [KOMAND TIME] {} restored arm(s) name a control no panel has \
+                               declared yet — held until one does",
+                              clocks.pending_count());
+                }
+                continue;
+            }
             // Only while something is armed — an idle agent has no business
             // waking once a second.
-            _ = ticker.tick(), if !armed.is_empty() => {
-                let now = clock.micro_hz();
-                for entry in armed.values_mut() {
-                    let slot = entry.tier.slot(now);
-                    if slot == entry.slot {
-                        continue;
-                    }
-                    entry.slot = slot;
-                    send_time_of_day(&client, &config, &repo, &clock, &entry.msg, false).await;
+            _ = ticker.tick(), if !clocks.is_idle() => {
+                for msg in clocks.due(clock.micro_hz()) {
+                    send_time_of_day(&client, &config, &repo, &clock, &msg, false).await;
                 }
                 continue;
             }
@@ -277,6 +299,29 @@ pub async fn start_mqtt_client(config: Config, repo: Arc<KomandRepository>) -> R
                         eprintln!("   🕰️  [KOMAND TIME] discipline moved on mark {} — official clock is {}",
                                   clock.marks(),
                                   if clock.measured() { "measured against NRC" } else { "this host's own, unmeasured" });
+                    }
+                    continue;
+                }
+
+                // THE ARMED LEDGER, and like the mark above it is read BEFORE
+                // the retained guard because this one IS state — it is written
+                // retained on purpose, by this agent, and carries no command.
+                // Nothing here fires: it hands intents to `restore_armed_clocks`,
+                // which asks the operator's tick boxes before putting anything
+                // back on an instrument. PLAN-736.01.
+                if p.topic == armed_ledger_topic {
+                    let arms = apkaudio_contracts::komand_clock::ArmedLedger::read(&p.payload);
+                    let taken = clocks.adopt(arms);
+                    if taken > 0 {
+                        // NOT RESOLVED HERE. The tick boxes that get a veto are
+                        // retained too and are still arriving; deciding on a
+                        // half-delivered view of them is a coin toss. See
+                        // RESTORE_SETTLE.
+                        eprintln!("   🕰️  [KOMAND TIME] the ledger names {} control(s) that were \
+                                   following the clock — settling for {}s before re-arming",
+                                  taken, crate::clock_ledger::RESTORE_SETTLE.as_secs());
+                        settle_at = Some(tokio::time::Instant::now()
+                            + crate::clock_ledger::RESTORE_SETTLE);
                     }
                     continue;
                 }
@@ -354,6 +399,18 @@ pub async fn start_mqtt_client(config: Config, repo: Arc<KomandRepository>) -> R
                                     eprintln!("   📡 [KOMAND MQTT] ⮜ RX CONFIG: {}", p.topic);
                                     eprintln!("   💾 [KOMAND TRANSLATOR] Cached komand_handler for topic: {}", base_topic);
                                     topic_configs.insert(base_topic, komand);
+                                    // A panel opening is how an intent with no
+                                    // snapshot finally learns its instrument.
+                                    // Only once the settle has passed: before
+                                    // that the timer below owns the decision,
+                                    // and running it twice would race it.
+                                    if settle_at.is_none() && clocks.pending_count() > 0
+                                        && crate::clock_ledger::restore_armed_clocks(&client, &config, &repo, &clock,
+                                                                &mut clocks, &topic_configs,
+                                                                &topic_values).await
+                                    {
+                                        crate::clock_ledger::publish_armed_ledger(&client, &clocks).await;
+                                    }
                                 }
                                 Err(e) => {
                                     eprintln!("   ❌ [KOMAND TRANSLATOR] Failed to parse komand_handler on {}: {}", p.topic, e);
@@ -370,6 +427,7 @@ pub async fn start_mqtt_client(config: Config, repo: Arc<KomandRepository>) -> R
                                 .unwrap_or_else(|| parsed_json.clone());
                             topic_values.insert(p.topic.to_string(), stored);
                         }
+
 
                         // Execution Payload
                         if let Some(komand) = topic_configs.get(&p.topic) {
@@ -492,11 +550,13 @@ pub async fn start_mqtt_client(config: Config, repo: Arc<KomandRepository>) -> R
                                         // doubles the traffic on a shared GPIB bus
                                         // to confirm a number this agent computed.
                                         send_time_of_day(&client, &config, &repo, &clock, &msg, true).await;
-                                        armed.insert(p.topic.to_string(), ArmedControl {
-                                            tier,
-                                            slot: tier.slot(clock.micro_hz()),
-                                            msg,
-                                        });
+                                        clocks.arm(&p.topic, tier, clock.micro_hz(), msg);
+                                        // WRITTEN DOWN AT THE MOMENT IT IS
+                                        // TRUE. The arming word itself cannot
+                                        // be retained — that is the refusal
+                                        // above — so this is the only record
+                                        // that survives the process.
+                                        crate::clock_ledger::publish_armed_ledger(&client, &clocks).await;
                                         continue;
                                     }
                                     // DISARMED, AND NOTHING SENT. A checkbox has no
@@ -504,8 +564,9 @@ pub async fn start_mqtt_client(config: Config, repo: Arc<KomandRepository>) -> R
                                     // otherwise have to name a frequency, and the
                                     // instrument would go there.
                                     Some(crate::time_of_day::Arm::Off) => {
-                                        if armed.remove(&p.topic.to_string()).is_some() {
+                                        if clocks.disarm(&p.topic) {
                                             eprintln!("   🕰️  [KOMAND TIME] {} has stopped telling the time", p.topic);
+                                            crate::clock_ledger::publish_armed_ledger(&client, &clocks).await;
                                         }
                                         continue;
                                     }
@@ -516,8 +577,9 @@ pub async fn start_mqtt_client(config: Config, repo: Arc<KomandRepository>) -> R
                                     // mode somebody gets stuck in. That write then
                                     // goes on to be sent, which is the point of it.
                                     None => {
-                                        if armed.remove(&p.topic.to_string()).is_some() {
+                                        if clocks.disarm(&p.topic) {
                                             eprintln!("   🕰️  [KOMAND TIME] {} has stopped telling the time", p.topic);
+                                            crate::clock_ledger::publish_armed_ledger(&client, &clocks).await;
                                         }
                                     }
                                 }

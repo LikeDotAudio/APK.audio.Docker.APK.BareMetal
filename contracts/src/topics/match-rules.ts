@@ -87,6 +87,7 @@ export const MATCH_RULES: readonly MatchRule[] = [
   { kind: 'komandMonitor', segs: [{ lit: 'Komand' }, { lit: 'monitor' }, { oneOf: 'monitorDir', name: 'dir' }] },
   { kind: 'komandCmd', segs: [{ lit: 'Komand' }, { lit: 'cmd' }, { oneOf: 'komandVerb', name: 'verb' }, { rule: 'segment', name: 'deviceClass' }, { rule: 'segment', name: 'model' }] },
   { kind: 'komandState', segs: [{ lit: 'Komand' }, { lit: 'state' }, { rule: 'segment', name: 'deviceClass' }, { rule: 'segment', name: 'model' }, { rule: 'any', name: 'capability' }] },
+  { kind: 'komandClockArmed', segs: [{ lit: 'Komand' }, { lit: 'Clock' }, { lit: 'Armed' }] },
   // Its own top-level segment, like webrtcSignal above: nothing here can shadow
   // it and nothing it can shadow, so its position is documentation order.
   { kind: 'midi', segs: [{ lit: 'MIDI' }, { rule: 'segment', name: 'device' }, { oneOf: 'midiChannel', name: 'channel' }, { rule: 'segment', name: 'control' }] },

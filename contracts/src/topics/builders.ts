@@ -57,6 +57,7 @@ export type ParsedTopic =
   | { kind: 'komandCmd'; verb: KomandVerb; deviceClass: string; model: string }
   | { kind: 'komandState'; deviceClass: string; model: string; capability: string }
   | { kind: 'komandMonitor'; dir: MonitorDir }
+  | { kind: 'komandClockArmed' }
   | { kind: 'midi'; device: string; channel: MidiChannel; control: string }
   | { kind: 'tests'; suite: string; path: string[] }
   | { kind: 'timeMark' }
@@ -209,6 +210,16 @@ export const Topics = {
    */
   timeMark(): string {
     return `${ROOT}/Time/Mark`
+  },
+
+  /**
+   * What KOMAND is doing, so a restart does not forget it — the whole family,
+   * which is one exact topic. Retained, and cleared with a zero-length publish
+   * when nothing is armed; see tree.ts for why the arm could not simply be
+   * read back off the `gui` topic that set it.
+   */
+  komandClockArmed(): string {
+    return `${ROOT}/Komand/Clock/Armed`
   },
 
   /**
@@ -425,6 +436,11 @@ export const Topics = {
         }
         if (s2 === 'state' && s3 !== undefined && s4 !== undefined && s5 !== undefined && over.length === 0 && isSegment(s3) && isSegment(s4)) {
           return { kind: 'komandState', deviceClass: s3, model: s4, capability: s5 }
+        }
+        // The exact leaf, and nothing under it: `Komand/Clock` alone, or
+        // anything below `Armed`, is a topic nobody declared and says so.
+        if (s2 === 'Clock' && s3 === 'Armed' && s4 === undefined) {
+          return { kind: 'komandClockArmed' }
         }
         return unknown
       case 'Tests':

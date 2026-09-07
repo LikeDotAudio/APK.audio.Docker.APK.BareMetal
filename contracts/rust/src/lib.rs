@@ -58,6 +58,12 @@ pub mod agent_counters;
 /// disagrees with. See the module docs for what it deliberately does not move.
 pub mod agent_state;
 
+/// Which controls are reading the bench clock out loud, as the one retained
+/// document KOMAND reads back on connect. Here rather than in the agent for
+/// the reason `agent_state` is: the retain flag and the clear-on-empty are the
+/// contract, not the call site's to get right. PLAN-736.01.
+pub mod komand_clock;
+
 /// Every bare-metal item's `incoming/` and `outgoing/` landing spots.
 pub mod baremetal_io;
 

@@ -40,6 +40,7 @@ fn build(family: &str, args: &Value) -> Result<String, topics::TopicError> {
         "komandCmd" => topics::komand_cmd(s(args, "verb"), s(args, "deviceClass"), s(args, "model")),
         "komandState" => topics::komand_state(s(args, "deviceClass"), s(args, "model"), s(args, "capability")),
         "komandMonitor" => topics::komand_monitor(s(args, "dir")),
+        "komandClockArmed" => Ok(topics::komand_clock_armed()),
         "tests" => {
             let path: Vec<&str> = args["path"]
                 .as_array()

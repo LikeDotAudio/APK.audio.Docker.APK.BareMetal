@@ -21,6 +21,7 @@ mod converters;
 mod repository;
 mod readings;
 mod time_of_day;
+mod clock_ledger;
 mod tools;
 
 use clap::{Parser, Subcommand};

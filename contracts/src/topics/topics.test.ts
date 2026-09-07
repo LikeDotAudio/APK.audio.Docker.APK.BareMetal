@@ -63,6 +63,8 @@ function build(family: string, rawArgs: Record<string, string | string[]>): stri
       return Topics.midi.wildcard(args['device'])
     case 'timeMark':
       return Topics.timeMark()
+    case 'komandClockArmed':
+      return Topics.komandClockArmed()
     case 'discovery':
       return Topics.discovery(args as { protocol: string; deviceId: string })
     case 'discoveryWildcard':
