@@ -846,22 +846,41 @@ fn top_level_tab(category: &str) -> Option<(&'static str, &'static str)> {
 /// for a category, the group it came from is written down nowhere, so a later
 /// pass has no way to look it up. What IS still true is the shape: a directory
 /// named exactly after a category that is no longer grouped, sitting inside a
-/// group folder, is that category's leftover and nothing else. Case matters and
-/// is doing work here — `1_Lab_Instruments/PTP` is a VISA instrument type, and
-/// the promoted protocol category is `ptp`.
-fn clear_grouped_leftover(root: &Path, category: &str) {
+/// group folder, is that category's leftover and nothing else.
+///
+/// TWO NAMES, because the promotion leaves two folders behind. One is the
+/// category's own (`nmos`), from before it was promoted. The other is the
+/// TAB's (`NMOS`), written by a boot that read the promoted document's key back
+/// as a category name — the fault `category_for_document` now refuses, and this
+/// is what clears the ones already on a bench. Measured 2026-09-07: three of
+/// them, `NMOS`, `PTP` and `All_Discovered`, rewritten every boot.
+///
+/// CASE IS NOT FOLDED AND `live` IS THE GUARD. `1_Lab_Instruments/PTP` would be
+/// a real tab if the instrument knowledge base ever recognised a `PTP` type,
+/// and the promoted protocol category is `ptp`; a tab name that is also a live
+/// category is somebody's tab and is left alone.
+fn clear_grouped_leftover(root: &Path, category: &str, tab: &str, live: &BTreeSet<String>) {
+    let mut names = vec![category];
+    if tab != category && !live.contains(tab) {
+        names.push(tab);
+    }
     let Ok(entries) = std::fs::read_dir(out_dir(root)) else { return };
     for entry in entries.flatten() {
-        let stale = entry.path().join(category);
-        if !entry.path().is_dir() || !stale.is_dir() {
+        if !entry.path().is_dir() {
             continue;
         }
-        match std::fs::remove_dir_all(&stale) {
-            Ok(()) => println!(
-                "[discovered-gui] {category} is a top-level tab now — removed {}",
-                stale.display()
-            ),
-            Err(e) => println!("⚠️  [DISCOVERED-GUI] {} stayed behind: {e}", stale.display()),
+        for name in &names {
+            let stale = entry.path().join(name);
+            if !stale.is_dir() {
+                continue;
+            }
+            match std::fs::remove_dir_all(&stale) {
+                Ok(()) => println!(
+                    "[discovered-gui] {category} is a top-level tab now — removed {}",
+                    stale.display()
+                ),
+                Err(e) => println!("⚠️  [DISCOVERED-GUI] {} stayed behind: {e}", stale.display()),
+            }
         }
     }
 }
@@ -1182,25 +1201,72 @@ fn write_scan_panel(root: &Path, collected: &Collected, device_count: usize, sca
 
 const IDENTITY_FIELDS: [&str; 6] = ["resource", "addresses", "source", "host", "model", "device"];
 
+/// The category a panel document on disk is evidence of, or `None`.
+///
+/// A DOCUMENT KEY IS NOT A CATEGORY NAME, and reading it as one is how the
+/// discovery tree grew tabs nobody published. `write_panels` names a promoted
+/// category's document after its TAB — `nmos` is written to `0_NMOS/NMOS.json`
+/// under the key `NMOS` — so a reader that seeds `collected` straight from the
+/// key invents `NMOS`, which has no group, lands in the default group, is
+/// written to `1_Lab_Instruments/NMOS/NMOS.json`, and is read back as a
+/// category again on the next boot. Measured 2026-09-07: `NMOS` (4 rows beside
+/// the real one's 42), `PTP` and `All_Discovered` (15) each held a permanent
+/// ghost tab, and every boot rewrote all three.
+///
+/// The test is the writer's own placement rule run backwards: this document is
+/// evidence of category `c` exactly when `write_panels` would have written
+/// THIS PATH for `c`. That admits a VISA type the knowledge base recognised
+/// and `families.json` has never heard of — `group_for` gives it the default
+/// group and the path agrees — while refusing a key the writer would have
+/// filed somewhere else. `family_for_tab` is the one bridge between the two
+/// namespaces; see the argument there for why case is never folded to cross
+/// it.
+fn category_for_document(root: &Path, path: &Path, key: &str) -> Option<String> {
+    let placed = |category: &str| -> PathBuf {
+        match top_level_tab(category) {
+            Some((folder, doc)) => out_dir(root).join(folder).join(format!("{doc}.json")),
+            None => out_dir(root)
+                .join(group_for(category))
+                .join(category)
+                .join(format!("{category}.json")),
+        }
+    };
+    if placed(key) == path {
+        return Some(key.to_string());
+    }
+    match families::family_for_tab(key) {
+        Some(family) if placed(family) == path => Some(family.to_string()),
+        _ => None,
+    }
+}
+
 /// Seed `state.collected` from an earlier run's panels. A row with none of
 /// `IDENTITY_FIELDS` is DROPPED and counted, never keyed on its own position:
 /// that named 54 rows `dev_<n>` and put them in `bench.json` (PLAN-207.01).
+///
+/// A document whose key does not resolve to a category is dropped and named,
+/// never seeded — see `category_for_document`.
 pub fn load_snapshots_from_disk(root: &Path, state: &mut State) {
     let dir = out_dir(root);
     if !dir.is_dir() { return; }
 
-    fn walk_dir(path: &Path, state: &mut State, dropped: &mut usize) {
+    fn walk_dir(root: &Path, path: &Path, state: &mut State, dropped: &mut usize, ghosts: &mut Vec<String>) {
         if let Ok(entries) = std::fs::read_dir(path) {
             for entry in entries.flatten() {
                 let p = entry.path();
                 if p.is_dir() {
-                    walk_dir(&p, state, dropped);
+                    walk_dir(root, &p, state, dropped, ghosts);
                 } else if p.extension().and_then(|s| s.to_str()) == Some("json") {
                     if let Ok(content) = std::fs::read_to_string(&p) {
                         if let Ok(doc) = serde_json::from_str::<serde_json::Value>(&content) {
                             if let Some(obj) = doc.as_object() {
-                                for (cat, val) in obj {
-                                    if cat == "Device_Scan" { continue; }
+                                for (key, val) in obj {
+                                    if key == "Device_Scan" { continue; }
+                                    let Some(cat) = category_for_document(root, &p, key) else {
+                                        ghosts.push(format!("{} names '{key}'", p.display()));
+                                        continue;
+                                    };
+                                    let cat = &cat;
                                     if let Some(blocks) = val.get("blocks").and_then(|b| b.as_object()) {
                                         for (_blk_name, blk_val) in blocks {
                                             if let Some(data) = blk_val.get("data").and_then(|d| d.as_array()) {
@@ -1231,8 +1297,12 @@ pub fn load_snapshots_from_disk(root: &Path, state: &mut State) {
     }
 
     let mut dropped = 0usize;
-    walk_dir(&dir, state, &mut dropped);
+    let mut ghosts = Vec::new();
+    walk_dir(root, &dir, state, &mut dropped, &mut ghosts);
     println!("[discovered-gui] loaded snapshots from disk: {} category(ies), {dropped} address-less row(s) dropped", state.collected.len());
+    for ghost in &ghosts {
+        println!("⚠️  [DISCOVERED-GUI] not a category, not seeded: {ghost}");
+    }
 }
 
 /// The headers of the `Agent` block — one row per fact the agent published.
@@ -1481,7 +1551,7 @@ pub fn write_panels(
         let blocks = collected.get(category).unwrap_or(&empty);
         let (folder, doc_name, cat_dir) = match top_level_tab(category) {
             Some((folder, doc_name)) => {
-                clear_grouped_leftover(root, category);
+                clear_grouped_leftover(root, category, doc_name, &categories);
                 (folder, doc_name.to_string(), out_dir(root).join(folder))
             }
             None => {

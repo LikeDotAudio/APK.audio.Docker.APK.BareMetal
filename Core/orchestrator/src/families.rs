@@ -149,6 +149,31 @@ impl Registry {
             .map(|(folder, name)| (folder.as_str(), name.as_str()))
     }
 
+    /// The promoted tab a category is DRAWN under, inverted back to the family.
+    ///
+    /// `write_panels` names a promoted category's document after its tab rather
+    /// than after itself — `nmos` is written to `0_NMOS/NMOS.json` with `NMOS`
+    /// as the document's one top-level key — and `load_snapshots_from_disk`
+    /// reads that key back as a category name. Without this inverse the reader
+    /// MANUFACTURES a category no agent ever published, and it is self-feeding:
+    /// the invented `NMOS` has no group of its own, so it lands in the default
+    /// group, gets written to `1_Lab_Instruments/NMOS/NMOS.json`, and is read
+    /// back again on the next boot. Measured 2026-09-07 — `NMOS`, `PTP` and
+    /// `All_Discovered` each had a permanent second tab holding a stale subset
+    /// of the real one's rows (4 of 42 for NMOS), and `check.sh deviceguis`
+    /// reported the ghost as a device family with no console.
+    ///
+    /// A DISPLAY NAME AND A CATEGORY ARE DIFFERENT NAMESPACES and this is the
+    /// only bridge between them. Do not fold case to cross it: `PTP` as a VISA
+    /// instrument type and `ptp` as a protocol family are two different things
+    /// that may both exist, and a fold would silently merge them.
+    fn family_for_tab(&self, tab: &str) -> Option<&str> {
+        self.families.iter().find_map(|(family, f)| match &f.top_level_tab {
+            Some((_, name)) if name == tab => Some(family.as_str()),
+            _ => None,
+        })
+    }
+
     /// The protocol half of the always-present set. The instrument half is read
     /// from the panel-template manifest by `discovered::always_present`.
     fn always_present_protocols(&self) -> BTreeSet<String> {
@@ -182,6 +207,10 @@ pub(crate) fn top_level_tab(category: &str) -> Option<(&'static str, &'static st
 
 pub(crate) fn always_present_protocols() -> BTreeSet<String> {
     registry().always_present_protocols()
+}
+
+pub(crate) fn family_for_tab(tab: &str) -> Option<&'static str> {
+    registry().family_for_tab(tab)
 }
 
 #[cfg(test)]

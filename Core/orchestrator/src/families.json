@@ -18,6 +18,28 @@
   "default_family": "visa",
   "default_group": "1_Lab_Instruments",
 
+  "_why_default_family": [
+    "IT IS A COLUMN DEFAULT AND NEVER A CONSOLE DEFAULT, and reading it as the",
+    "second is what PLAN-689.01 was carved over. `family_of` answers ONE question",
+    "-- which column order does this category's table follow -- and `visa` is the",
+    "right answer for every instrument type the knowledge base recognises at scan",
+    "time, which is why the default exists at all.",
+    "",
+    "Measured 2026-09-07 against the discovery snapshot: 13 of 24 categories",
+    "resolve here. Eleven are VISA instrument types (DMM, Oscilloscope, Load...)",
+    "and every one of them draws its console by NAMING a panel template in",
+    "`Instruments:VISA/manifest.json`, never through this default. One is the",
+    "`all_discovered` roll-up, which is a union rather than a family and has no",
+    "console by design. So authoring a `visa/` console template would be a panel",
+    "nothing ever opens, and failing generation on a fall-through would fail on",
+    "thirteen categories that are all drawn correctly today.",
+    "",
+    "A category that names no template and whose family names no template has NO",
+    "CONSOLE, and that is reported rather than defaulted -- `check.sh deviceguis`",
+    "is the report. There is deliberately no console fallback here to make it",
+    "quiet."
+  ],
+
   "_why_default_group": [
     "Lab instruments are the DEFAULT rather than an explicit list, because VISA",
     "categories come from the instrument knowledge base at scan time -- DMM,",

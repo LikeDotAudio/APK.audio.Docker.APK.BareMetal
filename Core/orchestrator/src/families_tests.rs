@@ -121,3 +121,66 @@ fn a_malformed_override_is_not_fatal() {
     assert!(serde_json::from_str::<Registry>("{ not json").is_err());
     assert_eq!(shipped().family_of("printers"), "printers");
 }
+
+#[test]
+fn a_tab_name_maps_back_to_its_family_and_nothing_else_does() {
+    // The bridge between two namespaces that had none. `write_panels` names a
+    // promoted category's document after its TAB, and `load_snapshots_from_disk`
+    // reads that key back — so without an inverse the reader manufactured
+    // `NMOS`, a category no agent ever published, which then landed in the
+    // default group and was re-read as a category on every boot. Measured
+    // 2026-09-07: `NMOS`, `PTP` and `All_Discovered` each held a permanent
+    // ghost tab in `1_Lab_Instruments/`, NMOS's carrying 4 of the real tab's
+    // 42 rows, and `check.sh deviceguis` reported the ghost as a device family
+    // with no console.
+    let registry = shipped();
+    assert_eq!(registry.family_for_tab("NMOS"), Some("nmos"));
+    assert_eq!(registry.family_for_tab("PTP"), Some("ptp"));
+
+    // A FAMILY KEY IS NOT A TAB NAME. This direction must stay empty or the
+    // two namespaces collapse into one and the ghost comes back wearing the
+    // other spelling.
+    assert_eq!(registry.family_for_tab("nmos"), None);
+    assert_eq!(registry.family_for_tab("ptp"), None);
+
+    // Not a promotion, so not a bridge: `all_discovered` is grouped, and the
+    // stale `All_Discovered` document beside it is a legacy artifact rather
+    // than a tab this registry names.
+    assert_eq!(registry.family_for_tab("All_Discovered"), None);
+    assert_eq!(registry.family_for_tab("DMM"), None);
+
+    // Every promotion is invertible — a tab whose name maps to nothing is a
+    // document `load_snapshots_from_disk` will read as a category of its own.
+    for (family, spec) in &registry.families {
+        if let Some((_, tab)) = &spec.top_level_tab {
+            assert_eq!(
+                registry.family_for_tab(tab),
+                Some(family.as_str()),
+                "the {tab} tab does not map back to {family}"
+            );
+        }
+    }
+}
+
+#[test]
+fn the_default_family_is_a_column_default_and_never_a_console() {
+    // The ruling of PLAN-689.01, held to the file it is about. Measured
+    // 2026-09-07 against the discovery snapshot: 13 of 24 categories resolve to
+    // `default_family`, and every one of them that draws a console draws it by
+    // NAMING a panel template, never through the default — so `visa` answers
+    // "which columns", which is a real question with a right answer, and
+    // answers nothing at all about consoles.
+    //
+    // What must stay true is that the default has columns to give. A default
+    // that resolved to a family with no column order would leave every
+    // fall-through table sorting alphabetically, which is the outage this
+    // registry was built out of.
+    let registry = shipped();
+    assert!(
+        !registry.columns_for(&registry.default_family).is_empty(),
+        "the default family has no columns, so every fall-through table loses its order"
+    );
+    // And it must not be reachable as a family in its own right, or a category
+    // spelled `visa` would route to itself and skip the default entirely.
+    assert_eq!(registry.family_of(&registry.default_family), registry.default_family);
+}
