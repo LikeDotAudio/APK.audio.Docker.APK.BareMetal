@@ -34,6 +34,7 @@ import { AgentHeartbeatSchema, LegacyFailoverHeartbeatV0Schema } from './heartbe
 import { deviceIdFor, fnv1a64 } from './identity.js'
 import { TOPIC_FAMILIES } from './topics/tree.js'
 import { fromUnixSeconds, timeOfDayHz, timeOfDayMicroHz } from './time.js'
+import { TimeMarkSchema, disciplineOffsetMs } from './time-mark.js'
 
 const VECTORS_DIR = join(dirname(fileURLToPath(import.meta.url)), '../vectors')
 
@@ -70,6 +71,7 @@ suite('DeviceRecord', DeviceRecordSchema, LegacyVisaRecordV0Schema)
 suite('ControlValue', ControlValueSchema, LegacyControlValueV0Schema)
 suite('AgentCounters', AgentCountersSchema)
 suite('BareMetalTelemetry', BareMetalTelemetrySchema)
+suite('TimeMark', TimeMarkSchema)
 
 describe('BareMetalTelemetry columns', () => {
   /**
@@ -99,6 +101,42 @@ describe('BareMetalTelemetry columns', () => {
     for (const family of ['bareMetal', 'bareMetalCommand', 'bareMetalStream'] as const) {
       expect(TOPIC_FAMILIES[family].payload).toBe('-')
     }
+  })
+})
+
+describe('TimeMark — the retained-instant rule', () => {
+  /**
+   * The rule `time_of_day.rs` states in prose, asserted here rather than
+   * described: an unmeasured mark is not a discipline, and the offset a
+   * consumer takes from it must be absent rather than zero. A reader that
+   * coerces `null` to `0` has silently promoted its own clock to the reference,
+   * which is the failure this whole payload exists to make visible.
+   */
+  it('hands back no offset at all when nothing was ever measured', () => {
+    const unmeasured = TimeMarkSchema.parse({
+      nextMarkEpochMs: 1788698940000,
+      offsetMs: null,
+      delayMs: null,
+      silenceSeconds: 10,
+      computedAt: 1788698912345,
+      measured: false,
+      source: 'APK:Softapps/TIME/NRC Time Signal',
+    })
+    expect(disciplineOffsetMs(unmeasured)).toBeNull()
+    expect(disciplineOffsetMs(unmeasured)).not.toBe(0)
+  })
+
+  it('hands back the offset, half-integer and all, when it was', () => {
+    const measured = TimeMarkSchema.parse({
+      nextMarkEpochMs: 1788698940000,
+      offsetMs: -37.5,
+      delayMs: 4,
+      silenceSeconds: 10,
+      computedAt: 1788698912345.5,
+      measured: true,
+      source: 'APK:Softapps/TIME/NRC Time Signal',
+    })
+    expect(disciplineOffsetMs(measured)).toBe(-37.5)
   })
 })
 
