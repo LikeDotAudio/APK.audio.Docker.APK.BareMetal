@@ -46,6 +46,24 @@
 //! gets the id only when it fits: NetBox allows many nulls there and exactly
 //! one of any value, so a null is safe and a truncation would not be.
 //!
+//! ## An accepted PATCH is not an applied one
+//!
+//! Every write here is CONFIRMED against what NetBox answers, and the outcome
+//! is decided by that answer rather than by the status code. A 2xx says the
+//! request was well-formed; it does not say the value moved. Django REST
+//! Framework drops a read-only or unrecognised key out of `validated_data`
+//! **silently** — no error, no field named, 200 OK — so `site` can be patched
+//! on a device that is still standing in the site it started in, and a caller
+//! reading only the status would count that as `updated` and go quiet.
+//!
+//! So [`Writer::confirm`] re-reads the fields the PATCH asked to move and
+//! insists the OLD value is gone. It costs no extra request in the normal
+//! case: NetBox serialises the SAVED instance into its own reply, so the echo
+//! is the database. Only a 204 with no body sends a second GET. A field that
+//! did not move is [`Outcome::Refused`] with a line naming what it was, what
+//! was asked for, and what it holds now — three different problems, and the
+//! difference between "the write was ignored" and "something else set it".
+//!
 //! ## What it will not do
 //!
 //! It does not DELETE, and it does not clear a field a human filled in. A
@@ -467,7 +485,11 @@ impl Writer {
         let Some(id) = id else {
             return Err(Error::Failed("an existing device answered no id".into()));
         };
-        self.patch(&format!("dcim/devices/{id}/"), &Value::Object(changes))?;
+        let echoed = self.patch(&format!("dcim/devices/{id}/"), &Value::Object(changes.clone()))?;
+        // The header's reason: a 200 is not a change. This is the only place
+        // that can tell them apart, because it is the only place still holding
+        // the row as it stood before the write.
+        self.confirm(id, row, &changes, echoed)?;
         Ok(Wrote {
             device_id: device_id.to_string(),
             outcome: Outcome::Updated,
@@ -501,9 +523,99 @@ impl Writer {
             .ok_or_else(|| Error::Failed(format!("{path} accepted the write and answered no id")))
     }
 
-    /// PATCH, for the fields that drifted.
-    fn patch(&self, path: &str, body: &Value) -> Result<(), Error> {
-        self.write.send("PATCH", path, body).map(|_| ())
+    /// PATCH, for the fields that drifted, answering what NetBox now holds.
+    ///
+    /// THE ANSWER IS THE POINT and it used to be thrown away — `.map(|_| ())`
+    /// reduced a saved instance to "no error", which is how an ignored write
+    /// and an applied one became the same outcome. [`Writer::confirm`] is what
+    /// reads it.
+    fn patch(&self, path: &str, body: &Value) -> Result<Value, Error> {
+        self.write.send("PATCH", path, body)
+    }
+
+    /// Prove the PATCH moved what it asked to move, or fail naming the field.
+    ///
+    /// `echoed` is NetBox's own answer to the write. DRF serialises the
+    /// instance AFTER saving it, so an object here is the database rather than
+    /// a repeat of the request, and no second request is worth making. A
+    /// `Null` is the 204 case `api::Client::send` documents — nothing was
+    /// echoed, so the row is re-read before anything is claimed about it.
+    ///
+    /// A CONFIRMED FIELD IS ONE WHOSE OLD VALUE IS GONE, which is the check a
+    /// status code cannot be. `drift` is reused rather than a second
+    /// comparison written: the rule for "does this row already agree" and the
+    /// rule for "did this row come to agree" must be the same rule, or a
+    /// nested reference compared two ways would confirm a write that a later
+    /// tick then re-sends for ever.
+    fn confirm(
+        &self,
+        id: u64,
+        was: &Value,
+        asked: &Map<String, Value>,
+        echoed: Value,
+    ) -> Result<(), Error> {
+        let now = match echoed {
+            Value::Object(_) => echoed,
+            _ => self.read.get(&format!("dcim/devices/{id}/"), &[])?,
+        };
+        let missed = unlanded(was, asked, &now);
+        if missed.is_empty() {
+            return Ok(());
+        }
+        Err(Error::Failed(format!(
+            "NetBox answered the PATCH on dcim/devices/{id}/ without applying it — {}",
+            missed.join("; ")
+        )))
+    }
+}
+
+/// The fields a PATCH asked for and NetBox is still not holding, said in full.
+///
+/// THREE VALUES AND NOT TWO. "It did not change" and "it changed to something
+/// else" are different faults with different next steps — the first is a
+/// serializer dropping a key it will not take, the second is another writer or
+/// a NetBox-side rule overruling this one — and a line that named only the
+/// wanted value would leave a reader unable to tell which they had.
+fn unlanded(was: &Value, asked: &Map<String, Value>, now: &Value) -> Vec<String> {
+    drift(now, asked)
+        .keys()
+        .map(|key| {
+            let before = shown(was.get(key));
+            let after = shown(now.get(key));
+            let wanted = shown(asked.get(key));
+            if before == after {
+                format!("{key}: asked for {wanted} and it still holds {before}")
+            } else {
+                format!("{key}: was {before}, asked for {wanted}, and it now holds {after}")
+            }
+        })
+        .collect()
+}
+
+/// One field value as a person reads it back off a device page.
+///
+/// A nested reference prints its id AND its display name, because the id is
+/// what was sent and the name is what the operator recognises — a line saying
+/// only `3` cannot be checked against the site somebody meant.
+fn shown(value: Option<&Value>) -> String {
+    match value {
+        None | Some(Value::Null) => "nothing".to_string(),
+        Some(Value::Object(object)) => {
+            let id = object
+                .get("id")
+                .map(ToString::to_string)
+                .unwrap_or_else(|| "?".to_string());
+            match object
+                .get("display")
+                .or_else(|| object.get("name"))
+                .and_then(Value::as_str)
+            {
+                Some(name) => format!("{id} ({name})"),
+                None => id,
+            }
+        }
+        Some(Value::String(text)) => format!("{text:?}"),
+        Some(other) => other.to_string(),
     }
 }
 
@@ -785,6 +897,69 @@ mod tests {
             .expect("a pending rehearsal reaches no socket");
         assert_eq!(wrote.outcome, Outcome::Created);
         assert_eq!(wrote.id, None);
+    }
+
+    /// A PATCH NetBox accepted and did not apply is caught, and named.
+    ///
+    /// THE DEFECT THIS PINS. `patch` used to be `.map(|_| ())` — the outcome
+    /// was `updated` on the strength of a 200, and DRF answers 200 after
+    /// silently dropping a key it will not write. So a device moved to another
+    /// site could be reported as moved while standing where it was, every
+    /// tick, for ever.
+    #[test]
+    fn a_patch_that_moved_nothing_is_not_an_update() {
+        let was = json!({ "name": "visa:x", "site": { "id": 1, "display": "Bench A" } });
+        let mut asked = Map::new();
+        asked.insert("site".into(), json!(3));
+
+        // NetBox echoes the device it saved, and it is still in site 1.
+        let missed = unlanded(&was, &asked, &was);
+        assert_eq!(missed.len(), 1);
+        assert!(missed[0].contains("site"), "{missed:?}");
+        assert!(missed[0].contains("still holds 1 (Bench A)"), "{missed:?}");
+        assert!(missed[0].contains("asked for 3"), "{missed:?}");
+    }
+
+    /// A PATCH that landed says nothing at all — the old value is gone.
+    #[test]
+    fn a_patch_that_landed_is_confirmed_silently() {
+        let was = json!({ "name": "visa:x", "site": { "id": 1, "display": "Bench A" } });
+        let now = json!({ "name": "visa:x", "site": { "id": 3, "display": "Rack Room" } });
+        let mut asked = Map::new();
+        asked.insert("site".into(), json!(3));
+        assert!(unlanded(&was, &asked, &now).is_empty());
+    }
+
+    /// A field that moved somewhere OTHER than where it was sent reads as its
+    /// own fault, not as "unchanged" — a second writer, or a NetBox-side rule.
+    #[test]
+    fn a_field_overruled_by_netbox_says_all_three_values() {
+        let was = json!({ "site": { "id": 1, "display": "Bench A" } });
+        let now = json!({ "site": { "id": 7, "display": "Storage" } });
+        let mut asked = Map::new();
+        asked.insert("site".into(), json!(3));
+        let missed = unlanded(&was, &asked, &now);
+        assert_eq!(missed.len(), 1);
+        assert!(missed[0].contains("was 1 (Bench A)"), "{missed:?}");
+        assert!(missed[0].contains("asked for 3"), "{missed:?}");
+        assert!(missed[0].contains("now holds 7 (Storage)"), "{missed:?}");
+    }
+
+    /// A scalar field is confirmed the same way a reference is, and a field
+    /// NetBox does not hold at all is `nothing` rather than an empty string.
+    #[test]
+    fn a_dropped_scalar_field_is_caught_too() {
+        let was = json!({ "serial": "US36012345" });
+        let now = json!({ "serial": "US36012345" });
+        let mut asked = Map::new();
+        asked.insert("serial".into(), json!("US99999999"));
+        asked.insert("asset_tag".into(), json!("visa:x"));
+        let missed = unlanded(&was, &asked, &now);
+        assert_eq!(missed.len(), 2);
+        let said = missed.join(" | ");
+        assert!(said.contains("still holds \"US36012345\""), "{said}");
+        assert!(said.contains("asset_tag"), "{said}");
+        assert!(said.contains("nothing"), "{said}");
     }
 
     /// `text` never turns a missing field into the word "null".
