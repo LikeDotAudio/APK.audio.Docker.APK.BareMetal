@@ -29,26 +29,45 @@
 //! IS-04 Query **WebSocket subscription** are here — the last of them landed as
 //! PLAN-319.01 step 4, which is where a controller stops being a script.
 //!
-//! What is still absent is the AMWA testing FACADE: `IS-04-04` does not read an
-//! API and grade the answers the way `IS-04-01` grades a node — it stands up
-//! mock nodes and DRIVES a controller under test, reaching it through a facade
-//! on `:5001` that asks questions and expects the controller to perform them.
-//! Until that exists nothing can grade this crate. So `subscriber`, not
-//! `complete`: the reading and the routing are real and the crate has never been
-//! measured against the suite that would say so.
+//! The AMWA testing FACADE is here too, as `facade.rs` — `IS-04-04` does not
+//! read an API and grade the answers the way `IS-04-01` grades a node. It
+//! stands up its own mock registry and mock node and DRIVES a controller under
+//! test, reaching it through a facade that asks questions in prose and expects
+//! the controller to perform them. That is the surface this crate is graded
+//! through, and it is what `subscriber` was waiting on.
+//!
+//! # The number, and the one test that did not run
+//!
+//! `IS-04-04` against this crate, three consecutive runs on 2026-09-07:
+//! **test_02, test_03, test_04 and test_05 all Pass; test_01 Disabled.** Every
+//! answer was computed from a live Query API read — see `facade.rs` on why it
+//! must be, and on what it declines rather than guess.
+//!
+//! **test_01 is the one that did not run, and it is a real gap rather than a
+//! configuration convenience.** It grades whether the controller finds the
+//! registry by unicast DNS-SD, and `conf/UserConfig.py` on this bench turns
+//! DNS-SD off — for a stated reason, that the suite would otherwise grade a
+//! registry it created itself. Nothing here browses DNS-SD in any case: mDNS
+//! discovery is the sibling `apkaudio-nmos`'s job and unicast DNS-SD is
+//! neither crate's. So `controller` is the honest word and it carries an
+//! asterisk: this one is driven to a registry it is told about, and cannot yet
+//! find one on its own.
 
 pub mod connection;
+pub mod facade;
 pub mod query;
 pub mod registry_agent;
 pub mod subscription;
 
 pub use registry_agent::run_registry_agent;
 
-/// Implementation state. Read paths, connection management and the Query
-/// WebSocket subscription are real; the AMWA testing facade is not, so nothing
-/// has graded any of it. Deliberately not the word "complete" — the same
-/// discipline `apkaudio-nmos::STATUS` keeps.
-pub const STATUS: &str = "subscriber";
+/// Implementation state. Read paths, connection management, the Query
+/// WebSocket subscription and the AMWA testing facade are all real, and
+/// `IS-04-04` has now graded them — four of its five tests Pass and the fifth
+/// is Disabled because it wants unicast DNS-SD, which this crate does not do.
+/// Deliberately still not the word "complete" — the same discipline
+/// `apkaudio-nmos::STATUS` keeps. PLAN-319.01.
+pub const STATUS: &str = "controller";
 
 /// Everything that can go wrong reaching an NMOS API, as one type.
 ///
