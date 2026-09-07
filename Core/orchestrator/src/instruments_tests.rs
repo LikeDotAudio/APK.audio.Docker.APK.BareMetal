@@ -720,3 +720,87 @@ fn template_key_order_becomes_tab_order() {
     let keys: Vec<&String> = doc.as_object().unwrap().keys().collect();
     assert_eq!(keys, vec!["zulu", "alpha"], "key order was not preserved");
 }
+
+/// The stamps are the device list, and this is what makes the offline rebuild
+/// trustworthy enough to land a ~110-file generated diff from.
+///
+/// `write_stamp` records all four `Device` fields beside every generated
+/// folder, so `devices_from_stamps` is the exact inverse of the write that
+/// produced them. Build a tree from a canned slice, walk the stamps back, and
+/// the recovered list must equal the input — otherwise `--rebuild-consoles`
+/// would silently produce a DIFFERENT tree than the one on disk. PLAN-566.01.
+#[test]
+fn the_console_stamps_round_trip_back_into_the_device_list() {
+    let temporary = std::env::temp_dir().join(format!("oa-roundtrip-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&temporary);
+    std::fs::create_dir_all(temporary.join("APK:FrontEnd").join("Gui_Frames")).unwrap();
+    stage_baremetal(&temporary);
+
+    let wanted = vec![cast_device(), device("66104A", "TCPIP::44.44.44.111::gpib7,4::INSTR")];
+    let (_, built) = build(&temporary, &wanted);
+    assert_eq!(built, wanted.len(), "not every canned device got a console");
+
+    let recovered = devices_from_stamps(&temporary);
+    let key = |d: &Device| {
+        (d.dtype.clone(), d.model.clone(), d.resource.clone(), d.write_topic.clone())
+    };
+    let mut expected: Vec<_> = wanted.iter().map(key).collect();
+    let mut actual: Vec<_> = recovered.iter().map(key).collect();
+    expected.sort();
+    actual.sort();
+    assert_eq!(
+        actual, expected,
+        "the stamps did not read back as the devices that wrote them",
+    );
+
+    // A second build from the RECOVERED list must reproduce the same tree —
+    // that is the property `--rebuild-consoles` actually relies on, and it is
+    // stronger than the field comparison above.
+    let before = console_tree_fingerprint(&temporary);
+    let (_, rebuilt) = build(&temporary, &recovered);
+    assert_eq!(rebuilt, wanted.len());
+    assert_eq!(
+        console_tree_fingerprint(&temporary),
+        before,
+        "a rebuild from the stamps did not reproduce the tree byte-for-byte",
+    );
+
+    let _ = std::fs::remove_dir_all(&temporary);
+}
+
+/// Every path and byte under the console tree, so two builds can be compared
+/// as trees rather than as counts. A count is equal when a panel moved.
+fn console_tree_fingerprint(root: &Path) -> Vec<(String, Vec<u8>)> {
+    let out = crate::frontend_root(root).join("Gui_Frames").join(CONSOLE_TREE);
+    let mut all = Vec::new();
+    for entry in walkdir::WalkDir::new(&out).into_iter().flatten() {
+        if !entry.file_type().is_file() {
+            continue;
+        }
+        let rel = entry.path().strip_prefix(&out).unwrap().to_string_lossy().into_owned();
+        all.push((rel, std::fs::read(entry.path()).unwrap_or_default()));
+    }
+    all.sort();
+    all
+}
+
+/// The refusal is the whole safety of the flag: `build` prunes stamped folders
+/// this pass did not produce, so a rebuild from an empty list would DELETE the
+/// console tree rather than leave it alone.
+#[test]
+fn rebuilding_from_no_stamps_refuses_rather_than_pruning() {
+    let temporary = std::env::temp_dir().join(format!("oa-norebuild-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&temporary);
+    std::fs::create_dir_all(temporary.join("APK:FrontEnd").join("Gui_Frames")).unwrap();
+    stage_baremetal(&temporary);
+
+    assert!(devices_from_stamps(&temporary).is_empty());
+    let refused = rebuild_from_stamps(&temporary);
+    assert!(refused.is_err(), "an empty stamp walk must refuse, not rebuild");
+    assert!(
+        refused.unwrap_err().contains("refusing to rebuild"),
+        "the refusal must say why, so the operator does not reach for --force",
+    );
+
+    let _ = std::fs::remove_dir_all(&temporary);
+}

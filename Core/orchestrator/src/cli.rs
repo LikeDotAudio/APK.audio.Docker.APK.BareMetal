@@ -146,6 +146,30 @@ pub struct Args {
     /// automatically would leave the working tree permanently dirty.
     #[arg(long, help = "Rewrite the static FrontEnd/api snapshots and exit.")]
     pub write_api_snapshot: bool,
+
+    /// Rebuild `FrontEnd/Gui_Frames/7_Device_Consoles/` from the stamps already
+    /// on disk, then exit. NO BROKER, NO MIRROR, NO SCAN.
+    ///
+    /// The console tree is tracked generated data whose only writer used to be
+    /// `Discovered::build()`, off a settled retained-MQTT mirror — so a one-line
+    /// edit to a console template was unlandable with the rig down, because the
+    /// ~110-file generated diff it implies could not be produced. It never
+    /// needed the bus: `instruments::build` is a pure function of a `&[Device]`,
+    /// and every generated folder carries a `.generated-by-apkaudio` stamp
+    /// holding exactly the four `Device` fields. This flag reads them back.
+    ///
+    /// It REFUSES to run when the walk finds no stamps. `build` prunes stamped
+    /// folders it did not produce, so a rebuild from an empty list deletes the
+    /// tree instead of leaving it alone — which is the accident this exists to
+    /// avoid, not one to reproduce more conveniently. PLAN-566.01.
+    ///
+    /// This is NOT `--write-api-snapshot`: that one writes `FrontEnd/api/tree.json`
+    /// and `api/grabbag` and never touches a console.
+    #[arg(
+        long,
+        help = "Rebuild Gui_Frames/7_Device_Consoles from the on-disk device stamps and exit — no broker."
+    )]
+    pub rebuild_consoles: bool,
 }
 
 /// Parse, and remember WHETHER THE OPERATOR SAID so.
@@ -220,5 +244,22 @@ mod public_first_flag_tests {
         ]);
         assert_eq!(args.public_host.as_deref(), Some("test.mosquitto.org"));
         assert_eq!(args.public_port, 1884);
+    }
+
+    /// The two exit-early generators are DIFFERENT generators. `--write-api-snapshot`
+    /// writes `FrontEnd/api/`; `--rebuild-consoles` writes the console tree. Reading
+    /// one as the other is how PLAN-386.01 stayed blocked with a flag on the shelf.
+    #[test]
+    fn rebuilding_the_consoles_is_not_writing_the_api_snapshot() {
+        let plain = Args::parse_from(["apkaudio-orchestrator"]);
+        assert!(!plain.rebuild_consoles);
+        assert!(!plain.write_api_snapshot);
+
+        let rebuild = Args::parse_from(["apkaudio-orchestrator", "--rebuild-consoles"]);
+        assert!(rebuild.rebuild_consoles);
+        assert!(!rebuild.write_api_snapshot, "--rebuild-consoles must not imply the api snapshot");
+
+        let snapshot = Args::parse_from(["apkaudio-orchestrator", "--write-api-snapshot"]);
+        assert!(!snapshot.rebuild_consoles, "--write-api-snapshot must not rebuild consoles");
     }
 }

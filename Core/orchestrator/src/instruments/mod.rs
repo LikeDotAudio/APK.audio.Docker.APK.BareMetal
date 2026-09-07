@@ -20,11 +20,22 @@
 //! see the `preserve_order` note in Cargo.toml.
 //!
 //! Generated output is data, and pruned when a device disappears. It is NOT
-//! gitignored: 132 files under `7_Device_Consoles` alone are tracked. So a
-//! layout change here lands as a diff of hundreds of generated files, and the
-//! tree on disk must be rebuilt in the same commit as the code that changes its
-//! shape — the display reads `APK:OS/system/trees/<display>.json`, written by
+//! gitignored: 394 files under `7_Device_Consoles` alone are tracked, across
+//! 151 stamped device folders. So a layout change here lands as a diff of
+//! hundreds of generated files, and the tree on disk must be rebuilt in the
+//! same commit as the code that changes its shape — the display reads
+//! `APK:OS/system/trees/<display>.json`, written by
 //! `.apk.scripts/build_os_manifests.py` and not by a scan.
+//!
+//! THAT REBUILD DOES NOT NEED A BROKER. `build` is a pure function of its
+//! `&[Device]` slice — it holds no client and reads no bus; only its production
+//! caller (`Discovered::build()`) needs MQTT. And the slice is already on disk:
+//! `write_stamp` records all four `Device` fields into every generated folder's
+//! `STAMP`, so the tree is its own device list. `devices_from_stamps` reads it
+//! back and `rebuild_from_stamps` — reached as `--rebuild-consoles` — calls
+//! `build` with it and never constructs a `Mirror`. Use that to land a template
+//! change with the rig down (PLAN-566.01); it refuses an empty walk, because
+//! `prune` would take the tree with it.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
@@ -972,6 +983,124 @@ fn write_stamp(directory: &Path, body: &Value) {
     if let Ok(text) = serde_json::to_string_pretty(body) {
         let _ = std::fs::write(directory.join(STAMP), text);
     }
+}
+
+/// Every device the console tree already remembers — the inverse of `write_stamp`.
+///
+/// `write_stamp` records the whole of a `Device` beside the panels it produced,
+/// so the console tree IS the device list and no broker is needed to say what
+/// was on the bench. This reads it back, which is what makes an offline rebuild
+/// possible: `build` is a pure function of its slice, and the slice is on disk.
+///
+/// `CONSOLE_TREE` and not the instrument tree, because every device is stamped
+/// there regardless of the family's declared home — see `build`. The group
+/// stamps under `INSTRUMENT_TREE` carry `group`/`members` rather than the four
+/// device fields, and would decode to nothing here anyway; reading one tree
+/// keeps that from being an accident.
+///
+/// Sorted by slug so a rebuild is reproducible: `walkdir` yields directory
+/// order, and a device list whose order depends on the filesystem would make
+/// the `Dev<n>` index a fact about the inode table.
+pub fn devices_from_stamps(root: &Path) -> Vec<Device> {
+    let out = tree_root(root, CONSOLE_TREE);
+    let mut found: BTreeMap<String, Device> = BTreeMap::new();
+    for entry in walkdir::WalkDir::new(&out).into_iter().flatten() {
+        if !entry.file_type().is_dir() {
+            continue;
+        }
+        let stamp = entry.path().join(STAMP);
+        if !stamp.is_file() {
+            continue;
+        }
+        let Some(body) = read_panel(&stamp) else { continue };
+        let field = |key: &str| body.get(key).and_then(|v| v.as_str()).map(str::to_string);
+        // All four or none. A stamp missing one is a group marker or a hand-made
+        // file, and inventing an empty write topic for it would stamp a console
+        // bound to nothing — the failure the four-field check exists to refuse.
+        let (Some(dtype), Some(model), Some(resource), Some(write_topic)) = (
+            field("type"),
+            field("model"),
+            field("resource"),
+            field("write_topic"),
+        ) else {
+            continue;
+        };
+        let key = entry
+            .path()
+            .strip_prefix(&out)
+            .map(|r| r.to_string_lossy().replace('\\', "/"))
+            .unwrap_or_else(|_| model.clone());
+        found.insert(key, Device { dtype, model, resource, write_topic });
+    }
+    found.into_values().collect()
+}
+
+/// Rebuild the console tree from the stamps already on disk, with no bus.
+///
+/// The tree is tracked generated data, so a template change is only landable
+/// alongside a regenerated tree — and until this existed the only writer was
+/// `Discovered::build()`, off a settled retained-MQTT mirror. That made a
+/// one-line template edit conditional on the rig being up.
+///
+/// IT REFUSES AN EMPTY LIST, and that refusal is the whole safety of the flag.
+/// `build` prunes every stamped folder that this pass did not produce, so a
+/// rebuild that recovered nothing would not leave the tree alone — it would
+/// delete it. A run against a checkout with no console tree is a mistake, not
+/// an instruction to empty one.
+pub fn rebuild_from_stamps(root: &Path) -> Result<(usize, usize), String> {
+    let devices = devices_from_stamps(root);
+    if devices.is_empty() {
+        return Err(format!(
+            "no {STAMP} stamps under {} — refusing to rebuild, because a rebuild \
+             from an empty device list PRUNES the console tree rather than leaving \
+             it alone",
+            tree_root(root, CONSOLE_TREE).display(),
+        ));
+    }
+    let recovered = devices.len();
+    println!(
+        "[instrument-gui] rebuilding {recovered} device console(s) from {STAMP} stamps — no broker",
+    );
+    let (panels, built) = build(root, &devices);
+
+    // SAY IT WHEN A REBUILD LOST A DEVICE, because losing one is silent
+    // otherwise and its consequence is a deletion. A stamped device whose
+    // family no longer resolves to a template is skipped, and a skipped device
+    // is not in `wanted`, so `prune` takes its folder — the tree loses a
+    // console because a manifest moved, not because the device did. That is
+    // what a rebuild against the real tree turned up on 2026-09-06: `avb`,
+    // `dante` and `ptp` are declared in crates `template_roots` walks one level
+    // too high to reach, and five stamped folders were pruned for it —
+    // PLAN-649.01 holds that.
+    //
+    // Measured by walking the stamps AGAIN rather than by comparing counts:
+    // `build` merges the bench roster, so `built` legitimately exceeds
+    // `recovered` and a count comparison would report nothing. What matters is
+    // which stamps stopped existing.
+    let survivors: BTreeSet<String> = devices_from_stamps(root)
+        .into_iter()
+        .map(|d| d.resource)
+        .collect();
+    let lost: Vec<&Device> = devices
+        .iter()
+        .filter(|d| !survivors.contains(&d.resource))
+        .collect();
+    for device in &lost {
+        println!(
+            "[instrument-gui] ⚠ lost {} ({}) — its console was pruned; the family \
+             declares no reachable template",
+            device.model, device.dtype,
+        );
+    }
+    if !lost.is_empty() {
+        println!(
+            "[instrument-gui] ⚠ {} of {recovered} stamped device(s) did not survive the \
+             rebuild — do NOT commit this tree until the 'no template for type' lines \
+             above are answered",
+            lost.len(),
+        );
+    }
+    Ok((panels, built))
 }
 
 /// Delete generated folders that no longer match a live device or group.

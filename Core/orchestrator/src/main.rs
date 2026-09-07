@@ -253,6 +253,26 @@ async fn main() {
         return;
     }
 
+    // The other generator, and the one that needs NO BUS. The console tree is
+    // tracked generated data whose only other writer is `Discovered::build()`
+    // off a settled retained-MQTT mirror, so a template edit was unlandable
+    // with the rig down. The device list was on disk the whole time, in the
+    // `.generated-by-apkaudio` stamps beside the panels. PLAN-566.01.
+    //
+    // Before the broker is selected, deliberately: this run opens no socket.
+    if args.rebuild_consoles {
+        match instruments::rebuild_from_stamps(&root) {
+            Ok((panels, built)) => {
+                println!("✅ [CONSOLES] rebuilt {built} device console(s), {panels} panel(s)");
+            }
+            Err(reason) => {
+                eprintln!("🛑 [CONSOLES] {reason}");
+                std::process::exit(1);
+            }
+        }
+        return;
+    }
+
     // One broker address for every agent, decided once and said out loud:
     // the operator's flag, else the declared public broker if it answers, else
     // the local one. broker.rs is the whole of the policy and the reasoning.
