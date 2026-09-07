@@ -21,7 +21,7 @@ Non-obvious constraints:
   · THE DEPTH IS TWO, AND IT WAS ONE THREE TIMES THIS WEEK. `backend/` held
     `Core` and `ComProtocols` until 2026-09-04, when the whole nested
     `APK:BareMetal/` level dissolved and its 6,505 files rose one directory.
-    Nine `COPY` lines, four `check.sh` lanes and `standalone_test.py`'s
+    Nine `COPY` lines, four `check.sh` lanes and `crate_tests.py`'s
     `SCRIPT_DIR / "backend"` were all still pointing at the old shape when
     this file was written — none of them failed loudly, they just found
     nothing. That is the argument for one resolver: a layout change breaks the
@@ -33,8 +33,8 @@ Non-obvious constraints:
     `protocol_census.KIND_PREFIXES` is the taxonomy of record and this file
     does not keep a second copy — `crate_directories()` returns every
     candidate and lets the census classify. A list of crate names here is what
-    made `standalone_test.py` answer "Protocol directory not found" for all 22
-    of them after the `apkaudio-*` -> `Protocol-*` rename.
+    made `crate_tests.py` answer "Protocol directory not found" for all 22 of
+    them after the `apkaudio-*` -> `Protocol-*` rename.
 
   · IN THE CONTAINER THE NODE ROOT IS `/app`, not this file's grandparent.
     The image stages a flattened subset, so `APK_NODE_ROOT` overrides the

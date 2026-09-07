@@ -24,12 +24,13 @@ script offers resolves to something real, and every instrument's SCPI JSON
 parses — with no cargo, no broker and no network, so it can be a blocking lane.
 The heavy modes stay opt-in.
 
-USAGE
+USAGE, from the repository root:
 
-    python3 "APK:BareMetal/standalone_test.py" --list      # the targets
-    python3 "APK:BareMetal/standalone_test.py" --verify    # they all resolve
-    python3 "APK:BareMetal/standalone_test.py" --protocol Protocol-midi
-    python3 "APK:BareMetal/standalone_test.py" --all       # everything, slow
+    M="APK:DOCKERS/APK:BareMetal/Baremetal:Manager"
+    python3 "$M/crate_tests.py" --list      # the targets
+    python3 "$M/crate_tests.py" --verify    # they all resolve
+    python3 "$M/crate_tests.py" --protocol Protocol-midi
+    python3 "$M/crate_tests.py" --all       # everything, slow
 """
 
 import os

@@ -11,14 +11,15 @@ One candidate list, for every chain in this tree that has to find a broker.
 
 Why this file exists at all
 ---------------------------
-`rust.py`, `Monitor Probes/SpaceNavigator/spacenavigator_probe.py` and
-`Monitor Probes/Linux Desktop Monitor/linux_desktop_monitor.py` each carried
-their own copy of the same constant. The copies were not the same:
+`cargo_workspace.py`, `Monitor Probes/SpaceNavigator/spacenavigator_probe.py`
+and `Monitor Probes/Linux Desktop Monitor/linux_desktop_monitor.py` each
+carried their own copy of the same constant. The copies were not the same:
 
-  · `rust.py` listed the loopback FOURTH of four, behind three public brokers,
-    and `find_working_broker()` returns the first socket that answers — so on
-    any bench with an internet route it published to test.mosquitto.org and
-    never reached the mosquitto listening on that very machine.
+  · `cargo_workspace.py` listed the loopback FOURTH of four, behind three
+    public brokers, and `find_working_broker()` returns the first socket that
+    answers — so on any bench with an internet route it published to
+    test.mosquitto.org and never reached the mosquitto listening on that very
+    machine.
   · the two probes already had the configured broker and the loopback ahead of
     the public entries, so the ordering was never their defect. Theirs was the
     tail: a local mosquitto that is merely DOWN sent host names, hardware

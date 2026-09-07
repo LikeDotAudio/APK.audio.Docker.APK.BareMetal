@@ -28,17 +28,18 @@
 #
 # That is the whole difficulty. A grant made by hand is correct until the next
 # build, which makes it a per-build ritual — and a ritual is forgotten precisely
-# when the measurement matters. `rust.py` already tries `sudo -n setcap` after
-# every build for exactly this reason; on a bench with no passwordless sudo that
-# attempt fails instantly and silently, which is how this came to look like a
-# missing feature rather than a missing sudoers line.
+# when the measurement matters. `cargo_workspace.py` already tries `sudo -n
+# setcap` after every build for exactly this reason; on a bench with no
+# passwordless sudo that attempt fails instantly and silently, which is how this
+# came to look like a missing feature rather than a missing sudoers line.
 #
 # So there are two ways to use this script, and only the second one ends the
 # ritual:
 #
 #   sudo ./grant-net-caps.sh              grant once, until the next build
 #   sudo ./grant-net-caps.sh --install    write the sudoers snippet, after which
-#                                         rust.py grants them itself, every build
+#                                         cargo_workspace.py grants them itself,
+#                                         every build
 # ---------------------------------------------------------------------------
 
 set -euo pipefail
@@ -51,7 +52,8 @@ SUDOERS_FILE="/etc/sudoers.d/apkaudio-setcap"
 # Where cargo actually writes. The repo's .cargo/config.toml redirects every
 # build to <repo>/target — the colon in "APK:BareMetal/backend" breaks the
 # LD_LIBRARY_PATH cargo builds from a per-workspace target dir — so guessing
-# <crate>/target finds nothing. Same reasoning as rust.py's cargo_target_dir.
+# <crate>/target finds nothing. Same reasoning as cargo_workspace.py's
+# cargo_target_dir().
 TARGET="${CARGO_TARGET_DIR:-$REPO/target}"
 
 BINARIES=()
@@ -63,7 +65,7 @@ done
 
 if [ ${#BINARIES[@]} -eq 0 ]; then
     echo "🛑 Nothing built yet under $TARGET. Run a build first:"
-    echo "     python3 $HERE/rust.py --no-orchestrator"
+    echo "     python3 $HERE/cargo_workspace.py --build"
     exit 1
 fi
 
@@ -112,7 +114,7 @@ install_sudoers() {
     install -m 0440 -o root -g root "$tmp" "$SUDOERS_FILE"
     rm -f "$tmp"
     echo "✅ Installed $SUDOERS_FILE"
-    echo "   rust.py's 'sudo -n setcap' step now succeeds on every build."
+    echo "   cargo_workspace.py's 'sudo -n setcap' now succeeds on every build."
     echo "   The per-build ritual is over."
 }
 
