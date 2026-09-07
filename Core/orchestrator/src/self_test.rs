@@ -96,6 +96,7 @@ pub const REGISTRY: &[(&str, fn(&str) -> String)] = &[
     ("midi", apkaudio_midi::self_test::self_test_json),
     ("mqtt", apkaudio_mqtt::self_test::self_test_json),
     ("ncp", apkaudio_ncp::self_test::self_test_json),
+    ("netbox", apkaudio_netbox::self_test::self_test_json),
     ("netgear", apkaudio_netgear::self_test::self_test_json),
     ("nmos", apkaudio_nmos::self_test::self_test_json),
     ("nmos-control", apkaudio_nmos_control::self_test::self_test_json),

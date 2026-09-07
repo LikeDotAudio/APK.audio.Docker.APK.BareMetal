@@ -235,6 +235,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "apkaudio-netbox"
+version = "0.1.0"
+dependencies = [
+ "apkaudio-contracts",
+ "clap",
+ "rumqttc 0.24.0",
+ "serde_json",
+ "ureq",
+]
+
+[[package]]
 name = "apkaudio-netgear"
 version = "0.2.0"
 dependencies = [

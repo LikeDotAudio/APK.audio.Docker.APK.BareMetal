@@ -150,4 +150,5 @@ members = [
     "Vendors/Sony/Discovery:PlayStation",
     "Vendors/Netgear",
     "Vendors/TRENDnet/apkaudio-trendnet",
+    "Vendors/Netbox/apkaudio-netbox",
 ]
