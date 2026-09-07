@@ -148,7 +148,7 @@ members = [
     "Vendors/Apple/Discovery:AppleTV",
     "Vendors/Google/Discovery:ChromeCast",
     "Vendors/Sony/Discovery:PlayStation",
-    "Vendors/Netgear",
+    "Vendors/Netgear/apkaudio-netgear",
     "Vendors/TRENDnet/apkaudio-trendnet",
     "Vendors/Netbox/apkaudio-netbox",
 ]

@@ -22,11 +22,12 @@ edition.workspace = true
 # so both reach the wire through the SAME `snmp::Session`.
 #
 # THE FOLDER IS TWO LEVELS DEEP ON PURPOSE. `Core/orchestrator/src/broker.rs`
-# finds a module at `Vendors/<vendor>/<Kind><sep><token>/config.ini` and nowhere
-# else, so `Vendors/Netgear/` -- a crate directly under the vendor -- is
-# invisible to it, which is PLAN-403.01. `Vendors/TRENDnet/apkaudio-trendnet/`
-# is what that plan will move Netgear to; starting there costs nothing now and
-# is the difference between this crate's config.ini being published and not.
+# recognises a module by a kind prefix from a closed taxonomy plus a
+# `config.ini`, so a crate sitting directly at `Vendors/<vendor>/` carries no
+# prefix, is read as the vendor GROUP itself, and is invisible to the config
+# walk. `Vendors/Netgear/` was exactly that until PLAN-403.01 moved it to
+# `Vendors/Netgear/apkaudio-netgear/`; this crate started at the right depth,
+# and the difference is whether its config.ini reaches the bus at all.
 [dependencies]
 # NO SNMP CRATE, AND THAT IS THE STATEMENT. SNMPv2c GET and GETNEXT are a
 # hundred lines of BER against a UDP socket, and `src/snmp.rs` is that hundred

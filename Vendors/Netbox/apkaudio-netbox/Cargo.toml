@@ -24,10 +24,10 @@ edition.workspace = true
 # rather than 401 when it is.
 #
 # THE FOLDER IS TWO LEVELS DEEP ON PURPOSE. `Core/orchestrator/src/broker.rs`
-# finds a module at `Vendors/<vendor>/<Kind><sep><token>/config.ini` and nowhere
-# else, so a crate placed directly at `Vendors/Netbox/` would be invisible to
-# the config walk -- which is PLAN-403.01, still open against
-# `Vendors/Netgear`. Starting at the right depth costs nothing.
+# recognises a module by a kind prefix plus a `config.ini`, so a crate placed
+# directly at `Vendors/Netbox/` would carry no prefix, be read as the vendor
+# GROUP itself, and be invisible to the config walk. That is what PLAN-403.01
+# fixed for `Vendors/Netgear`. Starting at the right depth costs nothing.
 [dependencies]
 # ureq rather than reqwest, for the reason `apkaudio-netgear` and
 # `apkaudio-maclookup` both already give: this is a blocking process that runs,

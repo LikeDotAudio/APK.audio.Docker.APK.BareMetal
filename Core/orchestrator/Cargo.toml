@@ -44,7 +44,7 @@ apkaudio-mdns = { path = "../../Discovery:mdns" }
 apkaudio-mqtt = { path = "../../Protocol/Protocol-mqtt" }
 apkaudio-ncp = { path = "../../Protocol/Protocol-ncp" }
 apkaudio-netbox = { path = "../../Vendors/Netbox/apkaudio-netbox" }
-apkaudio-netgear = { path = "../../Vendors/Netgear" }
+apkaudio-netgear = { path = "../../Vendors/Netgear/apkaudio-netgear" }
 apkaudio-playstation = { path = "../../Vendors/Sony/Discovery:PlayStation" }
 apkaudio-rest = { path = "../../Protocol/Protocol-rest" }
 apkaudio-smpte2138 = { path = "../../Protocol/Protocol-smpte2138" }

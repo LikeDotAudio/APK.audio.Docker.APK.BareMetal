@@ -1,9 +1,17 @@
 # apkaudio-ndi — NDI discovery, Access Manager configuration and stream
 # validation, with NO NDI SDK on the machine.
 #
-# Its own workspace, for the same reason apkaudio-google-cast is: Cargo requires
-# members to live below their workspace root, and the BareMetal workspace root
-# is not an ancestor of Vendors/.
+# Its own workspace, and NOT A MODULE OF THE BUS. The stated reason used to be
+# that the BareMetal workspace root is not an ancestor of `Vendors/` -- that was
+# never the constraint and is now plainly false: three crates under `Vendors/`
+# are members of it. The real reason is that this crate does not belong to the
+# protocol taxonomy. It carries no `config.ini`, so the orchestrator's module
+# walk skips it by construction, and `src/mqtt.rs` publishes under
+# `APK.audio/System/Vendors/NDI` rather than `System/Protocols/` on purpose.
+# PLAN-403.01 moved `Vendors/Netgear` down one level into
+# `apkaudio-netgear/` so the walk could reach it and RULED THAT THIS CRATE DOES
+# NOT MOVE: there is nothing here for the config publisher to publish, and
+# giving it a kind prefix would only put an empty module on the register.
 #
 # There is deliberately no `ndi-sdk` feature and no bindgen. libndi is a
 # proprietary redistributable that is not on this bench and is not vendored

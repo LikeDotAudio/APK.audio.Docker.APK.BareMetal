@@ -48,7 +48,7 @@ clap = { version = "4.5", features = ["derive"] }
 # NOT hand-rolled here -- that is signal 1's whole point, and it is why
 # `publish.rs` can assert its topics PARSE rather than assert they look right.
 rumqttc = "0.24"
-apkaudio-contracts = { path = "../../contracts/rust" }
+apkaudio-contracts = { path = "../../../contracts/rust" }
 
 [lib]
 name = "apkaudio_netgear"
