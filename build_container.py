@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
 # Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 # MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
-"""Build the terminal-node image and bring the node up.
+"""The command line for the terminal node's image. THE CONTRACT IS NOT HERE.
 
-Owns: the docker invocations for this node, and the preflight in front of them
-that resolves every `COPY` source in the Dockerfile before a layer is built.
+Owns: argv, and printing what `Baremetal:Manager/container_image.py` returns.
+That module owns the docker invocations, the preflight and the drift diff, and
+it is the one place the rules governing them are written — do not restate them
+here. Both files carried that contract until PLAN-473.01, almost sentence for
+sentence, and an edit to one of the rules landed in one copy.
 
     build_container.py preflight     every COPY source, resolved. Builds nothing
     build_container.py drift         is the RUNNING node running this tree's Python?
@@ -14,46 +17,9 @@ that resolves every `COPY` source in the Dockerfile before a layer is built.
     build_container.py down          compose down
     build_container.py --dry-run …   print the docker command, run nothing
 
-Must not: repair the Dockerfile. Preflight NAMES a source that has moved and
-stops; choosing the new path is a decision — `backend/Core` became `Core/`,
-`MQTT Data base` became `Storage:MQTT`, and `backend/Reporters/` became
-nothing at all — and a tool that guessed would hide the drift it exists to
-find.
-
-Must not: offer a bind mount for a path in this repository. Compose
-re-serialises even the long `type: bind` form and refuses every path crossing
-`APK:DOCKERS`, because the colon is read as the `source:target:mode`
-separator in every form. Measured 2026-09-07: `docker compose config` echoes
-the long form back unchanged and `up` then dies at create with `invalid volume
-specification: '<path>:<target>:rw'`. Files reach the image through `COPY`,
-which is why `up` is always `--build --force-recreate` here: an `up` without
-the first runs the last image rather than your edit, and an `up` without the
-second leaves the OLD CONTAINER running a freshly built image, which is a
-quieter way to make the same mistake.
-
-Which is why `drift` exists. The image is the deployment — a terminal machine
-has no checkout to mount — so the Python under `/app/BareMetal` is a photograph
-of this tree taken at build time, and it goes stale in silence. On 2026-09-07
-the node was still presenting a client id that a landed fix had removed hours
-earlier, and nothing anywhere said so. `drift` diffs the running container's
-staged Python against the tree, file by file, and answers `unreachable` rather
-than `agree` when the node is not up. PLAN-856.01.
-
-Non-obvious constraints:
-
-  · WHY PREFLIGHT EXISTS AT ALL. On 2026-09-04 the nested `APK:BareMetal/`
-    level dissolved and 6,505 files rose one directory. Nine of the
-    Dockerfile's COPY sources still named the old path, and nothing said so:
-    `docker build` fails on the first of them after minutes of cargo, and the
-    four `check.sh` lanes naming those same paths reported nothing, because a
-    lane whose declared path is missing is skipped rather than failed. This
-    runs in a second and names all of them at once.
-
-  · THE BUILD CONTEXT IS THE REPOSITORY ROOT. The image stages from
-    `APK:DOCKERS/APK:audio:WebPortal/` as well as this node, so every COPY
-    source is repo-root-relative and preflight resolves them the same way the
-    daemon will. `.dockerignore` at that root is what keeps the 281 MB of
-    `contracts/node_modules` out of the context.
+`preflight` is the only one of these a check can run: it needs no docker daemon,
+builds no layer and takes about a second, which is why it — and nothing else in
+this file — is the `image-preflight` lane of `check.sh`.
 """
 from __future__ import annotations
 

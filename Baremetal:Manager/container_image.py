@@ -1,41 +1,41 @@
 #!/usr/bin/env python3
 # Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 # MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
-"""Build the terminal-node image, and refuse to start a build that cannot work.
+"""The terminal node's container contract — the ONE copy of it. See `build_container.py`.
 
-Owns: the `docker build` / `compose up` invocations for this node, and the
-PREFLIGHT in front of them — every `COPY` source in the Dockerfile resolved
-against the build context before a layer is built.
+Owns: the `docker build` / `compose up` invocations for this node, the PREFLIGHT
+that resolves every Dockerfile `COPY` source against the build context, and
+`drift()`. `../build_container.py` is the command line over this module and holds
+argv and printing only. The rules below live HERE and are cited from there: they
+were written out twice, almost sentence for sentence, and an edit to one of them
+landed in one copy. PLAN-473.01.
 
-Must not: edit the Dockerfile. Preflight REPORTS a source that has moved; a
-tool that silently repointed a COPY would hide exactly the drift it exists to
-find, and the correct new path is a decision (`backend/Core` became `Core/`,
-but `backend/Reporters/` became nothing at all).
+Must not: repair the Dockerfile. Preflight NAMES a source that has moved and
+stops; choosing the new path is a decision — `backend/Core` became `Core/`,
+`MQTT Data base` became `Storage:MQTT`, and `backend/Reporters/` became nothing
+at all — and a tool that guessed would hide the drift it exists to find.
 
-Must not: use a compose bind mount for anything in this repository. Compose
-re-serialises even the long `type: bind` form and refuses every path crossing
-`APK:DOCKERS` — the colon is read as the `source:target:mode` separator no
-matter which form is written. Files reach the image through `COPY`, which is
-why every `up` here is a `--build`.
+Must not: offer a compose bind mount for a path in this repository. Compose
+re-serialises even the long `type: bind` form into `source:target:mode` and every
+path here crosses `APK:DOCKERS`. Measured 2026-09-07: `compose config` echoes the
+long form back unchanged and `up` dies with `invalid volume specification`. A host
+path that must reach docker goes through `mount_arguments()`, never `-v`.
 
-Non-obvious constraints:
+Every `up` is `--build --force-recreate`, because nothing is mounted and files
+reach the image only by `COPY`: without the first it runs the last image rather
+than your edit, and without the second it leaves the OLD container running the
+freshly built one. `drift()` catches it when that happens anyway. PLAN-856.01.
 
-  · THE BUILD CONTEXT IS THE REPOSITORY ROOT, not this directory. The image
-    stages files from `APK:DOCKERS/APK:audio:WebPortal/` as well as this node,
-    so every COPY source is written repo-root-relative and preflight resolves
-    them the same way.
+THE BUILD CONTEXT IS THE REPOSITORY ROOT, not this directory — the image also
+stages from `APK:DOCKERS/APK:audio:WebPortal/`, so every COPY source is written
+repo-root-relative and preflight resolves it the way the daemon will.
 
-  · WHY PREFLIGHT EXISTS. On 2026-09-04 the nested `APK:BareMetal/` level was
-    dissolved and 6,505 files rose one directory. Nine of the Dockerfile's
-    COPY sources still named the old path. `docker build` reports that as a
-    failure on one line, mid-build, after minutes of cargo — and the four
-    `check.sh` lanes naming the same paths reported nothing at all, because a
-    lane whose declared path is missing was skipped rather than failed. This
-    check is cheap, runs first, and names every broken source at once.
-
-  · `docker -v` AND COMPOSE SHORT MOUNTS SPLIT ON THE COLON. Any host path
-    handed to docker here is passed as `--mount type=bind,source=,target=`,
-    never `-v`. `mount_arguments()` is the one place that is spelled.
+WHY PREFLIGHT EXISTS: on 2026-09-04 the nested `APK:BareMetal/` level dissolved,
+6,505 files rose one directory, and nine COPY sources still named the old path.
+`docker build` fails on the first after minutes of cargo, and four `check.sh`
+lanes naming those paths reported nothing, because a lane whose declared path is
+missing was skipped rather than failed. This runs in a second with no daemon, and
+`check.sh image-preflight` is what runs it.
 """
 from __future__ import annotations
 
