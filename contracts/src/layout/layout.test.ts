@@ -92,6 +92,32 @@ describe('validateLayoutDocument', () => {
     expect(issues[0]).toMatchObject({ level: 'error', code: 'unknown-widget-type' })
   })
 
+  describe('a `type` inside a property bag is not a widget type', () => {
+    // The measured case: screws.json declares four Screw leaves whose head
+    // style lives at cosmetics.screw.type, and the walker read `fillister` and
+    // `countersunk` as four unknown widgets on a panel that renders correctly.
+    // Screw.jsx reads exactly that path (`node?.cosmetics?.screw`).
+    it('does not read a screw head style as a widget dispatch', () => {
+      expect(
+        validateLayoutDocument({
+          type: 'Screw',
+          cosmetics: { screw: { size_px: 40, type: 'fillister', finish: 'chrome', angle: 0 } },
+        }),
+      ).toEqual([])
+    })
+
+    it('still walks a field that happens to be NAMED like a property bag', () => {
+      // The skip is gated on the OWNER carrying a string `type`. A `fields` map
+      // does not, so a leaf called `cosmetics` is a leaf, and a broken one is
+      // still reported.
+      const issues = validateLayoutDocument({
+        Panel: { type: 'OcaBlock', fields: { cosmetics: { type: 'FluxCapacitor' } } },
+      })
+      expect(issues).toHaveLength(1)
+      expect(issues[0]).toMatchObject({ code: 'unknown-widget-type', path: '/Panel/fields/cosmetics' })
+    })
+  })
+
   it('topic overrides must parse (catches APK.audio casing)', () => {
     const issues = validateLayoutDocument({ type: '_GuiLabel', topic: 'APK.audio/Fleet/Status' })
     expect(issues[0]).toMatchObject({ level: 'error', code: 'invalid-topic-override' })

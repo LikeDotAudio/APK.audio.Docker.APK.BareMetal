@@ -17,6 +17,7 @@
  * Without a baseline: nonzero on errors; `--strict` flips deprecations too.
  * Output is data first: --report json is the canonical debt inventory.
  */
+import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join, relative } from 'node:path'
@@ -72,35 +73,112 @@ function push(file: string, issues: LayoutIssue[]) {
 
 // ---------------------------------------------------------------- walkers
 
-// Generated panel trees, keyed by path relative to GUI_ROOT. Both are written by
-// the orchestrator (discovered.rs and instruments.rs) and both are gitignored;
-// neither is authored UI, so neither is this validator's to police.
+// TRACKED trees that are generated anyway, keyed by path relative to GUI_ROOT.
 //
-// `0_discovered` was NOT actually gitignored when that was written - 29 of its
-// panels were tracked, and a bench rewriting them underneath a session is what
-// made the check-in gate credit every session with changes it did not make. It
-// is ignored now (PLAN-12.04), with one dated snapshot committed under
-// APK:OS/system/snapshots/ and restored into place on a checkout that has no
-// bench, so the sentence above is true rather than merely intended.
+// This list used to be the ONLY defence against generated output, and it was a
+// hand-kept second copy of an answer `.gitignore` already gives. Three trees
+// were appended to it one at a time -- `0_discovered` (PLAN-12.04),
+// `1_Instruments/left_100`, `7_Device_Consoles` (PLAN-15.01) -- each after the
+// same failure: a bench that had run a scan produced findings a fresh checkout
+// cannot produce, so they could never be baselined away and the ratchet failed
+// locally and nowhere else. `6_Capture_Points` and `7_Captures` were the fourth
+// and fifth instance (PLAN-678.01), and by then the shape of the fix was not in
+// doubt: ASK GIT. `ignoredTrees()` below does, so ignoring a tree is now the
+// only act needed to keep it out of the ratchet.
 //
-// `1_Instruments/left_100` was missing here, and its absence was invisible in CI:
-// a fresh checkout has no generated panels, so the walker found nothing to
-// complain about. Locally, anyone who had run a scan got ~40 spurious findings
-// against a baseline that cannot ever contain them — the tree is restamped per
-// discovered device, so its paths change with the bench.
-//
-// `7_Device_Consoles` is the third instance of exactly the same bug, found by
-// PLAN-15.01: written by instruments.rs (orchestrator), untracked, and empty
-// on this checkout. It collided with `7_Captures` for the `7_` ordering prefix
-// at the GUI root — a finding that CANNOT exist in CI (a fresh checkout has no
-// generated panels) and therefore can never be baselined away, so it failed
-// the ratchet on every bench that had run a scan and nowhere else.
-const GENERATED_TREES = new Set(['0_discovered', '1_Instruments/left_100', '7_Device_Consoles'])
+// What is left here is the residue git cannot answer: trees that ARE tracked
+// (394 and 180 files respectively) and are still written by a builder rather
+// than authored by hand -- `instruments.rs` and the orchestrator restamp both
+// per discovered device, so their paths and ordering prefixes change with
+// whatever is plugged into the bench. `0_discovered` left this list on
+// 2026-09-07: it is gitignored, so git now names it and this file need not.
+const GENERATED_TREES = new Set(['1_Instruments/left_100', '7_Device_Consoles'])
 
+/**
+ * Every directory under GUI_ROOT that git's ignore rules exclude, as paths
+ * relative to GUI_ROOT.
+ *
+ * Level-by-level so one `git check-ignore` answers a whole depth at once and an
+ * ignored tree is never descended into: eight spawns for the panel tree rather
+ * than one per directory. Every path goes over as `./<path>` because a pathspec
+ * beginning `:` is MAGIC to git and a panel folder is free to be named
+ * anything; `--literal-pathspecs`, the obvious answer, is one this command
+ * rejects outright ("pathspec magic not supported by this command: 'literal'").
+ * git echoes each path back exactly as it was given, so the prefix comes off
+ * again on the way in.
+ *
+ * INDEX-AWARE ON PURPOSE (no `--no-index`): git does not call a TRACKED path
+ * ignored even when a pattern matches it, which is exactly the rule this
+ * validator wants -- tracked means somebody authored it, and authored UI is
+ * this validator's business whatever `.gitignore` says.
+ */
+function ignoredTrees(root: string): Set<string> | null {
+  const ignored = new Set<string>()
+  let frontier = ['']
+  while (frontier.length) {
+    const candidates: string[] = []
+    for (const rel of frontier) {
+      const dir = rel ? join(root, rel) : root
+      let entries: string[]
+      try {
+        entries = readdirSync(dir)
+      } catch {
+        continue
+      }
+      for (const e of entries) {
+        try {
+          if (!statSync(join(dir, e)).isDirectory()) continue
+        } catch {
+          continue
+        }
+        candidates.push(rel ? `${rel}/${e}` : e)
+      }
+    }
+    if (!candidates.length) break
+    const res = spawnSync('git', ['check-ignore', '-z', '--stdin'], {
+      cwd: root,
+      input: candidates.map((c) => `./${c}`).join('\0'),
+      encoding: 'utf8',
+      maxBuffer: 64 * 1024 * 1024,
+    })
+    // 0 = something is ignored, 1 = nothing is. Anything else (128, a missing
+    // binary, a signal) means git did not answer and the caller must not
+    // pretend the answer was "nothing".
+    if (res.error || res.status === null || res.status > 1) return null
+    const hits = new Set(
+      (res.stdout ?? '').split('\0').filter(Boolean).map((p) => p.replace(/^\.\//, '')),
+    )
+    for (const h of hits) ignored.add(h)
+    frontier = candidates.filter((c) => !hits.has(c))
+  }
+  return ignored
+}
+
+const IGNORED_TREES = ignoredTrees(GUI_ROOT)
+if (!IGNORED_TREES) {
+  // The same refusal the unreadable baseline gets below, for the same reason: a
+  // walk that cannot tell generated output from authored UI reports findings CI
+  // can never reproduce, and passing quietly is how that went unnoticed five
+  // times. There is no second copy of `.gitignore` here to fall back to.
+  console.error(`apkaudio-validate: git could not be asked which trees are ignored, so this walk`)
+  console.error(`cannot tell generated output from authored UI and proves nothing.`)
+  console.error(`  root: ${GUI_ROOT}`)
+  console.error(`Run it inside the checkout, with git on PATH. Refusing to pass.`)
+  process.exit(2)
+}
+
+/** Skipped by BOTH walkers: gitignored (git's answer) or tracked-but-generated. */
+function isSkippedTree(rel: string): boolean {
+  return GENERATED_TREES.has(rel) || IGNORED_TREES!.has(rel)
+}
+
+// `rel` is always relative to GUI_ROOT, whatever directory the walk starts in:
+// the skip set is keyed that way, and a caller starting mid-tree (the KOMAND
+// subtree) would otherwise compare a sub-path against root-relative names.
 function* jsonFiles(dir: string, rel = ''): Generator<string> {
   for (const e of readdirSync(dir).sort()) {
     const childRel = rel ? `${rel}/${e}` : e
-    if (GENERATED_TREES.has(childRel)) continue
+    if (isSkippedTree(childRel)) continue
     const p = join(dir, e)
     if (statSync(p).isDirectory()) yield* jsonFiles(p, childRel)
     else if (e.endsWith('.json') || e.endsWith('.json.old')) yield p
@@ -129,7 +207,7 @@ function walkFolderGrammar(dir: string) {
   // Same exclusion as jsonFiles: a generated tree's folder names are stamped per
   // discovered device, so its ordering prefixes are the builder's business and
   // change with whatever is plugged into the bench.
-  if (GENERATED_TREES.has(relative(GUI_ROOT, dir))) return
+  if (isSkippedTree(relative(GUI_ROOT, dir))) return
   const entries = readdirSync(dir).sort()
   // Excluded from the CHILD LIST, not merely from the recursion: a generated
   // tree still occupies an ordering prefix in its parent, so skipping only the
@@ -137,7 +215,7 @@ function walkFolderGrammar(dir: string) {
   // root. The collision was real on a bench and impossible in CI, which is the
   // one shape of finding the ratchet can never hold.
   const dirs = entries.filter(
-    (e) => statSync(join(dir, e)).isDirectory() && !GENERATED_TREES.has(relative(GUI_ROOT, join(dir, e))),
+    (e) => statSync(join(dir, e)).isDirectory() && !isSkippedTree(relative(GUI_ROOT, join(dir, e))),
   )
   for (const c of findOrderCollisions(dirs)) {
     treeIssues.push({
@@ -164,7 +242,7 @@ function walkFolderGrammar(dir: string) {
 function walkKomandTreeRules() {
   let files: string[]
   try {
-    files = [...jsonFiles(KOMAND_SUBTREE)]
+    files = [...jsonFiles(KOMAND_SUBTREE, relative(GUI_ROOT, KOMAND_SUBTREE))]
   } catch (e) {
     // An absent subtree is not a finding. 5_Protocols/10_Komand is GENERATED by
     // the `APK:BareMetal/backend/apkaudio-komand` tree builder and is not tracked,

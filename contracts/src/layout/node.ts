@@ -38,6 +38,37 @@ const DEAD_KEYS = ['subscribe', 'widget_type'] as const
  */
 const TOPIC_OVERRIDE_KEYS = ['topic', 'shared_topic', 'stream', 'sub', 'topic_publish_path', 'topic_trigger'] as const
 
+/**
+ * Keys on a WIDGET node whose value is a PROPERTY BAG, not a child node.
+ *
+ * The walker is deliberately structure-blind — "the renderer walks whatever it
+ * finds, so we do too" — and that is right for containers, whose child maps are
+ * named by the panel author. It is wrong for a styling group, because a styling
+ * group is allowed to have a key called `type` that means something else
+ * entirely. `5_Samples/8_Panels/0_Screws/screws.json` is the proof:
+ *
+ *     "cosmetics": { "screw": { "size_px": 40, "type": "fillister", … } }
+ *
+ * `fillister` and `countersunk` are HEAD STYLES read by `Screw.jsx`
+ * (`node?.cosmetics?.screw`). They were reported as four `unknown-widget-type`
+ * errors — a widget dispatch that is never asked for them, on a panel that
+ * renders correctly. PLAN-692.01 measured the same fault in the cascade census.
+ *
+ * The list is the editor's own: `editorWYSIWYG/Constants/composite_schemas.jsx`
+ * declares `KEEP` as the top-level groups that are styling surface rather than
+ * structure, and adds the two embedded sub-configs beside it. Take a new bag
+ * name from there, not from this file.
+ *
+ * The skip is gated on the OWNER having a string `type`: these names are only
+ * property bags when they hang off a widget node. A field legitimately NAMED
+ * `scale` lives under `fields`, whose parent map carries no `type`, so it is
+ * still walked as the node it is.
+ */
+const PROPERTY_BAG_KEYS = new Set([
+  'cosmetics', 'style', 'readout', 'interaction', 'dynamics', 'scale', 'styling', 'pointer', 'style_flags',
+  'dial_config', 'fader_config', 'knob_config', 'value_config',
+])
+
 function isPlainObject(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v)
 }
@@ -164,9 +195,11 @@ function walkNode(node: Record<string, unknown>, path: string, issues: LayoutIss
   const blueprintIssues = walkArrayBlueprint(node, path)
   if (blueprintIssues) issues.push(...blueprintIssues)
 
+  const isWidgetNode = typeof node['type'] === 'string'
   for (const [key, value] of Object.entries(node)) {
     if (key === 'komand_handler') continue
     if (key === 'blueprint' && blueprintIssues) continue
+    if (isWidgetNode && PROPERTY_BAG_KEYS.has(key)) continue
     if (isPlainObject(value)) {
       // only descend into subtrees that can contain nodes
       walkNode(value, `${path}/${key}`, issues)
