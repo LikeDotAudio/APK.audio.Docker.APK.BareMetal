@@ -22,6 +22,7 @@ has already exec'd. Same ptrace_may_access denial, same EACCES, no privilege.
 import errno
 import importlib.util
 import os
+import secrets
 import shutil
 import signal
 import subprocess
@@ -85,10 +86,46 @@ workdir = tempfile.mkdtemp(prefix="apk-stale-clear-")
 try:
     # Two DIFFERENT binaries: the one being cleared, and a bystander that must
     # not be swept up by the corroboration the refused case has to fall back on.
-    ours = os.path.join(workdir, "apkaudio-orchestrator")
-    theirs = os.path.join(workdir, "apkaudio-komand")
+    #
+    # THE BASENAMES CARRY A RUN-UNIQUE TOKEN, AND THE TOKEN LIVES INSIDE THE
+    # FIRST `_COMM_LEN` BYTES. `_could_be()` confirms a refused pid on `comm`,
+    # which the kernel truncates to that length -- so a fixture binary literally
+    # named `apkaudio-orchestrator` is indistinguishable, to the code under
+    # test, from the real orchestrator this bench runs. It has uid 1000, it is
+    # non-dumpable because it holds cap_net_raw, and rig_up.sh gives it a
+    # relative argv[0], so all three narrowings pass it: the live service became
+    # a candidate for the fixture's throwaway copy, and every assertion opening
+    # "with nothing running" went red on the one bench where the service works.
+    # Two concurrent runs of this file collided the same way. Observed
+    # 2026-09-07 against pid 3403157. PLAN-606.01.
+    #
+    # The token is NOT a way of not looking at the host: the scan below still
+    # walks every pid in /proc. It only stops the fixture from claiming a name
+    # that something real already answers to.
+    token = "apk" + secrets.token_hex(3)          # 9 bytes, well inside _COMM_LEN
+    ours = os.path.join(workdir, token + "-orchestrator")
+    theirs = os.path.join(workdir, token + "-komand")
     shutil.copy2(sys.executable, ours)
     shutil.copy2(sys.executable, theirs)
+
+    def comm_of(path):
+        """What the kernel will put in /proc/<pid>/comm for an exec of `path`."""
+        return os.path.basename(path)[: rust._COMM_LEN]
+
+    check("the two fixture binaries are still distinct after comm truncation",
+          comm_of(ours) != comm_of(theirs),
+          f"{comm_of(ours)!r} == {comm_of(theirs)!r}")
+    check("and both are long enough to exercise the truncation at all",
+          len(os.path.basename(ours)) > rust._COMM_LEN
+          and len(os.path.basename(theirs)) > rust._COMM_LEN,
+          f"_COMM_LEN={rust._COMM_LEN} names={os.path.basename(ours)!r},"
+          f"{os.path.basename(theirs)!r} — shorten these and the kernel stops "
+          "truncating, and `_could_be` stops being tested on the field it uses")
+    check("and the run token survives truncation, which is what keeps it unique",
+          token in comm_of(ours) and token in comm_of(theirs),
+          f"{comm_of(ours)!r} {comm_of(theirs)!r} — a token past byte "
+          f"{rust._COMM_LEN} is not there for `comm`, and the host's real "
+          "orchestrator is a candidate again")
 
     logged = []
     def log(event, details=None):
@@ -98,7 +135,13 @@ try:
     scan = rust._scan_for_binary(ours)
     check("with nothing running the scan is available", scan.available)
     check("with nothing running no pid is claimed", scan.running == [], str(scan.running))
-    check("with nothing running nothing is opaque", scan.opaque == [], str(scan.opaque))
+    # NOT a skip when something IS running. Nothing on this host may answer to
+    # a name minted seconds ago, so a hit here is a real collision -- a leftover
+    # child of a crashed run of this file, or a token that stopped being unique
+    # -- and the rest of the run measures nothing. Fail, and name the pid.
+    check("with nothing running nothing is opaque", scan.opaque == [],
+          f"{scan.opaque} — a pid already answers to comm={comm_of(ours)!r} as "
+          f"uid {os.getuid()}, seconds after that name was minted")
     logged.clear()
     check("a first launch is cleared to proceed", rust.clear_stale(ours, "svc", log) is True)
     check("a first launch logs nothing", logged == [], str(logged))
@@ -146,8 +189,14 @@ try:
     check("a different binary's refused pid is not a candidate for this one",
           other.pid not in scan.opaque and other.pid not in scan.running,
           f"opaque={scan.opaque}")
+    # Deliberately about the WHOLE host, and kept that way: this is the one
+    # assertion that measures the narrowing rather than the narrowed. It reads
+    # as an equality only because `ours` is a name nothing else on this bench
+    # answers to -- see the token above. It is NOT scoped to the temp directory,
+    # and must not be: scoping it would stop it proving anything.
     check("the host's other 270-odd refused pids do not become candidates",
-          scan.opaque == [blind.pid], f"opaque={scan.opaque}")
+          scan.opaque == [blind.pid],
+          f"opaque={scan.opaque} expected=[{blind.pid}]")
     scan = rust._scan_for_binary(theirs)
     check("and the bystander IS a candidate for its own binary",
           other.pid in scan.opaque, f"opaque={scan.opaque}")
