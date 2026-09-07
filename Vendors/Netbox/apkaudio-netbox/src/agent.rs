@@ -91,7 +91,7 @@ fn now_ms() -> i64 {
 fn main() {
     let cli = Cli::parse();
     // The READ key only. See the header: this binary must not be able to write.
-    let client = api::Client::new(&cli.netbox, &api::token_from_env());
+    let client = api::Client::new(&cli.netbox, &api::token_from_environment());
 
     // The client id carries the address, because a second NetBox would be a
     // second process and a shared id makes the broker disconnect all but one

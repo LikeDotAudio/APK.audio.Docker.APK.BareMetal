@@ -688,11 +688,11 @@ fn an_address_less_snapshot_row_is_dropped_rather_than_named_after_its_index() {
     // downstream as a `resource` into `Core/Database/bench.json`, which put 54
     // invented instruments on the bench roster (PLAN-207.01).
     let root = std::env::temp_dir().join(format!("apkaudio-addressless-{}", std::process::id()));
-    let dir = root.join("FrontEnd/Gui_Frames/0_discovered/1_Lab_Instruments/DMM");
+    let directory = root.join("FrontEnd/Gui_Frames/0_discovered/1_Lab_Instruments/DMM");
     let _ = std::fs::remove_dir_all(&root);
-    std::fs::create_dir_all(&dir).expect("snapshot directory");
+    std::fs::create_dir_all(&directory).expect("snapshot directory");
     std::fs::write(
-        dir.join("DMM.json"),
+        directory.join("DMM.json"),
         r#"{"DMM":{"blocks":{
             "Devices":{"data":[
                 {"resource":"TCPIP::44.44.44.111::INSTR","model":"34401A"},

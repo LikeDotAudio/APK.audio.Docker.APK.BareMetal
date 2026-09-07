@@ -59,11 +59,11 @@ fn s(raw: &str) -> String {
 /// The dash belongs to the renderer. A consumer that gets `null` knows the
 /// field was never announced; one that gets `"-"` has to guess whether that is
 /// a missing value or a device that literally announced a dash.
-fn opt<T: std::fmt::Display>(v: Option<T>) -> String {
+fn json_or_null<T: std::fmt::Display>(v: Option<T>) -> String {
     v.map(|v| v.to_string()).unwrap_or_else(|| "null".to_string())
 }
 
-fn opt_str(v: Option<&str>) -> String {
+fn json_text_or_null(v: Option<&str>) -> String {
     v.map(s).unwrap_or_else(|| "null".to_string())
 }
 
@@ -110,7 +110,7 @@ fn clock_diagnostics_json(diagnostics: &Diagnostics, record: &ClockRecord) -> St
         sync.map(|c| c.reordered).unwrap_or(0),
         sync.map(|c| c.count).unwrap_or(0),
         announce.map(|c| c.lost).unwrap_or(0),
-        opt(offset.map(|o| o.latest_nanos())),
+        json_or_null(offset.map(|o| o.latest_nanos())),
         number(offset.and_then(|o| o.spread_nanos()), 1),
         number(offset.and_then(|o| o.peak_to_peak_nanos()), 1),
         number(offset.and_then(|o| o.drift_per_second()), 3),
@@ -179,8 +179,8 @@ fn elections_json(diagnostics: &Diagnostics, now: Instant) -> String {
                 .map(|change| {
                     format!(
                         "{{\"from\":{},\"to\":{},\"reason\":{},\"seconds_ago\":{:.3}}}",
-                        opt_str(change.from.map(|g| format_clock_id(&g)).as_deref()),
-                        opt_str(change.to.map(|g| format_clock_id(&g)).as_deref()),
+                        json_text_or_null(change.from.map(|g| format_clock_id(&g)).as_deref()),
+                        json_text_or_null(change.to.map(|g| format_clock_id(&g)).as_deref()),
                         s(change.reason.label()),
                         now.saturating_duration_since(change.at).as_secs_f64(),
                     )
@@ -194,7 +194,7 @@ fn elections_json(diagnostics: &Diagnostics, now: Instant) -> String {
                 ),
                 election.domain,
                 s(election.variant.label()),
-                opt_str(election.elected.map(|g| format_clock_id(&g)).as_deref()),
+                json_text_or_null(election.elected.map(|g| format_clock_id(&g)).as_deref()),
                 election.unresolved(),
                 election.changes,
                 election.held_for(now).as_secs_f64(),
@@ -251,19 +251,19 @@ pub fn snapshot_json(
                 c.domain,
                 s(&c.interface),
                 s(&c.source),
-                opt_str(c.grandmaster.map(|g| format_clock_id(&g)).as_deref()),
-                opt(c.grandmaster_class),
-                opt_str(c.grandmaster_class.map(|_| quality.class_meaning())),
-                opt_str(c.grandmaster_accuracy.map(|_| quality.accuracy_meaning())),
-                opt_str(c.time_source.map(time_source_meaning)),
-                opt(c.steps_removed),
-                opt(c.priority1),
-                opt(c.priority2),
-                opt(c.utc_offset),
-                opt(c.sync_interval.map(|i| format!("{i:.6}"))),
-                opt(c.announce_interval.map(|i| format!("{i:.6}"))),
+                json_text_or_null(c.grandmaster.map(|g| format_clock_id(&g)).as_deref()),
+                json_or_null(c.grandmaster_class),
+                json_text_or_null(c.grandmaster_class.map(|_| quality.class_meaning())),
+                json_text_or_null(c.grandmaster_accuracy.map(|_| quality.accuracy_meaning())),
+                json_text_or_null(c.time_source.map(time_source_meaning)),
+                json_or_null(c.steps_removed),
+                json_or_null(c.priority1),
+                json_or_null(c.priority2),
+                json_or_null(c.utc_offset),
+                json_or_null(c.sync_interval.map(|i| format!("{i:.6}"))),
+                json_or_null(c.announce_interval.map(|i| format!("{i:.6}"))),
                 c.two_step,
-                opt_str(c.subdomain.as_deref()),
+                json_text_or_null(c.subdomain.as_deref()),
                 s(&c.message_summary()),
                 clock_diagnostics_json(diagnostics, c),
             )

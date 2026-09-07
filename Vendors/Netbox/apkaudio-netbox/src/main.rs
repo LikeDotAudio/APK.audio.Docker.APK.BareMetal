@@ -78,7 +78,7 @@ enum Command {
 
 fn main() {
     let cli = Cli::parse();
-    let client = api::Client::new(&cli.netbox, &api::token_from_env());
+    let client = api::Client::new(&cli.netbox, &api::token_from_environment());
 
     // `alive` is separated because it is the ONE question that needs no
     // credential, and answering it must not depend on having one.

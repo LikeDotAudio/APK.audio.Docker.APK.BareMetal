@@ -455,12 +455,12 @@ pub fn guess_content_type(content_id: &str) -> &'static str {
         .split(['?', '#'])
         .next()
         .unwrap_or(content_id);
-    let ext = path
+    let extension = path
         .rsplit('.')
         .next()
         .unwrap_or("")
         .to_ascii_lowercase();
-    match ext.as_str() {
+    match extension.as_str() {
         "wav" => "audio/wav",
         "ogg" | "opus" => "audio/ogg",
         "flac" => "audio/flac",
@@ -628,7 +628,7 @@ mod tests {
     }
 
     #[test]
-    fn a_query_string_is_not_part_of_the_filename() {
+    fn a_query_is_not_part_of_the_filename() {
         assert_eq!(guess_content_type("http://h/chime.wav?v=2"), "audio/wav");
         assert_eq!(guess_content_type("http://h/chime.wav#t=0"), "audio/wav");
         // and the query's own dots do not become the extension

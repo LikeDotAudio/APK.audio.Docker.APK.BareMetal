@@ -106,7 +106,7 @@ struct Cli {
 fn main() {
     let cli = Cli::parse();
 
-    let read_token = api::token_from_env();
+    let read_token = api::token_from_environment();
     let write_token = std::env::var(api::WRITE_TOKEN_ENV).unwrap_or_default();
     // Checked BEFORE a single record is read, because the alternative is
     // draining the whole bus and then failing on the first write — a minute of

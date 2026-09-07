@@ -116,7 +116,7 @@ pub const WRITE_TOKEN_ENV: &str = "NETBOX_API_TOKEN_WRITE";
 /// EMPTY IS NOT AN ERROR HERE — see [`Client::new`]. The one question that
 /// needs no credential is still worth asking, and a caller that wants to insist
 /// on a token can ask [`Client::has_token`].
-pub fn token_from_env() -> String {
+pub fn token_from_environment() -> String {
     TOKEN_ENV
         .iter()
         .find_map(|name| std::env::var(name).ok().filter(|v| !v.trim().is_empty()))

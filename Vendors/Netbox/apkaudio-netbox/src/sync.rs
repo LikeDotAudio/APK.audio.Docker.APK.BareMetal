@@ -158,11 +158,11 @@ pub struct Writer {
 /// real run would have succeeded, which is the exact opposite of what a dry run
 /// is for.
 ///
-/// [`Ref::Absent`] propagates instead: a device type under a manufacturer that
+/// [`Reference::Absent`] propagates instead: a device type under a manufacturer that
 /// does not exist yet cannot be looked up, so it is not looked up. Nothing
 /// downstream ever sees a fabricated id.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Ref {
+enum Reference {
     /// NetBox holds it, at this id.
     Have(u64),
     /// It is not there. On a real run this cannot happen — the create either
@@ -170,20 +170,20 @@ enum Ref {
     Absent,
 }
 
-impl Ref {
+impl Reference {
     /// The id, or `0` for something that does not exist yet.
     ///
     /// ONLY EVER USED TO BUILD A BODY THAT WILL NOT BE SENT. Every caller that
-    /// could put this on the wire checks [`Ref::is_absent`] first.
+    /// could put this on the wire checks [`Reference::is_absent`] first.
     fn id(self) -> u64 {
         match self {
-            Ref::Have(id) => id,
-            Ref::Absent => 0,
+            Reference::Have(id) => id,
+            Reference::Absent => 0,
         }
     }
 
     fn is_absent(self) -> bool {
-        matches!(self, Ref::Absent)
+        matches!(self, Reference::Absent)
     }
 }
 
@@ -298,9 +298,9 @@ impl Writer {
         &self,
         record: &Value,
         device_id: &str,
-        site: Ref,
-        role: Ref,
-        device_type: Ref,
+        site: Reference,
+        role: Reference,
+        device_type: Reference,
     ) -> Map<String, Value> {
         let mut body = Map::new();
         body.insert("name".into(), json!(device_id));
@@ -364,9 +364,9 @@ impl Writer {
     /// Matching the way NetBox matches also gets the semantics right: two
     /// spellings of one manufacturer ARE one manufacturer, and filing them
     /// separately would be the duplicate this crate exists to avoid.
-    fn ensure_named(&self, path: &str, slug: &str, body: &Value) -> Result<Ref, Error> {
+    fn ensure_named(&self, path: &str, slug: &str, body: &Value) -> Result<Reference, Error> {
         if let Some(id) = self.find(path, &[("slug", slug)])? {
-            return Ok(Ref::Have(id));
+            return Ok(Reference::Have(id));
         }
         self.create(path, body)
     }
@@ -374,11 +374,11 @@ impl Writer {
     /// Get-or-create a device type, scoped to its manufacturer.
     ///
     /// A MANUFACTURER THAT DOES NOT EXIST SHORT-CIRCUITS, and that is the whole
-    /// reason [`Ref`] exists — see its doc comment. Scoping a lookup to an id
+    /// reason [`Reference`] exists — see its doc comment. Scoping a lookup to an id
     /// NetBox has never issued is a 400, not an empty result.
-    fn ensure_type(&self, manufacturer: Ref, model: &str) -> Result<Ref, Error> {
-        let Ref::Have(manufacturer) = manufacturer else {
-            return Ok(Ref::Absent);
+    fn ensure_type(&self, manufacturer: Reference, model: &str) -> Result<Reference, Error> {
+        let Reference::Have(manufacturer) = manufacturer else {
+            return Ok(Reference::Absent);
         };
         // The slug is unique across ALL manufacturers, so it carries the
         // manufacturer id: two makers with a model called "Mini" would
@@ -388,7 +388,7 @@ impl Writer {
         // then fail to create it.
         let type_slug = clip(&format!("{}-{}", slug(model), manufacturer), SLUG_MAX);
         if let Some(id) = self.find("dcim/device-types/", &[("slug", type_slug.as_str())])? {
-            return Ok(Ref::Have(id));
+            return Ok(Reference::Have(id));
         }
         self.create(
             "dcim/device-types/",
@@ -439,8 +439,8 @@ impl Writer {
                 device_id: device_id.to_string(),
                 outcome: Outcome::Created,
                 id: match created {
-                    Ref::Have(id) => Some(id),
-                    Ref::Absent => None,
+                    Reference::Have(id) => Some(id),
+                    Reference::Absent => None,
                 },
                 why: None,
             });
@@ -488,16 +488,16 @@ impl Writer {
     }
 
     /// POST, answering where the object now stands.
-    fn create(&self, path: &str, body: &Value) -> Result<Ref, Error> {
+    fn create(&self, path: &str, body: &Value) -> Result<Reference, Error> {
         if self.dry_run {
             // A rehearsal sends nothing, so there is no id to answer with —
-            // and inventing one is the defect [`Ref`] was introduced to fix.
-            return Ok(Ref::Absent);
+            // and inventing one is the defect [`Reference`] was introduced to fix.
+            return Ok(Reference::Absent);
         }
         let document = self.write.send("POST", path, body)?;
         document["id"]
             .as_u64()
-            .map(Ref::Have)
+            .map(Reference::Have)
             .ok_or_else(|| Error::Failed(format!("{path} accepted the write and answered no id")))
     }
 
@@ -647,7 +647,7 @@ mod tests {
     fn a_visa_record_becomes_a_device_body() {
         let writer = Writer::new("http://127.0.0.1:1", "", "", "Bench", true);
         let body = writer.device_body(&record(), "visa:HEWLETT-PACKARD.34401A.US36012345",
-            Ref::Have(1), Ref::Have(2), Ref::Have(3));
+            Reference::Have(1), Reference::Have(2), Reference::Have(3));
         assert_eq!(body["name"], "visa:HEWLETT-PACKARD.34401A.US36012345");
         assert_eq!(body["asset_tag"], "visa:HEWLETT-PACKARD.34401A.US36012345");
         assert_eq!(body["site"], json!(1));
@@ -671,7 +671,7 @@ mod tests {
         let id = format!("dnssd:{}", "b".repeat(46));
         assert!(id.chars().count() > ASSET_TAG_MAX && id.chars().count() <= NAME_MAX);
         let body = writer.device_body(&json!({ "deviceId": id, "protocol": "dnssd" }), &id,
-            Ref::Have(1), Ref::Have(2), Ref::Have(3));
+            Reference::Have(1), Reference::Have(2), Reference::Have(3));
         assert_eq!(body["name"], json!(id));
         assert!(!body.contains_key("asset_tag"), "a too-long id reached asset_tag");
     }
@@ -689,7 +689,7 @@ mod tests {
             "protocol": "dnssd"
         });
         let body = writer.device_body(&raw, "dnssd:AMS2-N-42-02-E8.local",
-            Ref::Have(1), Ref::Have(2), Ref::Have(3));
+            Reference::Have(1), Reference::Have(2), Reference::Have(3));
         // The `-` must not reach the readable label.
         assert_eq!(body["description"], "AMS2-N-42-02-E8.local — discovered over dnssd");
         assert!(!body["description"].as_str().unwrap().starts_with('-'));
@@ -763,7 +763,7 @@ mod tests {
     fn a_dry_run_invents_no_id() {
         let writer = Writer::new("http://127.0.0.1:1", "", "", "Bench", true);
         assert!(writer.is_dry_run());
-        assert_eq!(writer.create("dcim/sites/", &json!({})), Ok(Ref::Absent));
+        assert_eq!(writer.create("dcim/sites/", &json!({})), Ok(Reference::Absent));
     }
 
     /// A device type is NOT looked up under a manufacturer that does not
@@ -772,7 +772,7 @@ mod tests {
     #[test]
     fn an_absent_manufacturer_short_circuits_the_type_lookup() {
         let writer = Writer::new("http://127.0.0.1:1", "", "", "Bench", true);
-        assert_eq!(writer.ensure_type(Ref::Absent, "34401A"), Ok(Ref::Absent));
+        assert_eq!(writer.ensure_type(Reference::Absent, "34401A"), Ok(Reference::Absent));
     }
 
     /// A rehearsal whose prerequisites are all absent still reports the

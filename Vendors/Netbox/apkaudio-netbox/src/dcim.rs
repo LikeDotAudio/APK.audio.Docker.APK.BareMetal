@@ -379,7 +379,7 @@ mod tests {
     /// A stock stack has no plugins, and that is `[]` rather than null — the
     /// measured state of this bench's NetBox 4.7.0.
     #[test]
-    fn a_stock_stack_publishes_an_empty_plugin_list() {
+    fn a_stock_stack_publishes_no_plugins() {
         assert_eq!(plugin_names(&json!({ "plugins": {} })), json!([] as [&str; 0]));
         assert_eq!(plugin_names(&json!({})), json!([] as [&str; 0]));
         assert_eq!(
