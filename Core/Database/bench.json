@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "_comment": "The instruments this bench HAS — not the ones that answered today. Panels are built from this, so a meter that is switched off keeps its tab instead of having it deleted: a scan that misses a device is a fact about the scan, not about the bench. Curated and hand-editable; add a device by adding a row. Live status (online/offline, last seen) is NOT here — it churns on every scan and would bury real edits. It belongs in state.json beside this file, which is generated. `dev` is the Dev<n> in every panel's topic and it is keyed on the INSTRUMENT, not on the model: two rows may share one index only when they are two addresses into one box, which the `serial` column is here to say. Two serials on one index is eight buttons driving somebody else's instrument — `check.sh deviceguis` holds it at 0, and `instruments/roster.rs` gives a newly found device a free index rather than the one the VISA sweep counted out for it. PLAN-519.01.",
+  "_comment": "The instruments this bench HAS — not the ones that answered today. Panels are built from this, so a meter that is switched off keeps its tab instead of having it deleted: a scan that misses a device is a fact about the scan, not about the bench. Curated and hand-editable; add a device by adding a row. Live status (online/offline, last seen) is NOT here — it churns on every scan and would bury real edits. It belongs in state.json beside this file, which is generated. `dev` is the Dev<n> in every panel's topic and it is keyed on the INSTRUMENT, not on the model: two rows may share one index only when they are two addresses into one box, which the `serial` column is here to say. Two serials on one index is eight buttons driving somebody else's instrument — `check.sh deviceguis` holds it at 0, and `instruments/roster.rs` gives a newly found device a free index rather than the one the VISA sweep counted out for it. PLAN-519.01. `network` is the CIDR the row's `host` is on, and it is not decoration: `check.sh inventory-networks` refuses a row whose address is outside the network beside it, so an address typed for another building stops reading as an instrument that is switched off. The bench is 44.44.0.0/16 — what `enp12s0` carries and what `Server:Storage:SQL database/docker-compose.macvlan.yml` declares. A row on another segment writes its own; the N9340B at 192.168.1.188 is the one that does, and the word is why that is now visible rather than inferred. Nothing here is probed. PLAN-405.01.",
   "devices": [
     {
       "resource": "TCPIP::44.44.44.111::gpib7,11::INSTR",
@@ -8,6 +8,7 @@
       "model": "34401A",
       "dev": 1,
       "host": "44.44.44.111",
+      "network": "44.44.0.0/16",
       "manufacturer": null,
       "gpib": "gpib7,11"
     },
@@ -17,6 +18,7 @@
       "model": "34401A",
       "dev": 2,
       "host": "44.44.44.111",
+      "network": "44.44.0.0/16",
       "manufacturer": null,
       "gpib": "gpib7,12"
     },
@@ -26,6 +28,7 @@
       "model": "34401A",
       "dev": 3,
       "host": "44.44.44.111",
+      "network": "44.44.0.0/16",
       "manufacturer": null,
       "gpib": "gpib7,13"
     },
@@ -35,6 +38,7 @@
       "model": "34401A",
       "dev": 0,
       "host": "44.44.44.111",
+      "network": "44.44.0.0/16",
       "manufacturer": null,
       "gpib": "gpib7,4"
     },
@@ -44,6 +48,7 @@
       "model": "34401A",
       "dev": 4,
       "host": "44.44.44.222",
+      "network": "44.44.0.0/16",
       "manufacturer": null,
       "gpib": "gpib7,1"
     },
@@ -53,6 +58,7 @@
       "model": "34401A",
       "dev": 5,
       "host": "44.44.44.222",
+      "network": "44.44.0.0/16",
       "manufacturer": null,
       "gpib": "gpib7,2"
     },
@@ -62,6 +68,7 @@
       "model": "34401A",
       "dev": 6,
       "host": "44.44.44.222",
+      "network": "44.44.0.0/16",
       "manufacturer": null,
       "gpib": "gpib7,3"
     },
@@ -71,6 +78,7 @@
       "model": "34401A",
       "dev": 7,
       "host": "44.44.44.222",
+      "network": "44.44.0.0/16",
       "manufacturer": null,
       "gpib": "gpib7,5"
     },
@@ -81,6 +89,7 @@
       "dev": 0,
       "serial": "MY48000299",
       "host": "44.44.44.162",
+      "network": "44.44.0.0/16",
       "manufacturer": null
     },
     {
@@ -90,6 +99,7 @@
       "dev": 0,
       "serial": "MY44044028",
       "host": "44.44.44.33",
+      "network": "44.44.0.0/16",
       "manufacturer": null
     },
     {
@@ -98,6 +108,7 @@
       "model": "6060B",
       "dev": 0,
       "host": "44.44.44.111",
+      "network": "44.44.0.0/16",
       "manufacturer": null,
       "gpib": "gpib7,22"
     },
@@ -107,6 +118,7 @@
       "model": "6060B",
       "dev": 1,
       "host": "44.44.44.111",
+      "network": "44.44.0.0/16",
       "manufacturer": null,
       "gpib": "gpib7,23"
     },
@@ -116,6 +128,7 @@
       "model": "54641D",
       "dev": 0,
       "host": "44.44.44.111",
+      "network": "44.44.0.0/16",
       "manufacturer": null,
       "gpib": "gpib7,6"
     },
@@ -125,6 +138,7 @@
       "model": "DS1104Z",
       "dev": 0,
       "host": "44.44.44.153",
+      "network": "44.44.0.0/16",
       "manufacturer": null
     },
     {
@@ -134,6 +148,7 @@
       "dev": 1,
       "serial": "MY42000785",
       "host": "44.44.44.222",
+      "network": "44.44.0.0/16",
       "manufacturer": null,
       "gpib": "gpib7,16"
     },
@@ -143,6 +158,7 @@
       "model": "66101A",
       "dev": 0,
       "host": "44.44.44.111",
+      "network": "44.44.0.0/16",
       "manufacturer": null,
       "gpib": "gpib7,30,0"
     },
@@ -152,6 +168,7 @@
       "model": "66102A",
       "dev": 0,
       "host": "44.44.44.111",
+      "network": "44.44.0.0/16",
       "manufacturer": null,
       "gpib": "gpib7,30,1"
     },
@@ -161,6 +178,7 @@
       "model": "66102A",
       "dev": 1,
       "host": "44.44.44.111",
+      "network": "44.44.0.0/16",
       "manufacturer": null,
       "gpib": "gpib7,30,2"
     },
@@ -170,6 +188,7 @@
       "model": "66104A",
       "dev": 0,
       "host": "44.44.44.111",
+      "network": "44.44.0.0/16",
       "manufacturer": null,
       "gpib": "gpib7,30,4"
     },
@@ -179,6 +198,7 @@
       "model": "66104A",
       "dev": 1,
       "host": "44.44.44.111",
+      "network": "44.44.0.0/16",
       "manufacturer": null,
       "gpib": "gpib7,30,5"
     },
@@ -188,6 +208,7 @@
       "model": "66104A",
       "dev": 2,
       "host": "44.44.44.111",
+      "network": "44.44.0.0/16",
       "manufacturer": null,
       "gpib": "gpib7,30,6"
     },
@@ -197,6 +218,7 @@
       "model": "66104A",
       "dev": 3,
       "host": "44.44.44.111",
+      "network": "44.44.0.0/16",
       "manufacturer": null,
       "gpib": "gpib7,30,7"
     },
@@ -207,6 +229,7 @@
       "dev": 0,
       "serial": "3235A0099",
       "host": "44.44.44.222",
+      "network": "44.44.0.0/16",
       "manufacturer": "HP / Agilent / Keysight",
       "gpib": "gpib7,10",
       "listen_only": true,
@@ -221,6 +244,7 @@
       "dev": 0,
       "serial": "CN03480580",
       "host": "44.44.44.66",
+      "network": "44.44.0.0/16",
       "manufacturer": null
     },
     {
@@ -236,35 +260,40 @@
       "model": "33210A",
       "dev": 0,
       "serial": "MY48000299",
-      "host": "44.44.44.160"
+      "host": "44.44.44.160",
+      "network": "44.44.0.0/16"
     },
     {
       "resource": "TCPIP::44.44.44.111::gpib7,30,3::INSTR",
       "type": "Power",
       "model": "66103A",
       "dev": 0,
-      "host": "44.44.44.111"
+      "host": "44.44.44.111",
+      "network": "44.44.0.0/16"
     },
     {
       "resource": "TCPIP::44.44.44.222::gpib7",
       "type": "DMM",
       "model": "34401A",
       "dev": 8,
-      "host": "44.44.44.222"
+      "host": "44.44.44.222",
+      "network": "44.44.0.0/16"
     },
     {
       "resource": "TCPIP::44.44.44.222::gpib7",
       "type": "DMM",
       "model": "34401A",
       "dev": 8,
-      "host": "44.44.44.222"
+      "host": "44.44.44.222",
+      "network": "44.44.0.0/16"
     },
     {
       "resource": "TCPIP::44.44.44.222::gpib7",
       "type": "DMM",
       "model": "34401A",
       "dev": 8,
-      "host": "44.44.44.222"
+      "host": "44.44.44.222",
+      "network": "44.44.0.0/16"
     },
     {
       "resource": "GPIB0::22::INSTR",
@@ -279,28 +308,32 @@
       "type": "DMM",
       "model": "34401A",
       "dev": 8,
-      "host": "44.44.44.222"
+      "host": "44.44.44.222",
+      "network": "44.44.0.0/16"
     },
     {
       "resource": "TCPIP::44.44.44.222::gpib7",
       "type": "DMM",
       "model": "34401A",
       "dev": 8,
-      "host": "44.44.44.222"
+      "host": "44.44.44.222",
+      "network": "44.44.0.0/16"
     },
     {
       "resource": "TCPIP::44.44.44.222::gpib7",
       "type": "DMM",
       "model": "34401A",
       "dev": 8,
-      "host": "44.44.44.222"
+      "host": "44.44.44.222",
+      "network": "44.44.0.0/16"
     },
     {
       "resource": "TCPIP::44.44.44.222::gpib7",
       "type": "DMM",
       "model": "34401A",
       "dev": 8,
-      "host": "44.44.44.222"
+      "host": "44.44.44.222",
+      "network": "44.44.0.0/16"
     },
     {
       "resource": "GPIB0::28::INSTR",
@@ -324,14 +357,16 @@
       "model": "33210A",
       "dev": 0,
       "serial": "MY48000299",
-      "host": "44.44.44.171"
+      "host": "44.44.44.171",
+      "network": "44.44.0.0/16"
     },
     {
       "resource": "TCPIP::44.44.44.222::gpib7",
       "type": "LCR",
       "model": "4263A",
       "dev": 0,
-      "host": "44.44.44.222"
+      "host": "44.44.44.222",
+      "network": "44.44.0.0/16"
     },
     {
       "resource": "GPIB0::17::INSTR",
@@ -346,7 +381,8 @@
       "type": "LCR",
       "model": "4263A",
       "dev": 0,
-      "host": "44.44.44.222"
+      "host": "44.44.44.222",
+      "network": "44.44.0.0/16"
     },
     {
       "resource": "GPIB0::05::INSTR",
@@ -361,28 +397,32 @@
       "type": "Oscilloscope",
       "model": "54641D",
       "dev": 2,
-      "host": "44.44.44.222"
+      "host": "44.44.44.222",
+      "network": "44.44.0.0/16"
     },
     {
       "resource": "TCPIP::44.44.44.222::gpib7",
       "type": "Oscilloscope",
       "model": "54641D",
       "dev": 2,
-      "host": "44.44.44.222"
+      "host": "44.44.44.222",
+      "network": "44.44.0.0/16"
     },
     {
       "resource": "TCPIP::44.44.44.222::gpib7",
       "type": "Oscilloscope",
       "model": "54641D",
       "dev": 2,
-      "host": "44.44.44.222"
+      "host": "44.44.44.222",
+      "network": "44.44.0.0/16"
     },
     {
       "resource": "TCPIP::44.44.44.222::gpib7",
       "type": "Oscilloscope",
       "model": "54641D",
       "dev": 2,
-      "host": "44.44.44.222"
+      "host": "44.44.44.222",
+      "network": "44.44.0.0/16"
     },
     {
       "resource": "USB0::0x1AB1::0x04CE::INSTR",
@@ -405,7 +445,8 @@
       "type": "Router",
       "model": "3235",
       "dev": 1,
-      "host": "44.44.44.222"
+      "host": "44.44.44.222",
+      "network": "44.44.0.0/16"
     },
     {
       "resource": "TCPIP0::192.168.1.188::INSTR",
@@ -413,7 +454,8 @@
       "model": "N9340B",
       "dev": 1,
       "serial": "CN09004321",
-      "host": "192.168.1.188"
+      "host": "192.168.1.188",
+      "network": "192.168.1.0/24"
     },
     {
       "resource": "ASRL/dev/ttyS0::INSTR",
