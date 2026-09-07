@@ -115,6 +115,37 @@ pub fn read_arm(value: &str) -> Option<Arm> {
 }
 
 impl Tier {
+    /// EVERY TIER, FINEST FIRST — AND THE ORDER IS THE RANKING.
+    ///
+    /// The operator ticks boxes, not tiers: four retained booleans under
+    /// `<control>/Tick/<id>`, any number of them true at once. Turning that set
+    /// into ONE arming word needs an ordering, and *the finest ticked tier
+    /// wins* — a control meant to move every second is not also standing still
+    /// for an hour. The widget states that as a `rank` field on
+    /// `OA_CLOCK_TIERS`; this states it as the order of this array, which is
+    /// the same claim written the way Rust can already hold it.
+    ///
+    /// A FIFTH STATEMENT OF THE VOCABULARY, AND IT IS DELIBERATE. PLAN-736.01
+    /// added `TICK_LEAF` and no more, on the argument that `any_box_ticked`
+    /// needs the prefix and nothing else. Arming FROM the boxes — a box ticked
+    /// while this agent was down is in no ledger, so nothing else can — is the
+    /// question that does need the ranking (PLAN-810.01). `check.sh clocksync`
+    /// holds this array, `id()` and `word()` to `ClockSync.jsx`'s `id`, `arm`
+    /// and `rank` as one more equality, because a ranking two ways round arms
+    /// the wrong tier silently at an instrument nobody is watching.
+    pub const ALL: [Tier; 4] = [Tier::Second, Tier::Minute, Tier::Quarter, Tier::Hour];
+
+    /// The leaf the operator's tick box for this tier is retained under —
+    /// `<control topic>/Tick/<id>`. The widget's `OA_CLOCK_TIERS[].id`.
+    pub fn id(&self) -> &'static str {
+        match self {
+            Tier::Second => "second",
+            Tier::Minute => "minute",
+            Tier::Quarter => "quarter",
+            Tier::Hour => "hour",
+        }
+    }
+
     /// Which interval of this tier the instant falls in, counted from midnight.
     ///
     /// Read back out of the encoded frequency rather than computed from the

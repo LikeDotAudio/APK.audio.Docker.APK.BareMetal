@@ -90,9 +90,41 @@ pub fn any_box_ticked<'a, I>(topic: &str, gui_values: I) -> Option<bool>
 where
     I: IntoIterator<Item = (&'a String, &'a serde_json::Value)>,
 {
+    ticked_leaves(topic, gui_values).map(|on| !on.is_empty())
+}
+
+/// WHICH TIER THE BOXES ARE ASKING FOR — the finest one that is ticked.
+///
+/// `None` when the control has no tick boxes on the bus, when every box is
+/// clear, and when the only ticked leaves are not tiers this build knows. The
+/// last of those is the same refusal `read_arm` makes of a word it never
+/// learned, taken one layer earlier: guessing a tier from a leaf spelled by a
+/// newer widget would arm an instrument on a boundary nobody asked for.
+///
+/// THE RANKING IS `Tier::ALL`'s ORDER and not a number here, so there is one
+/// place to get it wrong rather than two. `armFor` in `ClockSync.jsx` is the
+/// same reduction over the same set; `check.sh clocksync` holds the two to each
+/// other.
+pub fn finest_ticked_tier<'a, I>(topic: &str, gui_values: I) -> Option<Tier>
+where
+    I: IntoIterator<Item = (&'a String, &'a serde_json::Value)>,
+{
+    let on = ticked_leaves(topic, gui_values)?;
+    Tier::ALL.into_iter().find(|tier| on.iter().any(|leaf| *leaf == tier.id()))
+}
+
+/// The leaves of this control's ticked boxes, or `None` when it has no boxes.
+///
+/// The empty vector and `None` are DIFFERENT ANSWERS and both callers depend on
+/// it: every box clear is a veto, and no boxes at all is no opinion — the
+/// nineteenth frequency preset arms with a bare `tod` and publishes none.
+fn ticked_leaves<'a, I>(topic: &str, gui_values: I) -> Option<Vec<&'a str>>
+where
+    I: IntoIterator<Item = (&'a String, &'a serde_json::Value)>,
+{
     let prefix = format!("{topic}/{TICK_LEAF}/");
     let mut seen = false;
-    let mut ticked = false;
+    let mut on = Vec::new();
     for (t, v) in gui_values {
         let Some(leaf) = t.strip_prefix(&prefix) else { continue };
         if leaf.is_empty() || leaf.contains('/') {
@@ -100,11 +132,11 @@ where
         }
         seen = true;
         if crate::mqtt::is_truthy_trigger(v) {
-            ticked = true;
+            on.push(leaf);
         }
     }
     if seen {
-        Some(ticked)
+        Some(on)
     } else {
         None
     }
@@ -220,6 +252,71 @@ impl ClockLedger {
                 continue;
             }
             self.pending.insert(arm.topic.clone(), arm);
+            taken += 1;
+        }
+        taken
+    }
+
+    /// Take the intents the LEDGER cannot carry: a box ticked while this agent
+    /// was not running.
+    ///
+    /// THE SYMMETRIC HALF OF PLAN-736.01, and the one nobody had said out loud.
+    /// The arming word is published NON-retained — it has to be, because KOMAND
+    /// refuses a retained value on a bound topic as state rather than a command
+    /// — so a tick made while this process was down was shouted at nobody. The
+    /// box is retained and comes back ticked; the ledger has no entry for that
+    /// control, because the agent that would have written one was not there.
+    /// The result is the exact face of the reported defect reached by the other
+    /// road: a ticked box over a generator that is not following the clock, and
+    /// an instrument emitting a perfectly valid frequency that has stopped
+    /// changing.
+    ///
+    /// A CONFIG IS REQUIRED AND A LEDGER ENTRY IS DISQUALIFYING. Without a
+    /// config this agent does not know which instrument the box is about, and a
+    /// pending intent it can never resolve is a leak; with a ledger entry the
+    /// restore path already owns the decision, and `verdict` is where the
+    /// operator's boxes get their VETO rather than a second vote.
+    ///
+    /// IT READS THE BOXES AND NEVER THE CONTROL'S OWN RETAINED VALUE. The
+    /// boxes are bound to no `komand_handler`, which is why they may be read at
+    /// all; the control's own topic carries commands, and reading a retained
+    /// one — even only to disagree with it — is the rule this whole agent is
+    /// built around.
+    ///
+    /// Called ONCE per connect, after the retained flood has settled, for the
+    /// reason `RESTORE_SETTLE` gives: half the boxes is a coin toss.
+    pub fn adopt_ticked_boxes(
+        &mut self,
+        topic_configs: &HashMap<String, crate::models::KomandHandler>,
+        topic_values: &HashMap<String, serde_json::Value>,
+    ) -> usize {
+        let marker = format!("/{TICK_LEAF}/");
+        // The controls that have boxes at all, derived from the retained values
+        // rather than from a list: a panel this agent has never seen still
+        // publishes its boxes, and a list would have to be kept in step with
+        // every frame in the tree.
+        let mut controls: Vec<&str> = Vec::new();
+        for topic in topic_values.keys() {
+            let Some(cut) = topic.rfind(&marker) else { continue };
+            let leaf = &topic[cut + marker.len()..];
+            if leaf.is_empty() || leaf.contains('/') || cut == 0 {
+                continue;
+            }
+            let base = &topic[..cut];
+            if !controls.contains(&base) {
+                controls.push(base);
+            }
+        }
+        let mut taken = 0;
+        for base in controls {
+            if self.armed.contains_key(base) || self.pending.contains_key(base) {
+                continue;
+            }
+            if !topic_configs.contains_key(base) {
+                continue;
+            }
+            let Some(tier) = finest_ticked_tier(base, topic_values.iter()) else { continue };
+            self.pending.insert(base.to_string(), ClockArm::new(base, tier.word()));
             taken += 1;
         }
         taken
@@ -354,8 +451,13 @@ pub async fn restore_armed_clocks(
         // rather than waiting for the next boundary — an hour-tier control that
         // came back silent would be a ticked box over a stale tone, which is
         // the defect this whole path exists to end.
+        // IT DOES NOT NAME A SOURCE, because it now has two. An intent reaches
+        // here off the retained ledger OR off a tick box made while this agent
+        // was down and named in no ledger at all (PLAN-810.01); the line that
+        // adopted it already said which, and a restore line asserting "from the
+        // ledger" was wrong for half of them.
         eprintln!("   🕰️  [KOMAND TIME] {} is following the clock again every {} on '{}' — \
-                   restored from the ledger after a restart",
+                   restored at connect, without anybody touching the box",
                   arm.topic, tier.word(), handler.input_name);
         crate::mqtt::send_time_of_day(client, config, repo, clock, &msg, true).await;
         clocks.arm(&arm.topic, tier, clock.micro_hz(), msg);
@@ -530,6 +632,126 @@ mod tests {
         let deep = [(t("APK.audio/Gui/Gen1/Freq/Tick/second/extra"), on.clone())];
         let deep: Vec<(&String, &serde_json::Value)> = deep.iter().map(|(k, v)| (k, v)).collect();
         assert_eq!(any_box_ticked("APK.audio/Gui/Gen1/Freq", deep), None);
+    }
+
+    fn handler() -> crate::models::KomandHandler {
+        crate::models::KomandHandler {
+            enable: true,
+            komand_type: "set".to_string(),
+            sub_path: String::new(),
+            command: "Set_Frequency".to_string(),
+            input_name: "freq".to_string(),
+            converter: "khz_to_hz".to_string(),
+            readback: "Get_Frequency".to_string(),
+            target: None,
+            model: None,
+            params: Default::default(),
+        }
+    }
+
+    fn values(pairs: &[(&str, serde_json::Value)]) -> HashMap<String, serde_json::Value> {
+        pairs.iter().map(|(k, v)| (k.to_string(), v.clone())).collect()
+    }
+
+    /// THE FINEST TICKED TIER WINS, which is `armFor`'s rule stated on this
+    /// side. A control meant to move every second is not also standing still
+    /// for an hour.
+    #[test]
+    fn the_finest_ticked_box_is_the_tier_that_wins() {
+        let v = values(&[
+            ("APK.audio/Gui/a/Tick/hour", serde_json::json!(true)),
+            ("APK.audio/Gui/a/Tick/quarter", serde_json::json!(true)),
+            ("APK.audio/Gui/a/Tick/second", serde_json::json!(false)),
+        ]);
+        assert_eq!(finest_ticked_tier("APK.audio/Gui/a", v.iter()), Some(Tier::Quarter));
+    }
+
+    /// Every box clear is not a tier, and neither is no boxes at all — the two
+    /// differ for `any_box_ticked`'s veto and agree here.
+    #[test]
+    fn no_ticked_box_asks_for_no_tier() {
+        let clear = values(&[("APK.audio/Gui/a/Tick/hour", serde_json::json!(false))]);
+        assert_eq!(finest_ticked_tier("APK.audio/Gui/a", clear.iter()), None);
+        assert_eq!(finest_ticked_tier("APK.audio/Gui/a", HashMap::new().iter()), None);
+    }
+
+    /// A leaf this build does not know is refused rather than guessed at — the
+    /// same answer `read_arm` gives a word it never learned.
+    #[test]
+    fn a_box_under_a_tier_this_build_never_learned_arms_nothing() {
+        let v = values(&[("APK.audio/Gui/a/Tick/fortnight", serde_json::json!(true))]);
+        assert_eq!(finest_ticked_tier("APK.audio/Gui/a", v.iter()), None);
+    }
+
+    /// THE WHOLE PLAN, AS A TEST. The operator ticked a box while the agent was
+    /// down: the arming word went out non-retained and was lost, the retained
+    /// box came back ticked, and the ledger has no entry at all for the control
+    /// because the agent that would have written one was not there.
+    #[test]
+    fn a_box_ticked_while_the_agent_was_down_becomes_a_pending_arm() {
+        let mut ledger = ClockLedger::new();
+        let configs: HashMap<String, crate::models::KomandHandler> =
+            [("APK.audio/Gui/Gen1/Freq".to_string(), handler())].into_iter().collect();
+        let v = values(&[
+            ("APK.audio/Gui/Gen1/Freq/Tick/minute", serde_json::json!(true)),
+            ("APK.audio/Gui/Gen1/Freq/Tick/second", serde_json::json!(false)),
+        ]);
+
+        assert_eq!(ledger.adopt_ticked_boxes(&configs, &v), 1);
+        assert_eq!(ledger.awaiting()[0].word, "tod:1m");
+        // And the intent it produced survives the veto it is about to be asked
+        // for: the boxes that made it are the boxes that judge it.
+        assert_eq!(verdict("tod:1m", any_box_ticked("APK.audio/Gui/Gen1/Freq", v.iter())),
+                   Restore::Rearm(Tier::Minute));
+    }
+
+    /// NO CONFIG, NO INTENT. Without one this agent does not know which
+    /// instrument the box is about, and a pending entry it can never resolve is
+    /// a leak rather than a restore.
+    #[test]
+    fn a_ticked_box_with_no_config_is_not_adopted() {
+        let mut ledger = ClockLedger::new();
+        let v = values(&[("APK.audio/Gui/Gen1/Freq/Tick/hour", serde_json::json!(true))]);
+        assert_eq!(ledger.adopt_ticked_boxes(&HashMap::new(), &v), 0);
+        assert_eq!(ledger.pending_count(), 0);
+    }
+
+    /// THE LEDGER OUTRANKS THE BOXES WHERE IT HAS AN OPINION. An entry already
+    /// pending owns the restore decision — `verdict` is where the boxes get a
+    /// VETO, and adopting the same control twice would give them a second vote
+    /// that cannot be vetoed at all.
+    #[test]
+    fn a_control_the_ledger_already_names_is_not_adopted_again() {
+        let configs: HashMap<String, crate::models::KomandHandler> =
+            [("APK.audio/Gui/a".to_string(), handler())].into_iter().collect();
+        let v = values(&[("APK.audio/Gui/a/Tick/second", serde_json::json!(true))]);
+
+        let mut pending = ClockLedger::new();
+        pending.adopt(vec![ClockArm::new("APK.audio/Gui/a", "tod:1h")]);
+        assert_eq!(pending.adopt_ticked_boxes(&configs, &v), 0);
+        assert_eq!(pending.awaiting()[0].word, "tod:1h", "the ledger's word, not the box's");
+
+        // And one that is already ticking is not re-armed either: that would
+        // re-fire at the instrument on every reconnect.
+        let mut live = ClockLedger::new();
+        live.arm("APK.audio/Gui/a", Tier::Hour, 0, msg("tod:1h"));
+        assert_eq!(live.adopt_ticked_boxes(&configs, &v), 0);
+    }
+
+    /// The boxes are found by the same one-level rule `any_box_ticked` reads
+    /// them by, so a topic that merely contains the leaf is not a control.
+    #[test]
+    fn adoption_finds_controls_by_the_same_one_level_rule() {
+        let mut ledger = ClockLedger::new();
+        let configs: HashMap<String, crate::models::KomandHandler> =
+            [("APK.audio/Gui/a".to_string(), handler()),
+             ("APK.audio/Gui/a/Tick".to_string(), handler())].into_iter().collect();
+        let v = values(&[
+            ("APK.audio/Gui/a/Tick/second/extra", serde_json::json!(true)),
+            ("APK.audio/Gui/a/Tick/hour", serde_json::json!(true)),
+        ]);
+        assert_eq!(ledger.adopt_ticked_boxes(&configs, &v), 1);
+        assert_eq!(ledger.awaiting()[0].topic, "APK.audio/Gui/a");
     }
 
     /// A broker really does retain a bare `on`, and reading it as untrue is the

@@ -250,7 +250,17 @@ pub async fn start_mqtt_client(config: Config, repo: Arc<KomandRepository>) -> R
     // time, so this branch cannot spin. A retained tick box arriving inside the
     // window is simply cached like every other GUI value and read when the
     // window closes.
-    let mut settle_at: Option<tokio::time::Instant> = None;
+    //
+    // ARMED AT CONNECT AND NOT ONLY BY A LEDGER, which is PLAN-810.01. It used
+    // to open only when the retained ledger arrived carrying at least one arm —
+    // so on the bench where the operator TICKED A BOX WHILE THIS AGENT WAS DOWN
+    // there was no ledger to open it, the boxes sat retained and unread, and
+    // nothing ever arms. That is the reported defect's own face reached from
+    // the other side: a ticked box over a generator emitting a valid frequency
+    // that has stopped changing. The window now opens once on every start, and
+    // a ledger arriving inside it still pushes it out.
+    let mut settle_at: Option<tokio::time::Instant> =
+        Some(tokio::time::Instant::now() + crate::clock_ledger::RESTORE_SETTLE);
 
     loop {
         let event = tokio::select! {
@@ -260,6 +270,18 @@ pub async fn start_mqtt_client(config: Config, repo: Arc<KomandRepository>) -> R
                 if settle_at.is_some() =>
             {
                 settle_at = None;
+                // THE BOXES THE LEDGER CANNOT KNOW ABOUT. A tick made while
+                // this process was down published its arming word at nobody —
+                // the word cannot be retained, which is the refusal below — so
+                // the only surviving evidence is the retained box itself and
+                // the retained `/config` beside it. Taken here, once, on the
+                // same settled view of the flood the veto is decided on.
+                let from_boxes = clocks.adopt_ticked_boxes(&topic_configs, &topic_values);
+                if from_boxes > 0 {
+                    eprintln!("   🕰️  [KOMAND TIME] {} control(s) have a tick box set and no ledger \
+                               entry — they were ticked while this agent was not running",
+                              from_boxes);
+                }
                 if crate::clock_ledger::restore_armed_clocks(&client, &config, &repo, &clock, &mut clocks,
                                         &topic_configs, &topic_values).await {
                     crate::clock_ledger::publish_armed_ledger(&client, &clocks).await;
