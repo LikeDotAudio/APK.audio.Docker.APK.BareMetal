@@ -9,16 +9,25 @@ on which copy you happened to run (see ../AUDIT.md, finding F6). They are now
 merged, and this shim only preserves the default callers of THIS path expected:
 it forwards with `--target baremetal` unless a --target is given explicitly.
 
-The manager is `APK:BareMetal/rust.py` -- the name every caller, the README and
-its own docstring always used. It spent a while on disk as
-`APK: Bare-Metal-rust.py`, and resolving it by a single hard-coded string is
-what broke this shim then: the rename landed and this file was never told, so
-every invocation printed a helpful deprecation notice and then died on Errno 2.
-Both names are still tried, newest first, and neither matching is reported
-loudly rather than handed to the interpreter as a path.
+The manager is `Baremetal:Manager/cargo_workspace.py`, and it has had three
+names: `APK: Bare-Metal-rust.py`, then `rust.py` at the node root, then its
+present one when the node's Python tools were gathered into `Baremetal:Manager/`
+and the file was renamed for what it manages rather than what it is written in.
+Resolving it by a single hard-coded string is what broke this shim in 2026-08:
+the rename landed, this file was never told, and every invocation printed a
+helpful deprecation notice and then died on Errno 2.
 
-Use the manager directly. PLAN-144.01 settled the name; this shim stays only
-until the callers of THIS path are gone.
+A TWO-NAME LIST THEN WENT DEAD THE SAME WAY. The tolerance covers a RENAME, and
+the third change was a MOVE -- both names it knew sat at the node root, and
+nothing here walks outward or downward from `_ROOT`. So a list is only as alive
+as the lane that runs it: `mqttstore` asserts `canonical()` resolves, and that
+assertion is the only reason this was found rather than discovered by a caller.
+
+All three names are tried, newest first, and none matching is reported loudly
+rather than handed to the interpreter as a path.
+
+Use the manager directly. PLAN-144.01 settled the second name, PLAN-747.01 the
+third; this shim stays only until the callers of THIS path are gone.
 """
 
 import os
@@ -26,9 +35,14 @@ import sys
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
-# Most-recent name first, mirroring BACKEND_MANAGER_CANDIDATES in
-# APK:DOCKERS/Manager:container_manager.py.
+# Most-recent name first. Every entry is a name the manager has actually held,
+# and the list is not mirrored anywhere any more: it used to say it mirrored
+# BACKEND_MANAGER_CANDIDATES in APK:DOCKERS/Manager:container_manager.py, and
+# that symbol -- with the 2,850-line Tkinter manager it belonged to -- is gone.
+# A comment naming a second list is a claim somebody has to maintain; this one
+# outlived its subject silently. There is one list, and it is this one.
 CANDIDATES = (
+    os.path.join(_ROOT, "Baremetal:Manager", "cargo_workspace.py"),
     os.path.join(_ROOT, "rust.py"),
     os.path.join(_ROOT, "APK: Bare-Metal-rust.py"),
 )
@@ -45,7 +59,7 @@ def canonical():
 if __name__ == "__main__":
     target = canonical()
     if target is None:
-        print("[rust.py] the Rust manager is not at either name it has had:",
+        print("[rust.py] the Rust manager is at none of the names it has had:",
               file=sys.stderr)
         for path in CANDIDATES:
             print(f"           {path}", file=sys.stderr)
