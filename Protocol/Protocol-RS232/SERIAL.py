@@ -975,6 +975,46 @@ class PortStore:
         return [dict(r) for r in rows], [dict(s) for s in scans]
 
 
+# THE SHARED BROKER LIST IS IN `Baremetal:Manager/`, NOT AT THE NODE ROOT.
+#
+# This import used to be `sys.path.insert(0, NODE_ROOT)` followed by a bare
+# `import mqtt_broker_discovery`, and the module has never been at the node
+# root -- so `publish_to_broker()` raised ModuleNotFoundError on its FIRST line
+# of real work, on every bench, from whichever directory it was launched. The
+# `[mqtt] enabled` guard above it does not hide this: `enabled` is not written
+# in either config.ini, the fallback is True, and no lane calls this function,
+# so the fault surfaced only at the moment an operator pressed publish.
+#
+# The other four callers -- `Monitor Probes/SpaceNavigator`, `Monitor Probes/
+# Linux Desktop Monitor`, `test/check-broker-candidates.py` and
+# `Docker:Management/manager/report.py` -- all name `Baremetal:Manager/`
+# explicitly. This one was the outlier, and now it is not.
+#
+# It is a NAMED FUNCTION rather than three lines inline so that a test can
+# import the module without a broker, without paho and without pressing
+# publish: `.apk.scripts/check_rs232_known_devices.py` scenario 8 calls exactly
+# this. A path only an operator's click reaches is a path no lane speaks for.
+def broker_discovery_module():
+    """`Baremetal:Manager/mqtt_broker_discovery.py`, imported by its real path.
+
+    Raises ImportError naming the directory it looked in — an import error that
+    says only "no module named mqtt_broker_discovery" costs the reader the one
+    fact that settles it.
+    """
+    manager = os.path.join(NODE_ROOT, "Baremetal:Manager")
+    # Idempotent: publish is a button, and a button gets pressed twice.
+    if manager not in sys.path:
+        sys.path.insert(0, manager)
+    try:
+        import mqtt_broker_discovery
+    except ImportError as exc:
+        raise ImportError(
+            "the shared broker candidate list is not importable — expected "
+            "mqtt_broker_discovery.py in %s (node root resolved to %s): %s"
+            % (manager, NODE_ROOT, exc)) from exc
+    return mqtt_broker_discovery
+
+
 def publish_to_broker(records, registry, timeout=4.0):
     """Retained JSON per port on the CONFIGURED broker. Never a public one.
 
@@ -986,17 +1026,7 @@ def publish_to_broker(records, registry, timeout=4.0):
     """
     if not MQTT_ENABLED:
         raise OSError("[mqtt] enabled = false in the configuration — nothing was published")
-    # The node root, which is what this line has always meant -- it was
-    # `os.path.dirname(HERE)` while this crate sat one hop down, and that
-    # spelling started naming `Protocol/` on 2026-09-07.
-    #
-    # IT IS NOT ENOUGH ON ITS OWN, AND THAT IS NOT THIS MOVE'S DOING:
-    # `mqtt_broker_discovery.py` lives in `Baremetal:Manager/`, not at the node
-    # root, so this import has had nothing to find since well before the
-    # grouping. Left as it was rather than quietly widened -- it is a separate
-    # defect on a path behind `[mqtt] enabled`, and it has a plan of its own.
-    sys.path.insert(0, NODE_ROOT)
-    import mqtt_broker_discovery
+    mqtt_broker_discovery = broker_discovery_module()
     import paho.mqtt.client as mqtt
 
     host = platform.node() or "unknown-host"
