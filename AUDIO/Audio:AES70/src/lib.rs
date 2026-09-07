@@ -3,10 +3,19 @@
 //! AES70 / OCA frame reading over OCP.1.
 //!
 //! Owns: the OCP.1 frame reader — the ten-byte header AES70-3 puts in front of
-//! every PDU, the four message layouts the PduType byte selects between, and
-//! the bus address each one turns into. It is a reader with one exception:
+//! every PDU, the four message layouts the PduType byte selects between, the
+//! bus address each one turns into, and the accumulation buffer that turns a
+//! TCP byte stream into those frames. It is a reader with one exception:
 //! `encode_command_rrq` builds the single command shape that lets `self_test`
 //! ask a live device a question, and this crate writes nothing else.
+//!
+//! A TCP READ IS NOT A FRAME, IN EITHER DIRECTION. One PDU may arrive as two
+//! reads and two PDUs may arrive as one, so `Aes70Agent::start` owns no
+//! framing: `Ocp1Reader` holds the bytes that are not yet whole and drains
+//! every frame that is. And `frame_status` classifies before parsing, because
+//! a short frame must be WAITED ON while a wrong one must be REFUSED, and
+//! `parse_pdu` answers both with one `Err`. Treating short as wrong loses a
+//! message; treating wrong as short hangs the connection for ever.
 //!
 //! THE HEADER IS TEN BYTES, AND TWO OF THEM ARE NOT AT THE END. SyncVal
 //! `0x3B`, then ProtocolVersion `u16`, PduSize `u32`, PduType `u8`,
@@ -71,6 +80,12 @@ impl Aes70Agent {
     }
 
     /// Connects to an AES70 Device and reads OCP.1 packets.
+    ///
+    /// The socket read is a byte source and nothing more: framing belongs to
+    /// `Ocp1Reader`, which holds a partial frame across reads and drains every
+    /// whole one out of a read that carried several. This loop used to hand
+    /// one read straight to `parse_pdu`, which lost a split PDU and discarded
+    /// every PDU after the first in a coalesced read. PLAN-798.01.
     pub async fn start(&self, tx: mpsc::Sender<Aes70Event>) -> std::io::Result<()> {
         let addr = format!("{}:{}", self.target_ip, self.target_port);
         println!("🔊 [AES70 AGENT] Attempting TCP connection to {}", addr);
@@ -79,6 +94,8 @@ impl Aes70Agent {
         println!("🔊 [AES70 AGENT] Connected to {}", addr);
 
         let mut buf = vec![0u8; 65535];
+        let mut reader = Ocp1Reader::new();
+        let mut events = Vec::new();
         loop {
             match stream.read(&mut buf).await {
                 Ok(0) => {
@@ -86,16 +103,20 @@ impl Aes70Agent {
                     break;
                 }
                 Ok(size) => {
-                    let data = &buf[..size];
-                    match parse_pdu(data) {
-                        Ok((_, pdu)) => {
-                            for message in pdu.messages {
-                                let _ = tx.send(event_for(&message)).await;
-                            }
-                        }
-                        Err(e) => {
-                            eprintln!("🔊⚙️❌ [AES70 AGENT] Failed to parse OCP.1 PDU: {:?}", e);
-                        }
+                    // The events parsed before a fault are delivered whatever
+                    // the outcome: a bad frame does not unmake the good ones
+                    // that arrived in front of it in the same read.
+                    let outcome = reader.push(&buf[..size], &mut events);
+                    for event in events.drain(..) {
+                        let _ = tx.send(event).await;
+                    }
+                    if let Err(fault) = outcome {
+                        eprintln!(
+                            "🔊⚙️❌ [AES70 AGENT] {:?} — dropping the connection rather than \
+                             hunting for the next sync byte in a payload that may contain one",
+                            fault
+                        );
+                        break;
                     }
                 }
                 Err(e) => {
@@ -164,6 +185,168 @@ fn event_for(message: &OcaMessage<'_>) -> Aes70Event {
             address: "KeepAlive".to_string(),
             value: json!({ "heartbeat_ms": heartbeat_ms }),
         },
+    }
+}
+
+// -------------------------------------------------------------- TCP framing
+
+/// The ten header bytes: SyncVal(1) version(2) size(4) type(1) count(2).
+///
+/// A frame cannot be classified at all until this many bytes have arrived,
+/// because the PduSize that says how long it is lives inside them.
+const FRAME_HEADER: usize = 1 + HEADER_AFTER_SYNC as usize;
+
+/// The most one connection may hold without completing a frame.
+///
+/// PduSize is a `u32`, so a peer may legally announce a four-gigabyte frame
+/// and then send nothing; without a cap the accumulation buffer below is a
+/// remote memory exhaustion with no packet malformed anywhere in it. One
+/// mebibyte is orders of magnitude above any OCA control frame — the largest
+/// fixture in this file is 65 bytes — and above the 64 KiB socket read buffer,
+/// so a real device never approaches it.
+const MAX_BUFFERED_BYTES: usize = 1 << 20;
+
+/// How much of a frame sits at the front of a buffer.
+///
+/// The distinction is the whole point: `parse_pdu` answers `Err` for a frame
+/// that is merely SHORT and for a frame that is WRONG, and the two need
+/// opposite responses. Waiting on a malformed frame hangs the connection for
+/// ever; discarding a short one loses the message. A single `Err` cannot tell
+/// a caller which of the two it is holding, so this classifies before parsing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FrameStatus {
+    /// Fewer bytes than the frame needs. Keep them and read again.
+    Incomplete,
+    /// A whole frame occupies this many bytes from the front of the buffer.
+    Complete(usize),
+    /// These bytes can never become a frame, and why not.
+    Malformed(&'static str),
+}
+
+/// Classify the front of `input` without parsing a body.
+///
+/// It reads the fixed header only, so it is cheap enough to run on every
+/// arriving byte, and it refuses on the three things more bytes can never fix:
+/// a SyncVal that is not `0x3B`, a PduType AES70-3 does not define, and a
+/// PduSize smaller than the header it counts. That last one is not a short
+/// read — it is a corrupt length, and waiting for it to complete waits for a
+/// frame that was already whole.
+pub fn frame_status(input: &[u8]) -> FrameStatus {
+    match input.first() {
+        None => return FrameStatus::Incomplete,
+        Some(&byte) if byte != SYNC_VAL => {
+            return FrameStatus::Malformed("SyncVal is not 0x3B")
+        }
+        Some(_) => {}
+    }
+    if input.len() < FRAME_HEADER {
+        return FrameStatus::Incomplete;
+    }
+    if PduType::from_wire(input[7]).is_none() {
+        return FrameStatus::Malformed("PduType is not one AES70-3 defines");
+    }
+
+    let size = u32::from_be_bytes([input[3], input[4], input[5], input[6]]);
+    if size < HEADER_AFTER_SYNC {
+        return FrameStatus::Malformed("PduSize is smaller than its own header");
+    }
+
+    // `1 + PduSize` in `u64`: a `u32` size plus the sync byte overflows a
+    // 32-bit `usize`, and an overflowed total would report a frame that has
+    // barely started as one that is complete.
+    let total = 1 + size as u64;
+    if (input.len() as u64) < total {
+        FrameStatus::Incomplete
+    } else {
+        FrameStatus::Complete(total as usize)
+    }
+}
+
+/// Why a connection's byte stream stopped being readable.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReaderFault {
+    /// The bytes at the cursor can never become a frame. Resynchronising
+    /// would mean hunting for the next `0x3B`, and `0x3B` is a legal payload
+    /// byte, so the caller drops the connection rather than guessing where the
+    /// next frame starts.
+    Malformed(&'static str),
+    /// The peer holds this many buffered bytes and has not completed a frame.
+    Stalled(usize),
+}
+
+/// The accumulation buffer between a TCP socket and `parse_pdu`.
+///
+/// A TCP read is not a frame, in either direction: one PDU may arrive as two
+/// reads and two PDUs may arrive as one read. This holds the bytes that are
+/// not yet a whole frame and drains every frame that has been completed, so
+/// how many reads a device's answer took stops being observable above it.
+///
+/// It yields `Aes70Event`s rather than `OcaMessage`s deliberately: a message
+/// borrows the buffer it was parsed out of, and that borrow cannot outlive the
+/// compaction that has to follow the parse.
+#[derive(Default)]
+pub struct Ocp1Reader {
+    buffer: Vec<u8>,
+}
+
+impl Ocp1Reader {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Bytes held back because they are not yet a whole frame.
+    pub fn buffered(&self) -> usize {
+        self.buffer.len()
+    }
+
+    /// Append `chunk`, then drain every whole PDU in front of the cursor.
+    ///
+    /// Events reach `out` in wire order, and they reach it even when the call
+    /// ends in `Err`: a malformed frame does not unmake the frames that were
+    /// read correctly ahead of it in the same buffer.
+    pub fn push(&mut self, chunk: &[u8], out: &mut Vec<Aes70Event>) -> Result<(), ReaderFault> {
+        self.buffer.extend_from_slice(chunk);
+
+        let mut consumed = 0usize;
+        let mut fault = None;
+
+        while consumed < self.buffer.len() {
+            let rest = &self.buffer[consumed..];
+            match frame_status(rest) {
+                FrameStatus::Incomplete => break,
+                FrameStatus::Malformed(why) => {
+                    fault = Some(ReaderFault::Malformed(why));
+                    break;
+                }
+                FrameStatus::Complete(len) => match parse_pdu(&rest[..len]) {
+                    Ok((_, pdu)) => {
+                        for message in &pdu.messages {
+                            out.push(event_for(message));
+                        }
+                        consumed += len;
+                    }
+                    // The header was well formed and the body was not — a
+                    // message count that disagrees with the message sizes.
+                    // The frame is entire, so this is malformed and can never
+                    // be completed by waiting for more bytes.
+                    Err(_) => {
+                        fault =
+                            Some(ReaderFault::Malformed("the body disagrees with the header"));
+                        break;
+                    }
+                },
+            }
+        }
+
+        self.buffer.drain(..consumed);
+
+        if let Some(fault) = fault {
+            return Err(fault);
+        }
+        if self.buffer.len() > MAX_BUFFERED_BYTES {
+            return Err(ReaderFault::Stalled(self.buffer.len()));
+        }
+        Ok(())
     }
 }
 
@@ -1005,6 +1188,145 @@ mod tests {
     #[test]
     fn an_empty_frame_is_an_error() {
         assert!(parse_pdu(&[]).is_err());
+    }
+
+    /// Drive the reader the way `Aes70Agent::start` does.
+    fn drain(reader: &mut Ocp1Reader, chunk: &[u8]) -> Result<Vec<Aes70Event>, ReaderFault> {
+        let mut out = Vec::new();
+        reader.push(chunk, &mut out).map(|()| out)
+    }
+
+    #[test]
+    fn a_frame_split_across_reads_arrives_whole() {
+        // One byte per read is the worst thing TCP is allowed to do, and it is
+        // what `start` used to log-and-discard 53 times over, losing the whole
+        // answer rather than any part of it.
+        let mut reader = Ocp1Reader::new();
+        let mut events = Vec::new();
+
+        for (i, byte) in RSP_MODEL_DESCRIPTION.iter().enumerate() {
+            reader
+                .push(&[*byte], &mut events)
+                .expect("a fragment is incomplete, not a fault");
+            let done = usize::from(i + 1 == RSP_MODEL_DESCRIPTION.len());
+            assert_eq!(
+                events.len(),
+                done,
+                "after {} of {} bytes",
+                i + 1,
+                RSP_MODEL_DESCRIPTION.len()
+            );
+        }
+
+        assert_eq!(events[0].address, "Handle/7/Status/0");
+        assert_eq!(reader.buffered(), 0, "a drained frame leaves nothing behind");
+    }
+
+    #[test]
+    fn two_frames_in_one_read_are_two_events() {
+        // `parse_pdu` returns the remainder and `start` used to bind it to `_`,
+        // so the second answer went out silently — the first parse succeeded,
+        // so nothing was even logged.
+        let mut both = CMD_GET_MODEL_DESCRIPTION.to_vec();
+        both.extend_from_slice(RSP_MODEL_DESCRIPTION);
+
+        let events = drain(&mut Ocp1Reader::new(), &both).expect("two whole frames");
+
+        assert_eq!(events.len(), 2, "the second frame was dropped with the remainder");
+        assert_eq!(events[0].address, "ONO/1/Method/196614");
+        assert_eq!(events[1].address, "Handle/7/Status/0");
+    }
+
+    #[test]
+    fn a_read_that_ends_mid_frame_keeps_the_bytes_it_could_not_use() {
+        // The realistic shape: a read carries one whole frame and the front of
+        // the next one.
+        let mut both = CMD_GET_MODEL_DESCRIPTION.to_vec();
+        both.extend_from_slice(RSP_MODEL_DESCRIPTION);
+        let cut = CMD_GET_MODEL_DESCRIPTION.len() + 20;
+
+        let mut reader = Ocp1Reader::new();
+        let first = drain(&mut reader, &both[..cut]).expect("one whole frame and a fragment");
+        assert_eq!(first.len(), 1);
+        assert_eq!(reader.buffered(), 20, "the fragment is held, not logged and thrown away");
+
+        let second = drain(&mut reader, &both[cut..]).expect("the rest completes it");
+        assert_eq!(second.len(), 1);
+        assert_eq!(second[0].address, "Handle/7/Status/0");
+        assert_eq!(reader.buffered(), 0);
+    }
+
+    #[test]
+    fn short_is_not_the_same_answer_as_wrong() {
+        // The distinction `parse_pdu`'s single `Err` cannot make, and the one
+        // that decides between waiting and dropping the connection.
+        assert_eq!(
+            frame_status(&RSP_MODEL_DESCRIPTION[..20]),
+            FrameStatus::Incomplete,
+            "a short frame must be waited on"
+        );
+        assert_eq!(
+            frame_status(RSP_MODEL_DESCRIPTION),
+            FrameStatus::Complete(RSP_MODEL_DESCRIPTION.len())
+        );
+        assert_eq!(frame_status(&[]), FrameStatus::Incomplete);
+
+        let mut bad_sync = RSP_MODEL_DESCRIPTION.to_vec();
+        bad_sync[0] = 0x3c;
+        assert!(matches!(frame_status(&bad_sync), FrameStatus::Malformed(_)));
+        assert!(
+            matches!(frame_status(&bad_sync[..1]), FrameStatus::Malformed(_)),
+            "one wrong byte is enough; it never becomes right"
+        );
+
+        let mut bad_type = RSP_MODEL_DESCRIPTION.to_vec();
+        bad_type[7] = 0x09; // AES70-3 defines 0..=4
+        assert!(matches!(frame_status(&bad_type), FrameStatus::Malformed(_)));
+
+        let mut bad_size = RSP_MODEL_DESCRIPTION.to_vec();
+        bad_size[3..7].copy_from_slice(&4u32.to_be_bytes()); // below the 9 it must be
+        assert!(matches!(frame_status(&bad_size), FrameStatus::Malformed(_)));
+    }
+
+    #[test]
+    fn a_malformed_frame_does_not_swallow_the_good_one_ahead_of_it() {
+        let mut stream = CMD_GET_MODEL_DESCRIPTION.to_vec();
+        let mut bad = RSP_MODEL_DESCRIPTION.to_vec();
+        bad[0] = 0x00; // not the SyncVal
+        stream.extend_from_slice(&bad);
+
+        let mut reader = Ocp1Reader::new();
+        let mut events = Vec::new();
+        let fault = reader.push(&stream, &mut events).expect_err("the second frame is refused");
+
+        assert!(matches!(fault, ReaderFault::Malformed(_)));
+        assert_eq!(events.len(), 1, "the frame that parsed is reported before the fault");
+        assert_eq!(events[0].address, "ONO/1/Method/196614");
+    }
+
+    #[test]
+    fn a_peer_that_never_completes_a_frame_is_stalled_rather_than_unbounded() {
+        // A legal `u32` PduSize announces sixteen mebibytes and the peer then
+        // trickles. Nothing here is malformed, which is exactly why a cap and
+        // not a validity check is what stops it.
+        let mut header = vec![SYNC_VAL, 0x00, 0x01];
+        header.extend_from_slice(&(16u32 * 1024 * 1024).to_be_bytes());
+        header.push(0x03); // Response
+        header.extend_from_slice(&1u16.to_be_bytes());
+        assert_eq!(header.len(), FRAME_HEADER);
+
+        let mut reader = Ocp1Reader::new();
+        let mut events = Vec::new();
+        reader
+            .push(&header, &mut events)
+            .expect("a header alone is merely incomplete");
+        assert_eq!(reader.buffered(), FRAME_HEADER);
+
+        let filler = vec![0u8; MAX_BUFFERED_BYTES];
+        let fault = reader.push(&filler, &mut events).expect_err("the cap holds");
+
+        assert!(matches!(fault, ReaderFault::Stalled(_)));
+        assert!(events.is_empty(), "nothing was ever a whole frame");
     }
 
     #[test]
