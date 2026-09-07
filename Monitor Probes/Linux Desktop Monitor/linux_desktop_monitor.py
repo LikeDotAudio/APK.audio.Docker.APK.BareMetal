@@ -13,7 +13,7 @@ JSON metrics to the APK.audio MQTT Bus.
 
 Two config files, and the order is not guessable from either of them:
 
-    ../../MQTT Data base/config.ini   read FIRST   (master, tree-wide)
+    <node>/Storage:MQTT/config.ini    read FIRST   (master, tree-wide)
     ./config.ini                      read SECOND  (local, WINS)
 
 configparser.read() overlays, so a key set in both takes the LOCAL value and a
@@ -50,15 +50,39 @@ except ImportError:
 
 # Default Constants & Configurations
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
+NODE_ROOT = os.path.normpath(os.path.join(SCRIPT_DIR, "..", ".."))
 LOCAL_CONFIG = os.path.join(SCRIPT_DIR, "config.ini")
-MASTER_CONFIG = os.path.join(SCRIPT_DIR, "../../MQTT Data base/config.ini")
+
+# THE MASTER'S DIRECTORY IS A LIST OF SPELLINGS, NOT A LITERAL. `MQTT Data base`
+# became `Storage:MQTT` on 2026-09-04 and this constant went on naming the old
+# one, so the master overlay described above was read by nobody for three days
+# and nothing said so: `configparser.read()` skips a file it cannot open, and
+# every key the master sets is repeated as a `fallback=` below. Newest name
+# first; the last is returned when neither is on disk so the warning has a path
+# to name. Same list, same order, as `Protocol-RS232/SERIAL.py`.
+EXCHANGE_DIRECTORIES = ("Storage:MQTT", "MQTT Data base")
+
+
+def _master_config():
+    for name in EXCHANGE_DIRECTORIES:
+        candidate = os.path.join(NODE_ROOT, name, "config.ini")
+        if os.path.isfile(candidate):
+            return candidate
+    return os.path.join(NODE_ROOT, EXCHANGE_DIRECTORIES[0], "config.ini")
+
+
+MASTER_CONFIG = _master_config()
 
 def load_configurations():
     config = configparser.ConfigParser()
-    if os.path.exists(MASTER_CONFIG):
-        config.read(MASTER_CONFIG)
-    if os.path.exists(LOCAL_CONFIG):
-        config.read(LOCAL_CONFIG)
+    # Missing master: warn, do not exit. This probe hard-fails on a missing
+    # dependency because it then cannot report at all; a missing tree-wide
+    # overlay only means it reports using the local file and the fallbacks, and
+    # the operator needs to be told which of those happened.
+    read = config.read([MASTER_CONFIG, LOCAL_CONFIG])
+    if MASTER_CONFIG not in read:
+        print("⚠️  master config not read: %s — using local + fallbacks" % MASTER_CONFIG,
+              file=sys.stderr)
     return config
 
 element_configuration = load_configurations()

@@ -35,10 +35,13 @@ What this module owns
 
 Configuration
 -------------
-`../MQTT Data base/config.ini` first, then `./config.ini`, which WINS on any key
-it repeats — the read order the Monitor Probes already use. Broker, topic base,
-database filename and the default line settings all come from there; see the
-block above `load_configurations()`.
+`<node>/Storage:MQTT/config.ini` first, then `./config.ini`, which WINS on any key
+it repeats — the read order the Monitor Probes already use. The master's
+directory is resolved by `_exchange_directory()` rather than spelled as a
+literal, because that folder was renamed once already and the literal went
+quiet; a master that is not found is now reported on stderr instead of skipped
+in silence. Broker, topic base, database filename and the default line settings
+all come from there; see the block above `load_configurations()`.
 
 What it must not do
 -------------------
@@ -156,14 +159,40 @@ def _node_root(start):
 
 NODE_ROOT = _node_root(HERE)
 
+
+# THE EXCHANGE DIRECTORY IS A LIST OF SPELLINGS, NOT A CONSTANT, and it is one
+# list for the whole file. `MQTT Data base` became `Storage:MQTT` on 2026-09-04;
+# `_exchange_database()` below was given a two-name walk that day and
+# `MASTER_CONFIG` twelve lines down was not, so for three days the master
+# configuration was resolved to a path that does not exist and read by nobody.
+# Nothing reported it, because `configparser.read()` skips a missing file in
+# silence and every key the master sets is also written here as a `fallback=`.
+# Newest name first, and the NEWEST is returned when neither is on disk — so a
+# node that has neither is named in the warning by its current spelling and a
+# database created on a fresh node is created under it, not under the dead one.
+# `_exchange_database()` used to return the last candidate instead, which would
+# have re-created `MQTT Data base` on any node that had been cleaned. This is
+# `node_paths._first_directory()`, kept local because a protocol crate must
+# import nothing from the manager to read its own configuration (PLAN-688.01).
+EXCHANGE_DIRECTORIES = ("Storage:MQTT", "MQTT Data base")
+
+
+def _exchange_directory():
+    for name in EXCHANGE_DIRECTORIES:
+        candidate = os.path.normpath(os.path.join(NODE_ROOT, name))
+        if os.path.isdir(candidate):
+            return candidate
+    return os.path.normpath(os.path.join(NODE_ROOT, EXCHANGE_DIRECTORIES[0]))
+
+
 UDEV_RULE_PATH = os.path.join(HERE, "99-apk-rs232.rules")
 
 # ── Configuration ─────────────────────────────────────────────────────────────
 # Two files, and the order is not guessable from either of them — the same two,
 # in the same order, that `Monitor Probes/Linux Desktop Monitor` reads:
 #
-#     ../MQTT Data base/config.ini   read FIRST   (master, tree-wide)
-#     ./config.ini                   read SECOND  (local, WINS)
+#     <node>/Storage:MQTT/config.ini   read FIRST   (master, tree-wide)
+#     ./config.ini                     read SECOND  (local, WINS)
 #
 # configparser.read() overlays, so a key set in both takes the LOCAL value and a
 # key set only in the master survives. Editing the master and seeing no change
@@ -173,7 +202,7 @@ UDEV_RULE_PATH = os.path.join(HERE, "99-apk-rs232.rules")
 # Nothing here is hard-coded past a fallback: the broker, the topic base, the
 # database filename and the line defaults all come from the ini, so a bench that
 # moves its broker moves it once.
-MASTER_CONFIG = os.path.normpath(os.path.join(NODE_ROOT, "MQTT Data base", "config.ini"))
+MASTER_CONFIG = os.path.join(_exchange_directory(), "config.ini")
 LOCAL_CONFIG = os.path.join(HERE, "config.ini")
 
 
@@ -184,10 +213,18 @@ def load_configurations():
     # configuration failing to load and the app starting with no broker, no topic
     # base and no defaults.
     config = configparser.ConfigParser(interpolation=None)
-    if os.path.exists(MASTER_CONFIG):
-        config.read(MASTER_CONFIG)
-    if os.path.exists(LOCAL_CONFIG):
-        config.read(LOCAL_CONFIG)
+    # A MISSING MASTER IS SAID OUT LOUD, ONCE, AND IS NOT FATAL. It was a silent
+    # no-op until 2026-09-07 and that is precisely how a stale path survived a
+    # rename for three days: every value it should have supplied is also a
+    # `fallback=` below, so the program kept resolving correct settings from a
+    # file it never opened. Not fatal, because a crate checked out on its own —
+    # or a container that mounts only this directory — legitimately has no
+    # master, and a bench tool that refuses to start over an overlay it does not
+    # strictly need is worse than one that says which files it read.
+    read = config.read([MASTER_CONFIG, LOCAL_CONFIG])
+    if MASTER_CONFIG not in read:
+        sys.stderr.write(
+            "⚠️  master config not read: %s — using local + fallbacks\n" % MASTER_CONFIG)
     return config
 
 
@@ -814,21 +851,17 @@ def udev_rule_for(record, symlink_name):
 # /var/lib/apkaudio and the RS232 scan to a second database inside the image,
 # and both would look like they had worked.
 #
-# The directory names are a list, newest first, for the same reason
-# node_paths._first_directory() keeps one: `MQTT Data base` became
-# `Storage:MQTT` on 2026-09-04, and this path builder went stale in silence —
-# a scan simply created an empty database under the old name.
+# The directory is resolved by `_exchange_directory()` at the top of this file —
+# ONE list of spellings for the whole module, not a second copy here. That
+# distinction is the defect this file has already had twice: `MQTT Data base`
+# became `Storage:MQTT` on 2026-09-04, the walk was added here, and
+# `MASTER_CONFIG` kept its literal and went stale in silence.
 def _exchange_database():
     override = os.environ.get("APK_MQTT_DB")
     if override:
         return override
     filename = CONFIG.get("database", "db_file", fallback="mqtt_exchange.db")
-    for directory in ("Storage:MQTT", "MQTT Data base"):
-        candidate = os.path.normpath(
-            os.path.join(NODE_ROOT, directory, filename))
-        if os.path.isdir(os.path.dirname(candidate)):
-            return candidate
-    return candidate
+    return os.path.join(_exchange_directory(), filename)
 
 
 DATABASE_PATH = _exchange_database()

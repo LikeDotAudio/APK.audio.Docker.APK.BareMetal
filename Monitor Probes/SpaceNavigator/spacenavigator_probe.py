@@ -79,16 +79,39 @@ except ImportError:
     sys.exit(1)
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
+NODE_ROOT = os.path.normpath(os.path.join(SCRIPT_DIR, "..", ".."))
 LOCAL_CONFIG = os.path.join(SCRIPT_DIR, "config.ini")
-MASTER_CONFIG = os.path.join(SCRIPT_DIR, "../../MQTT Data base/config.ini")
+
+# THE MASTER'S DIRECTORY IS A LIST OF SPELLINGS, NOT A LITERAL. `MQTT Data base`
+# became `Storage:MQTT` on 2026-09-04 and this constant went on naming the old
+# one, so the tree-wide master was read by nobody for three days and nothing
+# said so: `configparser.read()` skips a file it cannot open, and every key the
+# master sets is repeated as a `fallback=` below. Newest name first; the first
+# is returned when neither is on disk so the warning has a path to name. Same
+# list, same order, as `Protocol-RS232/SERIAL.py`.
+EXCHANGE_DIRECTORIES = ("Storage:MQTT", "MQTT Data base")
+
+
+def _master_config():
+    for name in EXCHANGE_DIRECTORIES:
+        candidate = os.path.join(NODE_ROOT, name, "config.ini")
+        if os.path.isfile(candidate):
+            return candidate
+    return os.path.join(NODE_ROOT, EXCHANGE_DIRECTORIES[0], "config.ini")
+
+
+MASTER_CONFIG = _master_config()
 
 
 def load_configurations():
     config = configparser.ConfigParser()
-    if os.path.exists(MASTER_CONFIG):
-        config.read(MASTER_CONFIG)
-    if os.path.exists(LOCAL_CONFIG):
-        config.read(LOCAL_CONFIG)
+    # Missing master: warn, do not exit. The puck still publishes what it
+    # generates using the local file and the fallbacks; what the operator must
+    # not have is a silent no-op, which is what this was until 2026-09-07.
+    read = config.read([MASTER_CONFIG, LOCAL_CONFIG])
+    if MASTER_CONFIG not in read:
+        print("⚠️  master config not read: %s — using local + fallbacks" % MASTER_CONFIG,
+              file=sys.stderr)
     return config
 
 
@@ -240,6 +263,10 @@ INPUT_ID_FORMAT = "HHHH"
 # what this probe did before there was a config topic at all. That is deliberate
 # twice over: a probe with no bus configuration behaves exactly as it always
 # has, and a configuration that has never been touched changes nothing.
+#
+# ONE default has been moved since, and it is named here rather than left for
+# somebody to find by diffing: `pacing.heartbeat_s` was 0 and is now 2. The
+# argument is written where the key is. PLAN-694.01.
 
 AXIS_DEFAULTS = {
     "enabled": True,
@@ -259,7 +286,32 @@ DEFAULT_SETTINGS = {
     "pacing": {
         "rate_hz": 20,
         "when": "on_change",
-        "heartbeat_s": 0,
+        # NOT ZERO, AND THE REASON IT IS NOT ZERO IS THE WHOLE OF PLAN-694.01.
+        # `on_change` means a HELD deflection publishes once and then says
+        # nothing, with no upper bound -- the kernel does not de-duplicate a
+        # non-zero EV_REL, but this loop compares the coalesced state and
+        # returns early when it is unchanged. So a hand pushing and a dead
+        # transport are the same silence on this wire, and no subscriber can
+        # write a staleness guard at all: any window it picks cuts a legitimate
+        # hold. Measured on the real puck at /dev/input/event9 (200 beats at
+        # 20 Hz, raw +Y=175 held): heartbeat 0 published 1 frame and was silent
+        # for the whole 10.06 s; heartbeat 2 published 5, longest silence
+        # 2.03 s.
+        #
+        # THE ARGUMENT THIS ANSWERS is the one the group exists for -- an
+        # untouched puck costing the broker nothing. It costs 0.5 messages a
+        # second, which is 40x below the 20 Hz this same loop already runs at
+        # the moment a hand touches the device, and roughly 200x below the
+        # ~100 Hz stream the coalescing was introduced to stop. That is the
+        # price of silence meaning something.
+        #
+        # Two is chosen and not a rounder number: it is far enough under the
+        # ~10 s in which the point cloud's dolly saturates its own 1.5-500
+        # clamp (PLAN-625.01) that a guard fires before the runaway matters,
+        # and long enough that a consumer can allow two missed beats -- which
+        # it must, because telemetry ships at QoS 0. The consumer's window is
+        # NOT decided here; this only makes it possible to decide one.
+        "heartbeat_s": 2,
         "zero_frame": True,
         "zero_after_ms": 250,
     },
@@ -660,6 +712,28 @@ class SpaceNavigatorProbe:
             # six rather than one number that happens to be true of most of them.
             "full_scale": {name: self.axis_settings(name).get("full_scale", FULL_SCALE)
                            for name in AXIS_NAMES},
+            # HOW OFTEN THIS TOPIC WILL SPEAK, which `rate_hz` alone does not
+            # answer and was read as answering. `rate_hz` is the rate the loop
+            # COALESCES at; what decides whether a frame goes out is `when`,
+            # and how long the silence between two of them may run is
+            # `heartbeat_s`. A subscriber holding only the first cannot tell a
+            # held deflection from a dead transport, and PLAN-625.01 blocked on
+            # exactly that.
+            #
+            # THE WHOLE GROUP, not the three keys today's reader wants. A status
+            # that answers three of five questions gets read as answering all
+            # five, and the next consumer will want `zero_after_ms` -- a
+            # subscriber cannot otherwise know how long after the hand comes off
+            # the zero frame is owed. `rate_hz` is reconciled to `self.rate`
+            # because that is the number the loop is actually running at:
+            # `apply_pacing` clamps it with `max(1, int(...))` and the settings
+            # may still carry what was asked for.
+            "pacing": {**self.settings.get("pacing", {}), "rate_hz": self.rate},
+            # The pre-`pacing` spelling of the same number, kept because a
+            # subscriber written against it should not break on the day the
+            # group arrived. Both come off `self.rate` in one shape, so the two
+            # cannot disagree -- which is the only condition under which two
+            # spellings of one number are allowed to coexist here.
             "rate_hz": self.rate,
             # Where the tuning came from. A window can tell a bench that was
             # configured from one that is stock without diffing the documents.
