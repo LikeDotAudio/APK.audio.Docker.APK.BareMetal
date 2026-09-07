@@ -1,10 +1,18 @@
 //! `trendnet-agent` — the half of this crate that talks to the DataBus.
 //!
 //! WHAT THIS OWNS. One long-lived process for one switch: a broker connection,
-//! a poll interval, and the three retained topics under
+//! a poll interval, and the retained topics under
 //! `APK.audio/System/Protocols/trendnet/Device/{host}/`. It is the thing that
 //! makes a port going down on the new switch visible to a display that is not
 //! standing in front of the front panel counting LEDs.
+//!
+//! THREE TOPICS OR FOUR, AND BOTH ARE A COMPLETE READ. `state`, `device` and
+//! `ports` are MIB-II and a switch answering SNMP at all answers them. `vlans`
+//! is Q-BRIDGE-MIB, which is standard but OPTIONAL, so a switch whose agent
+//! does not implement it must report `listening` with three topics rather than
+//! `partial` forever. That is why the required reads are counted separately
+//! from the published ones below: an optional leaf that is legitimately absent
+//! is not allowed to put a permanent fault on this agent's own state topic.
 //!
 //! WHAT IT MUST NOT DO. It must not encode BER itself: every read goes through
 //! `snmp::Session`, the same one `trendnet-cli` uses. It must not WRITE to a
@@ -165,7 +173,8 @@ fn main() {
     std::thread::sleep(Duration::from_millis(500));
 }
 
-/// One socket, two reads, three retained publishes.
+/// One socket, two required reads plus one optional, and three or four retained
+/// publishes.
 ///
 /// A READ THAT FAILS DOES NOT ABORT THE TICK. A switch that answers the system
 /// group and refuses the interface table is a switch with a restricted SNMP
@@ -188,21 +197,40 @@ fn poll_once(client: &Client, host: &str, community: &str, timeout: Duration) {
         }
     };
 
-    let reads: [(&str, fn(&snmp::Session) -> Result<Value, String>); 2] =
+    let required: [(&str, fn(&snmp::Session) -> Result<Value, String>); 2] =
         [("device", mib::device), ("ports", mib::ports)];
 
     let mut published: Vec<&str> = Vec::new();
+    let mut required_read = 0usize;
     let mut first_failure: Option<String> = None;
-    for (leaf, read) in reads {
+    for (leaf, read) in required {
         match read(&session) {
             Ok(body) => {
                 send(client, host, leaf, publish::envelope(host, leaf, at, body));
                 published.push(leaf);
+                required_read += 1;
             }
             Err(why) => {
                 eprintln!("⚠️  [TRENDNET] {host} {leaf}: {why}");
                 first_failure.get_or_insert(format!("{leaf}: {why}"));
             }
+        }
+    }
+
+    // The optional leaf, and its absence is SILENT ON PURPOSE. `Ok(None)` is a
+    // switch whose agent has no Q-BRIDGE-MIB -- a fact about the firmware, not
+    // a fault -- so nothing is published and nothing is logged, because a
+    // warning every thirty seconds about a table that will never appear is a
+    // log nobody reads. Only a read that FAILED is worth a line.
+    match mib::vlans(&session) {
+        Ok(Some(body)) => {
+            send(client, host, "vlans", publish::envelope(host, "vlans", at, body));
+            published.push("vlans");
+        }
+        Ok(None) => {}
+        Err(why) => {
+            eprintln!("⚠️  [TRENDNET] {host} vlans: {why}");
+            first_failure.get_or_insert(format!("vlans: {why}"));
         }
     }
 
@@ -219,8 +247,16 @@ fn poll_once(client: &Client, host: &str, community: &str, timeout: Duration) {
 
     // The agent's own account of itself, on the same leaves every other hunter
     // uses, so `System/Protocols/+/Agent/+` sees this one too.
-    let detail = format!("{host}: {} of {} leaves", published.len(), reads.len());
-    let report = if published.len() == reads.len() {
+    // COUNTED AGAINST THE REQUIRED READS, NOT AGAINST EVERYTHING PUBLISHED. A
+    // switch with no Q-BRIDGE-MIB answers both MIB-II reads and is `listening`;
+    // measuring against `published.len()` instead would report every such
+    // switch `partial` on every tick for as long as it is racked.
+    let detail = format!(
+        "{host}: {required_read} of {} required leaves, {} published",
+        required.len(),
+        published.len()
+    );
+    let report = if required_read == required.len() {
         AgentReport::listening(publish::PROTO, &detail)
     } else if published.is_empty() {
         AgentReport::unavailable(publish::PROTO, &detail)

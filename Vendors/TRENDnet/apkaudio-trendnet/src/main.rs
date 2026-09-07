@@ -60,6 +60,9 @@ enum Command {
     Device,
     /// The interface table: one row per port.
     Ports,
+    /// The 802.1Q static VLAN table: one row per VLAN, plus the bridge-port to
+    /// ifIndex mapping the rows are numbered in.
+    Vlans,
     /// One object, by OID. `1.3.6.1.2.1.1.5.0` is the switch's own name.
     Get {
         /// Dotted, with or without a leading dot.
@@ -103,6 +106,19 @@ fn main() {
     let answer = match &cli.command {
         Command::Device => mib::device(&session),
         Command::Ports => mib::ports(&session),
+        // A switch with no Q-BRIDGE-MIB is not an error and must not exit 1:
+        // the switch answered, it simply has no such table. Stdout stays JSON
+        // and says which of the two happened, because `{"count": 0}` alone
+        // would read as a switch with 802.1Q enabled and nothing configured.
+        Command::Vlans => mib::vlans(&session).map(|table| {
+            table.unwrap_or_else(|| {
+                serde_json::json!({
+                    "count": 0,
+                    "vlans": [],
+                    "notImplemented": "Q-BRIDGE-MIB dot1qVlanStaticTable (1.3.6.1.2.1.17.7.1.4.3)",
+                })
+            })
+        }),
         Command::Get { oid } => snmp::oid_from_dotted(oid).and_then(|oid| {
             session.get(&oid).map(|binding| {
                 serde_json::json!({

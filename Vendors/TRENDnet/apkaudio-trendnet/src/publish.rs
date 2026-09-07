@@ -44,14 +44,23 @@ pub const PROTO: &str = "trendnet";
 /// The path head under the protocol: a thing on the far end of a wire.
 pub const DEVICE_HEAD: &str = "Device";
 
-/// Every leaf one switch publishes, in publication order.
+/// Every leaf one switch CAN publish, in publication order.
 ///
-/// A CLOSED SET OF THREE, and `mib.rs`'s header states why there is no `poe`
-/// and no `neighbors`. `state` is first deliberately: it is the only leaf that
-/// can be published when the switch is unreachable, and a reader that finds
-/// `ports` without `state` beside it has been told a port table with no idea
-/// how old it is.
-pub const LEAVES: [&str; 3] = ["state", "device", "ports"];
+/// A CLOSED SET OF FOUR, and `mib.rs`'s header states why there is no `poe` and
+/// no `neighbors`. `state` is first deliberately: it is the only leaf that can
+/// be published when the switch is unreachable, and a reader that finds `ports`
+/// without `state` beside it has been told a port table with no idea how old it
+/// is.
+///
+/// CAN, NOT WILL -- AND `vlans` IS THE ONE THAT MAKES THAT DISTINCTION REAL.
+/// `state`, `device` and `ports` are MIB-II and appear on every switch that
+/// answers at all. `vlans` is Q-BRIDGE-MIB, which is standard but optional, so
+/// a switch whose agent does not implement it publishes three topics and not
+/// four. That is why `state.published` names the leaves that were actually
+/// written on this tick rather than repeating this constant: a subscriber
+/// counting topics against `LEAVES` would read a legitimately absent `vlans` as
+/// a switch half-read.
+pub const LEAVES: [&str; 4] = ["state", "device", "ports", "vlans"];
 
 /// `APK.audio/System/Protocols/trendnet/Device/{host}/{leaf}`.
 ///
@@ -151,6 +160,37 @@ mod tests {
                 "{topic} is not in the Protocols family"
             );
         }
+
+        // The set is closed and it is four. A leaf `mib.rs` can read but that
+        // is not declared here would be published to a topic no display
+        // subscribes to by name, and a duplicate would make the count a lie.
+        assert!(LEAVES.contains(&"vlans"), "the Q-BRIDGE leaf is not declared");
+        let mut declared = LEAVES.to_vec();
+        declared.sort_unstable();
+        let count = declared.len();
+        declared.dedup();
+        assert_eq!(declared.len(), count, "two leaves share a name");
+    }
+
+    /// The optional leaf is addressable exactly like the required ones. A
+    /// switch that DOES answer Q-BRIDGE-MIB must land beside its siblings and
+    /// not one level along.
+    #[test]
+    fn the_optional_leaf_is_addressed_like_the_rest() {
+        assert_eq!(
+            device_topic("10.201.100.190", "vlans").unwrap(),
+            "APK.audio/System/Protocols/trendnet/Device/10_201_100_190/vlans"
+        );
+    }
+
+    /// `state.published` is the tick's own list, never `LEAVES`. A switch
+    /// without Q-BRIDGE-MIB says three, and that is a complete read rather
+    /// than a partial one.
+    #[test]
+    fn a_switch_without_q_bridge_publishes_three_and_says_so() {
+        let up = reachable("10.201.100.190", 1_757_000_000_000, &["device", "ports"]);
+        assert_eq!(up["published"], json!(["device", "ports"]));
+        assert_ne!(up["published"], json!(LEAVES));
     }
 
     /// A raw dotted address would parse `unknown`; the sanitiser is what stops
