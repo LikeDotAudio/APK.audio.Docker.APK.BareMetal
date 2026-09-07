@@ -35,10 +35,21 @@ services:
     volumes:
       # Long form: the source path resolves through APK:DOCKERS and
       # Server:Broker:MQTT, and the short form splits on `:`.
+      #
+      # AND THE LONG FORM IS ONLY HALF OF IT. Compose 2.40 re-serialises a
+      # long-form bind back into that same `source:target:mode` string on its
+      # way to the daemon UNLESS the mount carries a `bind:` sub-key, so this
+      # mount was refused with `invalid volume specification` naming a path
+      # compose had just rejoined with colons. `rprivate` is the default
+      # propagation; the sub-key exists to select the daemon's Mounts API,
+      # where the source is its own field and a colon is just a character.
+      # `check.sh compose-binds` holds this at zero. Do not drop it as noise.
       - type: bind
         source: "../Server:Broker:MQTT/mosquitto.conf"
         target: /mosquitto/config/mosquitto.conf
         read_only: true
+        bind:
+          propagation: rprivate
       - type: volume
         source: broker-data
         target: /mosquitto/data
