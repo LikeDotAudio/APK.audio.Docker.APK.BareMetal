@@ -165,9 +165,20 @@ pub(super) fn merge_roster(root: &Path, found: &[Device]) -> Vec<Device> {
     }
 
     // Anything the scan turned up that the record has never seen.
+    //
+    // ONE RESOURCE IS ONE ROW, AND `listed` HAS TO GROW AS THIS LOOP RUNS.
+    // It was only ever filled from the rows already on disk, so a resource the
+    // record had never seen but that appeared TWICE in one sweep was appended
+    // twice — and, since PLAN-519.01 gave each append a free index, twice under
+    // two different `Dev<n>`, which is two consoles for one box. `by_resource`
+    // above is a HashMap and had already collapsed the repeat for the type
+    // lookup; this loop walks `found` itself and did not. Measured 2026-09-07:
+    // 14 of the 52 rows in `bench.json` were the interface address
+    // `TCPIP::44.44.44.222::gpib7` written over and over under four models.
+    // PLAN-650.01.
     let mut appended = Vec::new();
     for d in found {
-        if listed.contains(&d.resource) {
+        if !listed.insert(d.resource.clone()) {
             continue;
         }
         let key = (d.dtype.clone(), d.model.clone());

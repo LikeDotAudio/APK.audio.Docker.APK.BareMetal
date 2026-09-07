@@ -272,68 +272,12 @@
       "network": "44.44.0.0/16"
     },
     {
-      "resource": "TCPIP::44.44.44.222::gpib7",
-      "type": "DMM",
-      "model": "34401A",
-      "dev": 8,
-      "host": "44.44.44.222",
-      "network": "44.44.0.0/16"
-    },
-    {
-      "resource": "TCPIP::44.44.44.222::gpib7",
-      "type": "DMM",
-      "model": "34401A",
-      "dev": 8,
-      "host": "44.44.44.222",
-      "network": "44.44.0.0/16"
-    },
-    {
-      "resource": "TCPIP::44.44.44.222::gpib7",
-      "type": "DMM",
-      "model": "34401A",
-      "dev": 8,
-      "host": "44.44.44.222",
-      "network": "44.44.0.0/16"
-    },
-    {
       "resource": "GPIB0::22::INSTR",
       "type": "DMM",
       "model": "34401A",
       "dev": 9,
       "serial": "MY41001234",
       "host": "22"
-    },
-    {
-      "resource": "TCPIP::44.44.44.222::gpib7",
-      "type": "DMM",
-      "model": "34401A",
-      "dev": 8,
-      "host": "44.44.44.222",
-      "network": "44.44.0.0/16"
-    },
-    {
-      "resource": "TCPIP::44.44.44.222::gpib7",
-      "type": "DMM",
-      "model": "34401A",
-      "dev": 8,
-      "host": "44.44.44.222",
-      "network": "44.44.0.0/16"
-    },
-    {
-      "resource": "TCPIP::44.44.44.222::gpib7",
-      "type": "DMM",
-      "model": "34401A",
-      "dev": 8,
-      "host": "44.44.44.222",
-      "network": "44.44.0.0/16"
-    },
-    {
-      "resource": "TCPIP::44.44.44.222::gpib7",
-      "type": "DMM",
-      "model": "34401A",
-      "dev": 8,
-      "host": "44.44.44.222",
-      "network": "44.44.0.0/16"
     },
     {
       "resource": "GPIB0::28::INSTR",
@@ -361,14 +305,6 @@
       "network": "44.44.0.0/16"
     },
     {
-      "resource": "TCPIP::44.44.44.222::gpib7",
-      "type": "LCR",
-      "model": "4263A",
-      "dev": 0,
-      "host": "44.44.44.222",
-      "network": "44.44.0.0/16"
-    },
-    {
       "resource": "GPIB0::17::INSTR",
       "type": "LCR",
       "model": "4263A",
@@ -377,52 +313,12 @@
       "host": "17"
     },
     {
-      "resource": "TCPIP::44.44.44.222::gpib7",
-      "type": "LCR",
-      "model": "4263A",
-      "dev": 0,
-      "host": "44.44.44.222",
-      "network": "44.44.0.0/16"
-    },
-    {
       "resource": "GPIB0::05::INSTR",
       "type": "Load",
       "model": "6060B",
       "dev": 2,
       "serial": "US38001234",
       "host": "05"
-    },
-    {
-      "resource": "TCPIP::44.44.44.222::gpib7",
-      "type": "Oscilloscope",
-      "model": "54641D",
-      "dev": 2,
-      "host": "44.44.44.222",
-      "network": "44.44.0.0/16"
-    },
-    {
-      "resource": "TCPIP::44.44.44.222::gpib7",
-      "type": "Oscilloscope",
-      "model": "54641D",
-      "dev": 2,
-      "host": "44.44.44.222",
-      "network": "44.44.0.0/16"
-    },
-    {
-      "resource": "TCPIP::44.44.44.222::gpib7",
-      "type": "Oscilloscope",
-      "model": "54641D",
-      "dev": 2,
-      "host": "44.44.44.222",
-      "network": "44.44.0.0/16"
-    },
-    {
-      "resource": "TCPIP::44.44.44.222::gpib7",
-      "type": "Oscilloscope",
-      "model": "54641D",
-      "dev": 2,
-      "host": "44.44.44.222",
-      "network": "44.44.0.0/16"
     },
     {
       "resource": "USB0::0x1AB1::0x04CE::INSTR",
@@ -439,14 +335,6 @@
       "dev": 2,
       "serial": "US39009876",
       "host": "09"
-    },
-    {
-      "resource": "TCPIP::44.44.44.222::gpib7",
-      "type": "Router",
-      "model": "3235",
-      "dev": 1,
-      "host": "44.44.44.222",
-      "network": "44.44.0.0/16"
     },
     {
       "resource": "TCPIP0::192.168.1.188::INSTR",
