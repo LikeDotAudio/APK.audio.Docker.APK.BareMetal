@@ -298,6 +298,30 @@ ENV APK_NODE_ROOT=/app/BareMetal \
     MQTT_HOST=127.0.0.1 \
     MQTT_PORT=1883
 
+# WHICH SOURCE THIS IMAGE WAS BUILT FROM. Nothing in this tree is bind-mounted
+# into this image — compose cannot express a bind whose source crosses
+# `APK:DOCKERS`, because the daemon splits `source:target:mode` on the colon and
+# refuses to create the container (the long `type: bind` form passes
+# `docker compose config` and dies at create with `invalid volume
+# specification`). Everything arrives by COPY, so THE IMAGE IS THE DEPLOYMENT
+# and a fix in the checkout reaches the bench only when somebody rebuilds.
+#
+# That is defensible — a terminal machine has no checkout to mount — but it was
+# UNMEASURABLE. On 2026-09-07 this container went on presenting the pre-PLAN-781
+# client id hours after that fix landed, and the only way to find out was to read
+# this file. So the build stamps itself, and the agents publish the stamp:
+# `spacenavigator_probe.py` carries it on its retained `status` as `build`.
+#
+# THESE TWO LINES ARE LAST ON PURPOSE. An ARG changes the layer it is declared in
+# and every layer after it, so a stamp near the top would rebuild the whole
+# runtime stage on every commit. Here a new rev rebuilds one metadata layer.
+# `build_container.py` fills them from `git rev-parse --short HEAD`; a bare
+# `docker build` gets the defaults, which say plainly that nobody stamped it.
+ARG APK_IMAGE_REV=unstamped
+ARG APK_IMAGE_BUILT=unknown
+ENV APK_IMAGE_REV=${APK_IMAGE_REV} \
+    APK_IMAGE_BUILT=${APK_IMAGE_BUILT}
+
 # `Manager.py serve` is PID 1 on purpose: it reaps the orphans a restarting agent
 # leaves behind and forwards SIGTERM, which is what makes `docker stop` a clean
 # stop rather than a ten-second wait and a kill. Every other subcommand of this

@@ -40,6 +40,13 @@ subject the retained status says is taken is REFUSED rather than allowed to
 fight over the one retained document. See `derive_client_id` and
 `subject_holder`.
 
+The status also SIGNS ITS SOURCE. `build.source_sha` is a digest of this file,
+and `build.image_rev` is present only when the probe is the copy baked into the
+terminal-node image — which is the copy actually on the bus, because nothing in
+this tree is bind-mounted into that image. A `--version` here and a
+`mosquitto_sub` on the status answer "is the bench running what the tree says"
+in one comparison; before PLAN-856.01 the only answer was to read a Dockerfile.
+
 The fourth topic is the newest and is the reason the other three now have
 settings rather than literals. A puck has far more settings than it has axes —
 which body, read through which transport, decoded with which report map,
@@ -73,6 +80,7 @@ import json
 import glob
 import math
 import fcntl
+import hashlib
 import errno
 import socket
 import struct
@@ -90,6 +98,65 @@ except ImportError:
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 NODE_ROOT = os.path.normpath(os.path.join(SCRIPT_DIR, "..", ".."))
 LOCAL_CONFIG = os.path.join(SCRIPT_DIR, "config.ini")
+
+# ------------------------------------------------------ WHICH CODE THIS IS
+#
+# THE COPY OF THIS FILE THAT IS ON THE BUS IS NOT THE ONE IN YOUR CHECKOUT, and
+# until 2026-09-07 nothing on the wire could tell you so. `/app/BareMetal` is
+# COPYed into the terminal-node image and never bind-mounted -- compose cannot
+# express a bind whose source crosses `APK:DOCKERS`, because the daemon splits
+# `source:target:mode` on the colon and refuses the whole `up` (measured; the
+# long `type: bind` form passes `compose config` and dies at create). So editing
+# this file changes nothing about the running node until somebody rebuilds, and
+# on 2026-09-07 the container was still presenting the pre-PLAN-781.01 client id
+# `APK_SpaceNavigator_APK-Shop` hours after that fix landed in the tree. The only
+# way to learn that was to read a Dockerfile. PLAN-856.01.
+#
+# SO THE PROBE SIGNS ITS OWN SOURCE, on the one surface this project audits from.
+# `source_sha` is a digest of this file's bytes taken at import: it needs no build
+# system, no git and no network, it is identical in a checkout and in an image
+# built from that checkout, and it differs the instant the two diverge. Compare
+# it against `source_fingerprint()` here and the drift is a one-line answer
+# instead of an archaeology.
+#
+# `image_rev` and `image_built` are stamped INTO the image by the Dockerfile and
+# are ABSENT in a checkout, which is itself the answer to "is this the container
+# or is this your terminal". They are deliberately not required: a probe run
+# straight out of a checkout must not have to fake a build stamp to publish.
+def source_fingerprint(path=None):
+    """A short digest of this file's bytes.
+
+    The same in a checkout and in an image built from that checkout; different
+    the moment they diverge. A probe that cannot read itself still publishes --
+    it just cannot sign, and says `unreadable` rather than lying with a digest
+    of nothing."""
+    try:
+        with open(path or os.path.abspath(__file__), "rb") as handle:
+            return hashlib.sha256(handle.read()).hexdigest()[:12]
+    except OSError:
+        return "unreadable"
+
+
+SOURCE_SHA = source_fingerprint()
+IMAGE_REV = os.environ.get("APK_IMAGE_REV", "")
+IMAGE_BUILT = os.environ.get("APK_IMAGE_BUILT", "")
+
+
+def build_stamp():
+    """The provenance block carried on the retained `status`.
+
+    Small on purpose: a status document is read by every consumer of this puck,
+    and the question it answers is "which code is speaking", not "what is this
+    machine". `running_from` is included because a bench with a checkout probe
+    AND a containerised one has two answers and the path separates them at a
+    glance."""
+    stamp = {"source_sha": SOURCE_SHA, "running_from": os.path.abspath(__file__)}
+    if IMAGE_REV:
+        stamp["image_rev"] = IMAGE_REV
+    if IMAGE_BUILT:
+        stamp["image_built"] = IMAGE_BUILT
+    return stamp
+
 
 # THE MASTER'S DIRECTORY IS A LIST OF SPELLINGS, NOT A LITERAL. `MQTT Data base`
 # became `Storage:MQTT` on 2026-09-04 and this constant went on naming the old
@@ -908,6 +975,13 @@ class SpaceNavigatorProbe:
             # configured from one that is stock without diffing the documents.
             "settings_from": self.settings_from,
             "config_topic": self.config_topic,
+            # WHICH CODE WROTE THIS DOCUMENT. `client_id` above says which
+            # connection; this says which SOURCE that connection is running,
+            # which is a different question and the one PLAN-856.01 was about:
+            # the containerised probe went on publishing a correct-looking
+            # status from code eight hours behind the tree, and no subscriber
+            # could tell. See `build_stamp`.
+            "build": build_stamp(),
             "at": datetime.now().isoformat()
         }
         if self.client:
@@ -1377,6 +1451,11 @@ def main():
     parser.add_argument("--deadband", type=int, default=4, help="Counts below which the puck is at rest")
     parser.add_argument("--once", action="store_true", help="Publish one reading and exit")
     parser.add_argument("--find", action="store_true", help="Report the device and exit, touching no broker")
+    parser.add_argument("--version", action="store_true",
+                        help="Report which source this copy is and exit, touching no broker "
+                             "and no device. The same digest the retained status publishes as "
+                             "`build.source_sha` -- run it in the container and in the checkout "
+                             "and a difference IS the drift. See PLAN-856.01.")
     parser.add_argument("--confirm-sense", action="store_true",
                         help="Walk the six axes with a hand on the puck and report observed "
                              "against AXIS_CONVENTION. Touches no broker, and does NOT set "
@@ -1385,6 +1464,13 @@ def main():
                         help="Publish generated axes with no puck attached. The subscribers "
                              "cannot tell the difference and that is the point -- see PLAN-105.03.")
     args = parser.parse_args()
+
+    if args.version:
+        # Deliberately the same shape the status publishes, so a subscriber's
+        # `build` block and this output are compared by eye without translation.
+        for key, value in build_stamp().items():
+            print(f"{key:13s} {value}")
+        return 0
 
     if args.confirm_sense:
         return confirm_sense(node=args.node)

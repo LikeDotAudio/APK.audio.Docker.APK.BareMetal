@@ -7,6 +7,7 @@ Owns: the docker invocations for this node, and the preflight in front of them
 that resolves every `COPY` source in the Dockerfile before a layer is built.
 
     build_container.py preflight     every COPY source, resolved. Builds nothing
+    build_container.py drift         is the RUNNING node running this tree's Python?
     build_container.py build         preflight, then docker build
     build_container.py up            preflight, then compose up -d --build
     build_container.py up --broker   ... with the mosquitto overlay
@@ -22,9 +23,21 @@ find.
 Must not: offer a bind mount for a path in this repository. Compose
 re-serialises even the long `type: bind` form and refuses every path crossing
 `APK:DOCKERS`, because the colon is read as the `source:target:mode`
-separator in every form. Files reach the image through `COPY`, which is why
-`up` is always `--build` here: an `up` without it runs the last image, not
-your edit.
+separator in every form. Measured 2026-09-07: `docker compose config` echoes
+the long form back unchanged and `up` then dies at create with `invalid volume
+specification: '<path>:<target>:rw'`. Files reach the image through `COPY`,
+which is why `up` is always `--build --force-recreate` here: an `up` without
+the first runs the last image rather than your edit, and an `up` without the
+second leaves the OLD CONTAINER running a freshly built image, which is a
+quieter way to make the same mistake.
+
+Which is why `drift` exists. The image is the deployment — a terminal machine
+has no checkout to mount — so the Python under `/app/BareMetal` is a photograph
+of this tree taken at build time, and it goes stale in silence. On 2026-09-07
+the node was still presenting a client id that a landed fix had removed hours
+earlier, and nothing anywhere said so. `drift` diffs the running container's
+staged Python against the tree, file by file, and answers `unreachable` rather
+than `agree` when the node is not up. PLAN-856.01.
 
 Non-obvious constraints:
 
@@ -69,6 +82,27 @@ def run_preflight(args) -> int:
     return 0 if ok else 1
 
 
+def run_drift(args) -> int:
+    verdict, rows = container_image.drift(container=args.container)
+    if verdict == "unreachable":
+        print(f"⚠️  {args.container} is not reachable — nothing to compare.")
+        print(f"   {rows[0][2]}")
+        # NOT exit 0. "I could not look" is a different answer from "they agree",
+        # and conflating them is how the drift stayed invisible in the first place.
+        return 2
+    if verdict == "agree":
+        print(f"✅ {args.container} is running this tree's Python.")
+        return 0
+    print(f"❌ {args.container} has drifted from this tree — {len(rows)} file(s):\n")
+    for path, mine, theirs, state in rows:
+        print(f"  {state:14s} {path}")
+        if state == "changed":
+            print(f"                 tree {mine}   image {theirs}")
+    print("\n  The image is the deployment; nothing here is mounted. Rebuild:")
+    print("      python3 'APK:DOCKERS/APK:BareMetal/build_container.py' up")
+    return 1
+
+
 def run_build(args) -> int:
     if run_preflight(args) and not args.force:
         return 1
@@ -109,6 +143,10 @@ def main(argv=None) -> int:
 
     preflight = sub.add_parser("preflight", help="resolve every COPY source; build nothing")
     shared(preflight)
+    drift = sub.add_parser("drift", help="diff the running node's staged Python against this tree")
+    drift.add_argument("--container", default=container_image.CONTAINER_NAME,
+                       help=f"container to inspect (default: {container_image.CONTAINER_NAME})")
+    shared(drift)
     build = sub.add_parser("build", help="preflight, then docker build")
     build.add_argument("--no-cache", action="store_true")
     shared(build)
@@ -133,7 +171,9 @@ def main(argv=None) -> int:
     for attribute, default in (("no_cache", False), ("broker", False), ("hardware", False)):
         if not hasattr(args, attribute):
             setattr(args, attribute, default)
-    return {"preflight": run_preflight, "build": run_build,
+    if not hasattr(args, "container"):
+        args.container = container_image.CONTAINER_NAME
+    return {"preflight": run_preflight, "drift": run_drift, "build": run_build,
             "up": run_up, "down": run_down}[args.command](args)
 
 

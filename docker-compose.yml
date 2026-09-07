@@ -65,6 +65,18 @@ services:
     build:
       context: "../.."                                # repo root — the app IS the root
       dockerfile: "APK:DOCKERS/APK:BareMetal/Dockerfile"  # relative to context, i.e. repo-root-relative
+      # WHAT THE IMAGE WILL SAY IT WAS BUILT FROM. Nothing here is bind-mounted
+      # (see the colon note above — a bind whose source crosses `APK:DOCKERS`
+      # cannot be created at all), so the image IS the deployment and the only
+      # honest way to know whether the bench carries a given fix is for the
+      # image to sign itself. The probes publish this on their retained status.
+      #
+      # Empty by default rather than absent: `build_container.py up` exports
+      # both from git, and a plain `docker compose up --build` produces
+      # `unstamped`, which is the truth and not a failure.
+      args:
+        APK_IMAGE_REV: "${APK_IMAGE_REV:-unstamped}"
+        APK_IMAGE_BUILT: "${APK_IMAGE_BUILT:-unknown}"
     image: node-baremetal:local
     container_name: Node-BareMetal
     restart: unless-stopped

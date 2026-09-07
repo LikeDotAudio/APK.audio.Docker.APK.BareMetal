@@ -39,6 +39,8 @@ Non-obvious constraints:
 """
 from __future__ import annotations
 
+import datetime
+import hashlib
 import os
 import re
 import shlex
@@ -54,6 +56,149 @@ BROKER_OVERLAY = os.path.join(node_paths.NODE_ROOT, "docker-compose.broker.yml")
 HARDWARE_OVERLAY = os.path.join(node_paths.NODE_ROOT, "docker-compose.hardware.yml")
 BUILD_CONTEXT = node_paths.REPOSITORY_ROOT
 IMAGE_NAME = os.environ.get("APK_IMAGE", "node-baremetal:local")
+CONTAINER_NAME = os.environ.get("APK_CONTAINER", "Node-BareMetal")
+
+# THE PYTHON THAT IS COPIED INTO THE RUNTIME IMAGE, as `(host, container)`.
+#
+# This table mirrors the runtime `COPY` block of the Dockerfile and exists for
+# one reason: to be COMPARED against a running container. Everything here
+# arrives by COPY and nothing is mounted, so the files under `/app/BareMetal`
+# are a photograph of the tree at build time and go stale silently — the whole
+# of PLAN-856.01. `drift()` diffs the two.
+#
+# Only the Python is listed. The Rust is compiled into four binaries whose
+# sources are not in the runtime image at all, so there is nothing there to
+# compare; a binary's provenance is `APK_IMAGE_REV`, which the Dockerfile stamps.
+#
+# IF A `COPY` IS ADDED TO THE DOCKERFILE AND NOT HERE, drift goes unreported for
+# it. That is why `drift()` also walks the container for `.py` files it has no
+# host counterpart for and names them, rather than only checking what it knows.
+STAGED_PYTHON = (
+    ("Baremetal:Manager", "/app/BareMetal/Baremetal:Manager"),
+    ("Storage:MQTT", "/app/BareMetal/Storage:MQTT"),
+    ("Monitor Probes", "/app/BareMetal/Monitor Probes"),
+    ("Manager.py", "/app/BareMetal/Manager.py"),
+    ("test_rust.py", "/app/BareMetal/test_rust.py"),
+    ("build_container.py", "/app/BareMetal/build_container.py"),
+)
+
+
+def stamp_environment():
+    """`APK_IMAGE_REV` / `APK_IMAGE_BUILT` for a build of THIS working tree.
+
+    The rev carries a `-dirty` suffix when the tree has uncommitted changes,
+    because an image built from a dirty tree is reproducible from no commit and
+    a stamp that hid that would be worse than no stamp. `unstamped` is the
+    honest answer when git cannot be reached at all — never a guess.
+    """
+    rev = "unstamped"
+    try:
+        head = subprocess.run(["git", "-C", BUILD_CONTEXT, "rev-parse", "--short", "HEAD"],
+                              capture_output=True, text=True, timeout=10)
+        if head.returncode == 0 and head.stdout.strip():
+            rev = head.stdout.strip()
+            dirty = subprocess.run(["git", "-C", BUILD_CONTEXT, "status", "--porcelain"],
+                                   capture_output=True, text=True, timeout=30)
+            if dirty.returncode == 0 and dirty.stdout.strip():
+                rev += "-dirty"
+    except (OSError, subprocess.SubprocessError):
+        pass
+    built = datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0).isoformat()
+    return {"APK_IMAGE_REV": rev, "APK_IMAGE_BUILT": built}
+
+
+def _digest(path):
+    with open(path, "rb") as handle:
+        return hashlib.sha256(handle.read()).hexdigest()[:12]
+
+
+def _host_python():
+    """`{container path: digest}` for every `.py` this tree would stage."""
+    found = {}
+    for relative, target in STAGED_PYTHON:
+        source = os.path.join(node_paths.NODE_ROOT, relative)
+        if os.path.isfile(source):
+            if source.endswith(".py"):
+                found[target] = _digest(source)
+            continue
+        if not os.path.isdir(source):
+            # A declared source that is not on disk is a fault in THIS table,
+            # not an absence to skip past — the same argument preflight makes.
+            found[target] = "MISSING-IN-TREE"
+            continue
+        for root, _dirs, files in os.walk(source):
+            for name in files:
+                if not name.endswith(".py"):
+                    continue
+                absolute = os.path.join(root, name)
+                inside = os.path.relpath(absolute, source)
+                found[target + "/" + inside.replace(os.sep, "/")] = _digest(absolute)
+    return found
+
+
+def _container_python(container=CONTAINER_NAME):
+    """`(running, {container path: digest})` for the live node.
+
+    The digest is computed INSIDE the container by the same hashlib, so the two
+    sides cannot disagree about how bytes are read — and each staged root is
+    passed as its own argv element rather than through a shell, because
+    `Monitor Probes` has a space in it and `Storage:MQTT` has a colon.
+    """
+    script = (
+        "import hashlib,os,sys\n"
+        "for base in sys.argv[1:]:\n"
+        "    if os.path.isfile(base):\n"
+        "        paths=[base]\n"
+        "    else:\n"
+        "        paths=[os.path.join(r,n) for r,_,fs in os.walk(base) for n in fs if n.endswith('.py')]\n"
+        "    for p in paths:\n"
+        "        if not p.endswith('.py'): continue\n"
+        "        print(p+'\\t'+hashlib.sha256(open(p,'rb').read()).hexdigest()[:12])\n"
+    )
+    argv = ["docker", "exec", container, "python3", "-c", script]
+    argv += [target for _relative, target in STAGED_PYTHON]
+    try:
+        result = subprocess.run(argv, capture_output=True, text=True, timeout=120)
+    except (OSError, subprocess.SubprocessError) as exc:
+        return False, {"error": str(exc)}
+    if result.returncode != 0:
+        return False, {"error": (result.stderr or result.stdout).strip()}
+    seen = {}
+    for line in result.stdout.splitlines():
+        if "\t" in line:
+            path, digest = line.rsplit("\t", 1)
+            seen[path] = digest
+    return True, seen
+
+
+def drift(container=CONTAINER_NAME):
+    """`(verdict, rows)` — is the running node running THIS tree's Python?
+
+    `verdict` is `"agree"`, `"drift"`, or `"unreachable"`. A row is
+    `(container path, host digest, container digest, state)` where state is one
+    of `changed`, `only-in-tree`, `only-in-image`.
+
+    `unreachable` is NOT `agree`. A node that is not running cannot be compared
+    and saying so is the whole point: PLAN-856.01 happened because the drift was
+    invisible, and a checker that answered "fine" when it could not look would
+    reproduce it exactly.
+    """
+    host = _host_python()
+    running, image = _container_python(container)
+    if not running:
+        return "unreachable", [("", "", image.get("error", ""), "unreachable")]
+    rows = []
+    for path in sorted(set(host) | set(image)):
+        mine, theirs = host.get(path), image.get(path)
+        if mine == theirs:
+            continue
+        if theirs is None:
+            rows.append((path, mine, "", "only-in-tree"))
+        elif mine is None:
+            rows.append((path, "", theirs, "only-in-image"))
+        else:
+            rows.append((path, mine, theirs, "changed"))
+    return ("drift" if rows else "agree"), rows
 
 # `COPY --from=<stage>` names a path inside a previous build stage, which is not
 # on this filesystem and cannot be preflighted.
@@ -133,15 +278,24 @@ def mount_arguments(pairs):
     return arguments
 
 
-def _run(argv, dry_run=False):
+def _run(argv, dry_run=False, environment=None):
     print("  $ " + " ".join(shlex.quote(a) for a in argv))
     if dry_run:
         return 0
+    if environment:
+        merged = dict(os.environ)
+        merged.update(environment)
+        return subprocess.call(argv, env=merged)
     return subprocess.call(argv)
 
 
 def build(no_cache=False, dry_run=False):
     argv = ["docker", "build", "-f", DOCKERFILE, "-t", IMAGE_NAME]
+    # The image signs itself. See `stamp_environment` and the ARG pair at the
+    # foot of the Dockerfile — it is the last layer, so this costs a rebuild of
+    # nothing but the metadata.
+    for key, value in stamp_environment().items():
+        argv += ["--build-arg", f"{key}={value}"]
     if no_cache:
         argv.append("--no-cache")
     argv.append(BUILD_CONTEXT)
@@ -157,9 +311,17 @@ def compose(action="up", broker=False, hardware=False, dry_run=False):
     if action == "up":
         # `--build` is not an optimisation. Nothing is bind-mounted in (see the
         # contract), so an `up` without it runs whatever the last image held.
-        argv += ["up", "-d", "--build"]
+        #
+        # `--force-recreate` for the same reason one level up: compose leaves a
+        # container alone when only its IMAGE changed and its config did not, so
+        # a rebuilt image can sit in the daemon while the old container goes on
+        # running. That is precisely how the bench spent 2026-09-07 publishing a
+        # pre-PLAN-781 client id. PLAN-856.01.
+        argv += ["up", "-d", "--build", "--force-recreate"]
     elif action == "down":
         argv += ["down"]
     else:
         argv += [action]
-    return _run(argv, dry_run)
+    # Compose interpolates the stamp out of the environment (see `build.args` in
+    # docker-compose.yml); a bare `docker compose up` gets `unstamped`.
+    return _run(argv, dry_run, environment=stamp_environment() if action == "up" else None)
