@@ -17,10 +17,19 @@ fails cheapest first.
     test_rust.py --all           every standalone mode. Slow, opt-in
 
 Must not: be mistaken for the repository gate. `./.apk.scripts/check.sh` writes
-the boolean CI reads out of `APK:OS/system/validated.json` and does not call
-this file. Passing here proves the suites below ran on this node and nothing
-more — which is exactly what you want to know before spending ten minutes in
-`docker build`, and is why this exists beside `build_container.py`.
+the boolean CI reads out of `APK:OS/system/validated.json`, and the one lane of
+it that calls this file — `baremetal-targets` — runs `--verify` and nothing
+else. Passing the whole of this file proves the suites below ran on this node
+and nothing more — which is exactly what you want to know before spending ten
+minutes in `docker build`, and is why this exists beside `build_container.py`.
+
+Which gate covers which mode, so that "run by nothing" is never guessed at:
+`--verify` is `check.sh baremetal-targets`. `--cargo` and `--cargo-test` are
+covered STRICTLY MORE STRONGLY, per workspace, by three other lanes —
+`apkaudio-core` for `Core/`, `comprotocols` for the protocol workspace (both
+feature sets, not just `--all-features`), `komand-build` for komand — so no
+lane takes them from here, and that is a decision (PLAN-472.01) rather than an
+omission. `--all` and `--protocol`/`--instrument` stay operator modes.
 
 Must not: keep a list of crates. `standalone_test.py` held one, `091bcc9f`
 renamed all 23 crates underneath it, and every protocol target then answered

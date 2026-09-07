@@ -45,7 +45,8 @@ import node_paths
 # these replace read `SCRIPT_DIR / "backend" / "ComProtocols"`, and `backend/`
 # dissolved on 2026-09-04 — after which `discover_protocols()` returned the
 # empty list, every protocol target answered "directory not found", and the
-# `standalone-test` lane went on passing because `--verify` never asserted that
+# lane that runs it (`baremetal-targets`, and `standalone-test` before
+# PLAN-472.01 renamed it) went on passing because `--verify` never asserted that
 # the crate list was non-empty. It does now; see verify().
 SCRIPT_DIR = Path(node_paths.NODE_ROOT)
 REPO_ROOT = Path(node_paths.REPOSITORY_ROOT)
