@@ -38,6 +38,13 @@
 //! registered or connected, and this paragraph is a contract rather than a
 //! to-do. The controller is the sibling crate `apkaudio-nmos-control` — the
 //! HTTP client went there so this one stays what it says. PLAN-319.01.
+//!
+//! Discovery has TWO transports and this crate owns both. [`run_browse_agent`]
+//! is the multicast half — `_nmos-query._tcp.local.` shouted at the link, which
+//! is the only domain multicast can name. [`unicast`] is the other half: the
+//! same PTR/SRV/TXT walk asked of a named resolver, in a domain DHCP handed the
+//! host, which is how a registry on another subnet is found at all. Both are
+//! discovery, so neither breaks the contract above. PLAN-975.01.
 
 use mdns_sd::{ServiceDaemon, ServiceEvent};
 use std::collections::{BTreeSet, HashMap};
@@ -104,7 +111,11 @@ pub fn auth_label(api_auth: Option<&String>) -> &'static str {
 }
 
 /// Numeric sort key for `vMAJOR.MINOR`, so v1.10 ranks above v1.9.
-fn version_key(v: &str) -> (u32, u32) {
+///
+/// `pub(crate)` for `unicast.rs`, which ranks the `api_ver` list a registry
+/// advertises over unicast DNS-SD by the same rule the mDNS browse uses. One
+/// copy, because two would drift and only one of them would be tested.
+pub(crate) fn version_key(v: &str) -> (u32, u32) {
     let t = v.trim_start_matches('v');
     let mut it = t.split('.');
     (
@@ -340,6 +351,13 @@ mod tests {
         assert!(s.starts_with("v1.10"), "got {s}");
     }
 }
+
+/// Unicast DNS-SD — the same discovery through a resolver instead of the link,
+/// which is what finds a registry that is not on this subnet and what AMWA
+/// `IS-04-04 test_01` grades. Its module header owns the decision to put it in
+/// this crate rather than in the controller, and the precedence a caller holding
+/// both a configured URL and a resolved one must apply. PLAN-975.01.
+pub mod unicast;
 
 /// This crate's own self test — what it can prove about itself with nothing
 /// plugged in. Reached from the bus through `outgoing/selftest_run`; see
