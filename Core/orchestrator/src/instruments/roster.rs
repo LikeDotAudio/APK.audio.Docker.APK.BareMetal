@@ -20,8 +20,9 @@
 //! where a GPIB gateway did not enumerate took out eight multimeters, seven
 //! supply modules and two loads, panels and all.
 //!
-//! Owns: where `bench.json` lives, and the merge of a scan into it.
-//! Must not: delete a row, or renumber one.
+//! Owns: where `bench.json` lives, the merge of a scan into it, and the
+//! allocation of `Dev<n>` to a device the record has never seen.
+//! Must not: delete a row, or renumber one that is already listed.
 
 use super::*;
 
@@ -50,6 +51,32 @@ pub(super) fn roster_path(root: &Path) -> PathBuf {
 /// record should learn from the bench, not need hand-editing every time
 /// something new is plugged in. Existing rows are never rewritten, so aliases
 /// and hand-set flags survive.
+///
+/// AN APPENDED ROW TAKES A FREE INDEX, NEVER THE ONE IT ARRIVED WITH.
+/// `Dev<n>` reaches here already stamped, by `Protocol-visa`'s
+/// `resource_manager.rs`, as a per-`(category, model)` counter over ONE sweep's
+/// enumeration order. Two sweeps therefore both start at zero: the meter behind
+/// the GPIB gateway and the meter on the local card are both `DMM/34401A/Dev0`,
+/// and appending that verbatim pinned one Write topic onto two boxes. Measured
+/// 2026-09-07: **14 of the 30 `(type, model, dev)` keys in `bench.json` were
+/// claimed by more than one row**, and **8 of the 28 Write topics in
+/// `7_Device_Consoles` were claimed by two or three consoles** — every button
+/// on the losing panel driving the winning instrument. PLAN-519.01.
+///
+/// So the index the scan supplies is a SUGGESTION, honoured only when it is
+/// free. This is not renumbering: a listed row keeps its index for ever, and
+/// only a device the record has never seen is given one.
+///
+/// TWO ADDRESSES INTO ONE BOX MUST STILL LAND ON ONE TOPIC. The 33210A answers
+/// at `.160`, `.162` and `.171` and is one instrument, so its three rows share
+/// `Dev0` on purpose — `Capture Points/…/Generator` files all three under
+/// serial `MY48000299`. The roster records that with a `serial` column, and
+/// rows agreeing on a serial are ONE identity here: they neither collide nor
+/// consume two indices. A found device carries no serial (`Device` has four
+/// fields and the stamp holds those four), so a second address for a box
+/// already listed is appended as a new identity and the operator joins them by
+/// writing the serial into both rows — which is what "curated and
+/// hand-editable" is for. PLAN-787.01 holds plumbing the serial through.
 pub(super) fn merge_roster(root: &Path, found: &[Device]) -> Vec<Device> {
     let path = roster_path(root);
     let mut document = read_panel(&path).unwrap_or_else(|| json!({
@@ -70,6 +97,12 @@ pub(super) fn merge_roster(root: &Path, found: &[Device]) -> Vec<Device> {
 
     let mut out: Vec<Device> = Vec::new();
     let mut listed: BTreeSet<String> = BTreeSet::new();
+
+    // `(type, model)` -> the indices already spoken for, and by which identity.
+    // Identity is the serial where the row declares one and the VISA resource
+    // otherwise, so three addresses on one serial hold ONE index between them
+    // and two boxes can never hold the same one.
+    let mut claimed: HashMap<(String, String), BTreeMap<u64, String>> = HashMap::new();
 
     for row in &rows {
         let (Some(resource), Some(dtype), Some(model)) = (
@@ -95,6 +128,30 @@ pub(super) fn merge_roster(root: &Path, found: &[Device]) -> Vec<Device> {
             None => (dtype.to_string(), model.to_string()),
         };
 
+        // A row's identity: its serial if it declared one, else its resource.
+        let identity = row
+            .get("serial")
+            .and_then(|v| v.as_str())
+            .filter(|s| !s.trim().is_empty())
+            .map(|s| s.to_string())
+            .unwrap_or_else(|| resource.to_string());
+        let key = (dtype.replace(' ', "_"), model.replace(' ', "_"));
+        match claimed.entry(key.clone()).or_default().entry(device) {
+            std::collections::btree_map::Entry::Vacant(slot) => {
+                slot.insert(identity);
+            }
+            std::collections::btree_map::Entry::Occupied(slot) if *slot.get() != identity => {
+                // Never repaired here — the roster is curated and renumbering a
+                // listed row moves a panel's topic under it. Reported, because
+                // the alternative is two consoles quietly driving one box.
+                println!("[instrument-gui] roster: {}/{} Dev{device} is claimed by both \
+                          '{}' and '{identity}' — both consoles will drive one instrument; \
+                          give one of them a free index in bench.json",
+                         key.0, key.1, slot.get());
+            }
+            _ => {}
+        }
+
         out.push(Device {
             dtype: dtype.replace(' ', "_"),
             model: model.replace(' ', "_"),
@@ -113,14 +170,37 @@ pub(super) fn merge_roster(root: &Path, found: &[Device]) -> Vec<Device> {
         if listed.contains(&d.resource) {
             continue;
         }
-        out.push(d.clone());
-        let device = d
+        let key = (d.dtype.clone(), d.model.clone());
+        let taken = claimed.entry(key).or_default();
+        let suggested = d
             .write_topic
             .rsplit('/')
             .nth(1)
             .and_then(|s| s.strip_prefix("Dev"))
             .and_then(|s| s.parse::<u64>().ok())
             .unwrap_or(0);
+        // The scan's index if it is free, else the lowest that is. See the
+        // header: the sweep counts from zero per model and two sweeps collide.
+        let device = if taken.contains_key(&suggested) {
+            let mut n = 0;
+            while taken.contains_key(&n) {
+                n += 1;
+            }
+            println!("[instrument-gui] {} {} at {} arrived as Dev{suggested}, which \
+                      {} already holds — filed as Dev{n}",
+                     d.dtype, d.model, d.resource, taken[&suggested]);
+            n
+        } else {
+            suggested
+        };
+        taken.insert(device, d.resource.clone());
+
+        let mut placed = d.clone();
+        placed.write_topic = format!(
+            "APK.audio/System/Protocols/visa/Device/{}/{}/Dev{device}/Write",
+            d.dtype, d.model
+        );
+        out.push(placed);
         appended.push(json!({
             "resource": d.resource,
             "type": d.dtype,
