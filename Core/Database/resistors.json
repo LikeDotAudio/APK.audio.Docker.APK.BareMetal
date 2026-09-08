@@ -1,0 +1,66 @@
+{
+  "schemaVersion": 1,
+  "_comment": "Standalone Power Resistors catalog and offline component library for APK.audio schematics.",
+  "resistors": [
+    {
+      "id": "RES-8R-100W-01",
+      "name": "Resistor 1 (8Ω 100W)",
+      "type": "Passive_Resistor",
+      "model": "8Ω 100W Power Resistor",
+      "resistance_ohms": 8.0,
+      "power_watts": 100,
+      "tolerance_pct": 1.0,
+      "mounting": "Chassis Mount / Heat Sink",
+      "terminals": [
+        { "id": "T1", "label": "Terminal 1 (+)", "type": "Binding Post / Lug" },
+        { "id": "T2", "label": "Terminal 2 (-)", "type": "Binding Post / Lug" }
+      ],
+      "location": "Bench Standalone Component Library"
+    },
+    {
+      "id": "RES-8R-100W-02",
+      "name": "Resistor 2 (8Ω 100W)",
+      "type": "Passive_Resistor",
+      "model": "8Ω 100W Power Resistor",
+      "resistance_ohms": 8.0,
+      "power_watts": 100,
+      "tolerance_pct": 1.0,
+      "mounting": "Chassis Mount / Heat Sink",
+      "terminals": [
+        { "id": "T1", "label": "Terminal 1 (+)", "type": "Binding Post / Lug" },
+        { "id": "T2", "label": "Terminal 2 (-)", "type": "Binding Post / Lug" }
+      ],
+      "location": "Bench Standalone Component Library"
+    },
+    {
+      "id": "RES-8R-100W-03",
+      "name": "Resistor 3 (8Ω 100W)",
+      "type": "Passive_Resistor",
+      "model": "8Ω 100W Power Resistor",
+      "resistance_ohms": 8.0,
+      "power_watts": 100,
+      "tolerance_pct": 1.0,
+      "mounting": "Chassis Mount / Heat Sink",
+      "terminals": [
+        { "id": "T1", "label": "Terminal 1 (+)", "type": "Binding Post / Lug" },
+        { "id": "T2", "label": "Terminal 2 (-)", "type": "Binding Post / Lug" }
+      ],
+      "location": "Bench Standalone Component Library"
+    },
+    {
+      "id": "RES-8R-100W-04",
+      "name": "Resistor 4 (8Ω 100W)",
+      "type": "Passive_Resistor",
+      "model": "8Ω 100W Power Resistor",
+      "resistance_ohms": 8.0,
+      "power_watts": 100,
+      "tolerance_pct": 1.0,
+      "mounting": "Chassis Mount / Heat Sink",
+      "terminals": [
+        { "id": "T1", "label": "Terminal 1 (+)", "type": "Binding Post / Lug" },
+        { "id": "T2", "label": "Terminal 2 (-)", "type": "Binding Post / Lug" }
+      ],
+      "location": "Bench Standalone Component Library"
+    }
+  ]
+}
