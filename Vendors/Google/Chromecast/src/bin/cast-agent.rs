@@ -34,7 +34,7 @@
 
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use rumqttc::{Client, Event, LastWill, MqttOptions, Packet, QoS};
 
@@ -43,7 +43,8 @@ use apkaudio_google_cast::mqtt::{
     self, AGENT_ONLINE_TOPIC, Command, TOPIC_ROOT, parse_command, parse_command_topic,
 };
 use apkaudio_google_cast::session::{
-    self, DEFAULT_CHIME_SETTLE, DEFAULT_CONNECT_TIMEOUT, PlayerState, Session,
+    self, BoundedStatus, CastError, DEFAULT_CHIME_SETTLE, DEFAULT_CONNECT_TIMEOUT,
+    DEFAULT_STATUS_CEILING, PlayerState, Session,
 };
 use apkaudio_google_cast::{device_segment, status::DeviceStatus};
 
@@ -260,17 +261,55 @@ fn spawn_discovery_loop(
 
 /// Poll one device forever, or until it has been unreachable long enough to
 /// call it gone.
+///
+/// # Three outcomes, not two
+///
+/// The poll reads through a [`BoundedStatus`] rather than calling
+/// `Session::status` directly, because a device that takes the handshake and
+/// then answers nothing blocks on a socket `rust_cast` owns and nobody can
+/// close. Unbounded, that parked this thread for the OS's connect timeout —
+/// minutes — and published **nothing** for the whole of it, so a wedged speaker
+/// looked on the bus exactly like a healthy one whose state had not changed.
+///
+/// So a stall is its own outcome, published as one, and it does **not** count
+/// toward [`FAILURES_BEFORE_OFFLINE`]: the box is answering its port, and
+/// retiring the poller would delete the very report that says so. It ends on its
+/// own — when the abandoned read finally errors, the next poll opens a fresh
+/// session, and a device that is genuinely gone fails `Unreachable` from there
+/// and takes the ordinary road to offline.
 fn poll_device(client: &Client, segment: &str, endpoint: &CastEndpoint, interval: Duration) {
     let mut failures = 0u32;
+    // One poller for the life of the loop, not one per tick: it carries the flag
+    // that remembers an abandoned read, and a fresh one every tick would forget
+    // and spawn a second thread onto the same wedged device.
+    let poller = BoundedStatus::new(
+        endpoint.clone(),
+        DEFAULT_CONNECT_TIMEOUT,
+        DEFAULT_STATUS_CEILING,
+    );
+    let mut stalled_since: Option<Instant> = None;
 
     loop {
-        match Session::open(endpoint, DEFAULT_CONNECT_TIMEOUT).and_then(|s| s.status()) {
+        match poller.read_status() {
             Ok(status) => {
                 failures = 0;
+                stalled_since = None;
                 publish(client, segment, &status);
+            }
+            Err(CastError::Stalled { .. }) => {
+                let since = *stalled_since.get_or_insert_with(Instant::now);
+                if since.elapsed() < interval {
+                    eprintln!(
+                        "   🧊 [CAST] {} took the handshake and answered nothing in {:.0}s",
+                        endpoint.label(),
+                        poller.ceiling().as_secs_f32()
+                    );
+                }
+                mqtt::publish_stalled(client, segment, since.elapsed());
             }
             Err(e) => {
                 failures += 1;
+                stalled_since = None;
                 if failures >= FAILURES_BEFORE_OFFLINE {
                     eprintln!("   👋 [CAST] {} offline: {e}", endpoint.label());
                     mqtt::publish_offline(client, segment);

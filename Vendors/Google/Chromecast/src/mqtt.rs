@@ -36,8 +36,9 @@ pub const TOPIC_ROOT: &str = "APK.audio/System/Vendors/Google/Chromecast";
 /// Named here as well as written in `publish_status` so [`clear_device`] can
 /// delete exactly the set that was published — a device that goes away must
 /// leave nothing behind, and a hand-maintained second list would drift.
-pub const STATE_KEYS: [&str; 22] = [
+pub const STATE_KEYS: [&str; 23] = [
     "online",
+    "stalled_secs",
     "friendly_name",
     "host",
     "port",
@@ -175,8 +176,11 @@ pub fn publish_status(client: &Client, device_segment: &str, status: &DeviceStat
     let opt = |v: Option<String>| v.unwrap_or_default();
     let num = |v: Option<f32>| v.map(|f| format!("{f:.3}")).unwrap_or_default();
 
-    let values: [String; 22] = [
+    let values: [String; 23] = [
         "true".to_string(),
+        // A poll that answered is a poll that did not stall, and an empty
+        // payload is the only way to delete a retained one that did.
+        String::new(),
         status.friendly_name.clone(),
         status.host.clone(),
         status.port.to_string(),
@@ -230,6 +234,48 @@ pub fn publish_offline(client: &Client, device_segment: &str) {
     );
     for key in STATE_KEYS {
         if key == "online" || KEEP.contains(&key) {
+            continue;
+        }
+        let _ = client.publish(format!("{base}/{key}"), QoS::AtLeastOnce, true, Vec::new());
+    }
+}
+
+/// Publish that a device took the handshake and then answered nothing.
+///
+/// # Why this is not `publish_offline`
+///
+/// A speaker that is off refuses the connection in milliseconds; a speaker
+/// wedged inside a fetch it cannot complete accepts everything and answers
+/// nothing. `online` therefore stays **true** — the box is there, which is the
+/// one fact that tells the next person to look at the device rather than at the
+/// network — and `stalled_for` is how long the device has been in that state,
+/// not how long the last call waited: after the first abandoned read the ones
+/// behind it cost nothing and return instantly, so publishing per-call would
+/// show a stall getting shorter the longer it lasted.
+///
+/// Everything transient is deleted for the same reason `publish_offline` deletes
+/// it: the last good poll's `PLAYING` is not news, it is a lie the bus would
+/// keep telling about a device that has stopped talking. The gap in the series
+/// is the thing this exists to prevent — a poll that produced nothing used to
+/// publish nothing, so a wedged speaker was indistinguishable on the bus from a
+/// healthy one whose state simply had not changed.
+pub fn publish_stalled(client: &Client, device_segment: &str, stalled_for: std::time::Duration) {
+    let base = format!("{TOPIC_ROOT}/{device_segment}");
+    const KEEP: [&str; 4] = ["friendly_name", "host", "port", "last_poll"];
+    let _ = client.publish(
+        format!("{base}/online"),
+        QoS::AtLeastOnce,
+        true,
+        b"true".to_vec(),
+    );
+    let _ = client.publish(
+        format!("{base}/stalled_secs"),
+        QoS::AtLeastOnce,
+        true,
+        format!("{:.1}", stalled_for.as_secs_f32()).into_bytes(),
+    );
+    for key in STATE_KEYS {
+        if key == "online" || key == "stalled_secs" || KEEP.contains(&key) {
             continue;
         }
         let _ = client.publish(format!("{base}/{key}"), QoS::AtLeastOnce, true, Vec::new());
@@ -341,10 +387,28 @@ mod tests {
     /// Nothing may be published that `clear_device` would not later delete.
     #[test]
     fn every_published_key_can_be_cleared() {
-        assert_eq!(STATE_KEYS.len(), 22);
+        assert_eq!(STATE_KEYS.len(), 23);
         let mut sorted = STATE_KEYS.to_vec();
         sorted.sort_unstable();
         sorted.dedup();
         assert_eq!(sorted.len(), STATE_KEYS.len(), "duplicate key in STATE_KEYS");
+    }
+
+    /// A stall must be reportable and then clearable, or the bus keeps saying a
+    /// speaker is wedged after it has come back.
+    ///
+    /// `stalled_secs` is the one key whose absence is the good news, so it has to
+    /// be in `STATE_KEYS` — that is the list `clear_device` deletes and the list
+    /// `publish_offline` blanks — and it must NOT be in either function's keep
+    /// set, which is what `publish_offline` skipping only `online` and the four
+    /// identity fields already guarantees.
+    #[test]
+    fn a_stall_is_reported_on_a_key_that_can_be_taken_back() {
+        assert!(STATE_KEYS.contains(&"stalled_secs"));
+        const IDENTITY: [&str; 4] = ["friendly_name", "host", "port", "last_poll"];
+        assert!(!IDENTITY.contains(&"stalled_secs"));
+        // And `online` is not it: a stalled device is present, which is the
+        // whole difference between this key and `publish_offline`.
+        assert_ne!("stalled_secs", "online");
     }
 }

@@ -22,12 +22,12 @@
 //! # Known limitation, stated plainly
 //!
 //! `rust_cast` builds its own `TcpStream` internally and never exposes it, so
-//! no read timeout can be set on the socket. A device that completes a TLS
-//! handshake and then answers nothing will block the calling thread
-//! indefinitely. Mitigated, not solved: [`Session::open`] pre-probes the port
-//! with a real connect timeout, media status is only requested from an app that
-//! advertises the media namespace, and the MQTT agent gives every device its
-//! own thread so one wedged box cannot stall the rest.
+//! no read timeout can be set on the socket and no watchdog can close it from
+//! outside. A blocked read is therefore ABANDONED, never cancelled — which is
+//! what [`BoundedStatus`] does: it bounds the CALLER at a declared ceiling and
+//! leaves the worker parked until the OS errors the read. Beside it, and not
+//! instead of it: [`Session::open`] pre-probes the port with a real connect
+//! timeout, and media status is asked only of an app advertising media.
 //!
 //! # A cast device fetches its own media
 //!
@@ -64,7 +64,10 @@
 
 use std::io;
 use std::net::{TcpStream, ToSocketAddrs};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{self, RecvTimeoutError};
+use std::sync::Arc;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use rust_cast::CastDevice;
 use rust_cast::channels::media::Media;
@@ -91,6 +94,22 @@ const BACKDROP_APP_ID: &str = "E8C28D3C";
 
 /// How long to wait for the TCP port before giving up on a device.
 pub const DEFAULT_CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
+
+/// Longest a bounded status read makes its caller wait before abandoning it.
+///
+/// A ceiling this crate declares, because the alternative is inheriting the
+/// OS's: a device that takes the TLS handshake and then answers nothing blocks
+/// on a socket `rust_cast` owns, and on Linux that read ends when the kernel
+/// gives up on the connection — minutes, not seconds.
+///
+/// Ten seconds is two heartbeat intervals. The module header measures a whole
+/// poll at well under one, and [`DEFAULT_CONNECT_TIMEOUT`] already spends three
+/// of the ten, so a slow-but-answering device is never abandoned by this bound
+/// while a wedged one costs a caller ten seconds instead of a hundred and
+/// twenty. Measured 2026-09-07: `Family Room speaker` answered none of sixteen
+/// `GET_STATUS` requests over eight seconds — it was inside a fetch's own TCP
+/// timeout — while `Garage speaker` on build 1.68 failed in about two.
+pub const DEFAULT_STATUS_CEILING: Duration = Duration::from_secs(10);
 
 /// How loud a chime rings when the caller does not say.
 ///
@@ -127,6 +146,23 @@ pub enum CastError {
         port: u16,
         source: io::Error,
     },
+    /// The port answered, the handshake completed, and then the device said
+    /// nothing inside the declared ceiling.
+    ///
+    /// **Not [`CastError::Unreachable`]**, and the difference is the whole point
+    /// of the variant: a speaker that is off refuses the connection in
+    /// milliseconds, a speaker wedged in a fetch it cannot complete accepts
+    /// everything and answers nothing. Reported rather than waited out — see
+    /// [`BoundedStatus`], and note that the read behind it is still running.
+    ///
+    /// `waited` is how long THIS call waited. `Duration::ZERO` means an earlier
+    /// call's abandoned read is still blocked on the device, so this one opened
+    /// no socket at all and spent nothing finding that out.
+    Stalled {
+        host: String,
+        port: u16,
+        waited: Duration,
+    },
     /// Anything the library reports once the socket is up.
     Protocol(rust_cast::errors::Error),
     /// Asked to control playback on a device with nothing loaded.
@@ -139,6 +175,23 @@ impl std::fmt::Display for CastError {
             CastError::Unreachable { host, port, source } => {
                 write!(f, "{host}:{port} unreachable: {source}")
             }
+            CastError::Stalled {
+                host,
+                port,
+                waited,
+            } if waited.is_zero() => write!(
+                f,
+                "{host}:{port} stalled: an earlier read is still blocked on it"
+            ),
+            CastError::Stalled {
+                host,
+                port,
+                waited,
+            } => write!(
+                f,
+                "{host}:{port} stalled: handshake taken, nothing answered in {:.1}s",
+                waited.as_secs_f32()
+            ),
             CastError::Protocol(e) => write!(f, "cast protocol: {e}"),
             CastError::NoMediaSession => write!(f, "no media session on this device"),
         }
@@ -669,6 +722,168 @@ pub fn read_status(
     Session::open(endpoint, connect_timeout)?.status()
 }
 
+/// Why a bounded wait produced no answer.
+///
+/// Private: the three cases exist so the tests can name them, and every one of
+/// them reaches a caller as a [`CastError::Stalled`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum WaitFault {
+    /// The ceiling expired. The worker was ABANDONED, not cancelled.
+    Ceiling,
+    /// A worker from an earlier call is still running, so nothing was started.
+    Outstanding,
+    /// The worker dropped its sender without answering — it panicked.
+    Vanished,
+}
+
+/// Run `work` on its own thread and give up on it after `ceiling`.
+///
+/// # This does not cancel anything
+///
+/// Rust cannot kill a thread, and the read this bounds is inside a socket
+/// `rust_cast` neither exposes nor lets anyone shut down — so on expiry the
+/// worker is **left running**. It unwinds on its own whenever the OS finally
+/// errors the blocked read, and `Session`'s `Drop` says goodbye to the device at
+/// that point. What is bounded is the CALLER's wait, and calling it a timeout
+/// without saying that is how the next reader concludes the socket was closed.
+///
+/// # Which is why `outstanding` exists
+///
+/// One abandoned thread per wedged device is a cost; one per poll for the two
+/// minutes a Linux connect takes to fail is a leak. `outstanding` is set before
+/// the worker starts and cleared by the worker on its way out **however it
+/// leaves**, so a caller in a loop can be told [`WaitFault::Outstanding`] and
+/// spend no second thread on a device that is already known to be wedged.
+fn bounded<T, F>(
+    ceiling: Duration,
+    outstanding: &Arc<AtomicBool>,
+    work: F,
+) -> Result<T, (WaitFault, Duration)>
+where
+    F: FnOnce() -> T + Send + 'static,
+    T: Send + 'static,
+{
+    // `swap` rather than load-then-store: two callers arriving together must
+    // not both read `false` and both spawn.
+    if outstanding.swap(true, Ordering::SeqCst) {
+        return Err((WaitFault::Outstanding, Duration::ZERO));
+    }
+
+    let (tx, rx) = mpsc::channel();
+    let flag = Arc::clone(outstanding);
+    let started = Instant::now();
+    std::thread::spawn(move || {
+        // A guard, not a trailing statement: the flag has to clear even when
+        // the work panics, or one panic wedges the endpoint for the process's
+        // lifetime with nothing actually blocked on it.
+        let _clear = ClearOnDrop(flag);
+        let _ = tx.send(work());
+    });
+
+    match rx.recv_timeout(ceiling) {
+        Ok(value) => Ok(value),
+        Err(RecvTimeoutError::Timeout) => Err((WaitFault::Ceiling, started.elapsed())),
+        Err(RecvTimeoutError::Disconnected) => Err((WaitFault::Vanished, started.elapsed())),
+    }
+}
+
+struct ClearOnDrop(Arc<AtomicBool>);
+
+impl Drop for ClearOnDrop {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::SeqCst);
+    }
+}
+
+/// A status poll on one device that cannot outlast a declared ceiling.
+///
+/// # What it is for
+///
+/// [`read_status`] is the honest one-shot and it has no bound: it opens a
+/// session and asks, and a device that answers nothing holds the calling thread
+/// until the OS gives up. That is fine for `cast-menu`, where a person is
+/// watching and can press ctrl-C. It is not fine for a poll loop, and the
+/// measured trigger is one this crate can cause itself — hand a device a `LOAD`
+/// for a URL it cannot open and it may sit inside that fetch's TCP timeout
+/// answering nothing, so the poll that follows the chime is the one that wedges.
+///
+/// # Why it is a struct and not a function argument
+///
+/// The `outstanding` flag has to survive between calls. A bare
+/// `read_status_bounded(endpoint, ceiling)` would spawn a fresh abandoned thread
+/// on every tick of a poll loop for as long as the device stayed wedged; this
+/// holds the flag beside the endpoint, so the second call through the same
+/// poller costs nothing and still reports the fault.
+///
+/// # What it does not bound
+///
+/// Only [`Session::status`]. `chime`, `load` and the transport verbs are
+/// unbounded still — they are one-shot, caller-initiated, and each already runs
+/// on its own thread in the agent. PLAN-897.02 holds widening it.
+pub struct BoundedStatus {
+    endpoint: CastEndpoint,
+    connect_timeout: Duration,
+    ceiling: Duration,
+    outstanding: Arc<AtomicBool>,
+}
+
+impl BoundedStatus {
+    /// One poller per device. Hold it for the life of the poll loop — a fresh
+    /// one every tick would forget that the last read was abandoned.
+    pub fn new(endpoint: CastEndpoint, connect_timeout: Duration, ceiling: Duration) -> Self {
+        BoundedStatus {
+            endpoint,
+            connect_timeout,
+            ceiling,
+            outstanding: Arc::new(AtomicBool::new(false)),
+        }
+    }
+
+    /// The ceiling this poller was built with.
+    pub fn ceiling(&self) -> Duration {
+        self.ceiling
+    }
+
+    /// Is a read this poller abandoned still blocked on the device?
+    ///
+    /// True is not a guess: the flag is cleared by the worker itself, so it goes
+    /// false the moment the abandoned read actually ends.
+    pub fn stalled(&self) -> bool {
+        self.outstanding.load(Ordering::SeqCst)
+    }
+
+    /// The device the poller was built for.
+    pub fn endpoint(&self) -> &CastEndpoint {
+        &self.endpoint
+    }
+
+    /// Open, ask, close — within the ceiling, or report that it was abandoned.
+    ///
+    /// The whole session is built inside the worker rather than passed to it:
+    /// `rust_cast` without its `thread_safe` feature holds a `CastDevice` in
+    /// `Rc`, so a [`Session`] is not `Send` and cannot cross a thread boundary.
+    /// Only the [`DeviceStatus`] comes back, and it is plain data.
+    ///
+    /// A worker that panicked is reported as [`CastError::Stalled`] too. From
+    /// the caller's side the fact is the same — no status, and not from this
+    /// call — and the panic itself is already on stderr where it belongs.
+    pub fn read_status(&self) -> Result<DeviceStatus, CastError> {
+        let endpoint = self.endpoint.clone();
+        let connect_timeout = self.connect_timeout;
+        let outcome = bounded(self.ceiling, &self.outstanding, move || {
+            Session::open(&endpoint, connect_timeout).and_then(|s| s.status())
+        });
+        match outcome {
+            Ok(result) => result,
+            Err((_fault, waited)) => Err(CastError::Stalled {
+                host: self.endpoint.host.clone(),
+                port: self.endpoint.port,
+                waited,
+            }),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -723,6 +938,153 @@ mod tests {
             accepted_state(PlayerState::Idle, false, false),
             PlayerState::Idle
         );
+    }
+
+    // --- the ceiling, asserted without hardware -------------------------
+    //
+    // The thing under test is the WAIT, not the socket. A closure that sleeps is
+    // a device that answers nothing, and it is the only shape of this fault a
+    // test can create on a machine with no wedged speaker on it. Sub-second
+    // durations throughout: a ceiling test that takes ten seconds is a ceiling
+    // test somebody deletes.
+
+    /// Long enough that no scheduler hiccup makes it look like the ceiling.
+    const NEVER: Duration = Duration::from_secs(30);
+
+    #[test]
+    fn a_wait_that_would_never_end_returns_at_the_ceiling() {
+        let flag = Arc::new(AtomicBool::new(false));
+        let started = Instant::now();
+        let outcome = bounded(Duration::from_millis(50), &flag, || {
+            std::thread::sleep(NEVER);
+            7u8
+        });
+        let waited = started.elapsed();
+
+        assert!(matches!(outcome, Err((WaitFault::Ceiling, _))));
+        // The bound is the point: the caller is back long before the work is.
+        assert!(waited < Duration::from_secs(1), "waited {waited:?}");
+    }
+
+    #[test]
+    fn work_inside_the_ceiling_comes_back_with_its_answer() {
+        let flag = Arc::new(AtomicBool::new(false));
+        assert_eq!(bounded(Duration::from_secs(5), &flag, || 42u8), Ok(42));
+        // And the flag is clear, so the next call is free to spawn. The worker
+        // clears it on its way out, which has already happened by the time its
+        // value arrived here -- but not necessarily observably, so wait for it.
+        assert!(settles_false(&flag), "flag still set after a clean return");
+    }
+
+    // The leak this guards: one abandoned thread per wedged device is a cost, one
+    // per poll for the two minutes a Linux connect takes to fail is a leak.
+    #[test]
+    fn a_second_call_while_the_first_is_abandoned_starts_nothing() {
+        let flag = Arc::new(AtomicBool::new(false));
+        let spawned = Arc::new(AtomicBool::new(false));
+
+        let first = {
+            let spawned = Arc::clone(&spawned);
+            bounded(Duration::from_millis(50), &flag, move || {
+                spawned.store(true, Ordering::SeqCst);
+                std::thread::sleep(NEVER);
+            })
+        };
+        assert!(matches!(first, Err((WaitFault::Ceiling, _))));
+        assert!(flag.load(Ordering::SeqCst), "an abandoned read must stay flagged");
+
+        spawned.store(false, Ordering::SeqCst);
+        let second = {
+            let spawned = Arc::clone(&spawned);
+            bounded(Duration::from_millis(50), &flag, move || {
+                spawned.store(true, Ordering::SeqCst);
+            })
+        };
+        assert_eq!(second, Err((WaitFault::Outstanding, Duration::ZERO)));
+        assert!(
+            !spawned.load(Ordering::SeqCst),
+            "the second call ran work it should not have started"
+        );
+    }
+
+    // The flag is a measurement of the abandoned read, not a latch: it goes
+    // false when that read actually ends, so the endpoint becomes pollable again
+    // without anybody resetting anything.
+    #[test]
+    fn the_flag_clears_itself_when_the_abandoned_work_finally_ends() {
+        let flag = Arc::new(AtomicBool::new(false));
+        let outcome = bounded(Duration::from_millis(20), &flag, || {
+            std::thread::sleep(Duration::from_millis(150));
+        });
+        assert!(matches!(outcome, Err((WaitFault::Ceiling, _))));
+        assert!(settles_false(&flag), "flag never cleared after the work ended");
+    }
+
+    // A panicking worker must not wedge the endpoint for the process's lifetime
+    // with nothing actually blocked on it -- that is what ClearOnDrop is for.
+    #[test]
+    fn a_worker_that_panics_reports_a_fault_and_frees_the_endpoint() {
+        let flag = Arc::new(AtomicBool::new(false));
+        // The panic is deliberate; keep its backtrace out of the test output.
+        let hook = std::panic::take_hook();
+        std::panic::set_hook(Box::new(|_| {}));
+        let outcome = bounded(Duration::from_secs(5), &flag, || -> u8 {
+            panic!("the worker died");
+        });
+        std::panic::set_hook(hook);
+
+        assert!(matches!(outcome, Err((WaitFault::Vanished, _))));
+        assert!(settles_false(&flag), "a panic left the endpoint flagged");
+    }
+
+    // A ceiling nobody declared is the OS's, which is what this whole file is
+    // about. Assert the declared one is between the connect timeout it contains
+    // and the two-minute inheritance it replaces.
+    #[test]
+    fn the_declared_ceiling_sits_between_the_probe_and_the_os() {
+        assert!(DEFAULT_STATUS_CEILING > DEFAULT_CONNECT_TIMEOUT);
+        assert!(DEFAULT_STATUS_CEILING < Duration::from_secs(120));
+    }
+
+    // Stalled is not Unreachable, and the message has to say which -- a poll that
+    // reads "unreachable" on a device answering its port sends the next person to
+    // the wrong half of the network.
+    #[test]
+    fn a_stall_says_it_is_a_stall_and_names_how_long_it_waited() {
+        let stalled = CastError::Stalled {
+            host: "44.44.44.155".to_string(),
+            port: 8009,
+            waited: Duration::from_secs(10),
+        };
+        let text = stalled.to_string();
+        assert!(text.contains("stalled"), "{text}");
+        assert!(text.contains("10.0s"), "{text}");
+        assert!(!text.contains("unreachable"), "{text}");
+
+        // Zero waited is the second call, and it must not read as "gave up in 0s".
+        let already = CastError::Stalled {
+            host: "44.44.44.155".to_string(),
+            port: 8009,
+            waited: Duration::ZERO,
+        };
+        assert!(already.to_string().contains("still blocked"), "{already}");
+    }
+
+    /// Wait up to two seconds for a flag the worker clears on its own.
+    ///
+    /// Not a sleep of a fixed length: the worker clears the flag from another
+    /// thread, so the only honest assertion is "it becomes false", and a poll
+    /// with a deadline says that without making the test slow on a fast machine
+    /// or flaky on a loaded one.
+    fn settles_false(flag: &Arc<AtomicBool>) -> bool {
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while Instant::now() < deadline {
+            if !flag.load(Ordering::SeqCst) {
+                return true;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        false
     }
 
     // Every state the receiver states outright is passed through untouched.
