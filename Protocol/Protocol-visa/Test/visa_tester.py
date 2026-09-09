@@ -2,17 +2,33 @@
 # Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 # MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 """Real VISA tester: list instruments, or open a resource and query *IDN?.
-    python3 Validations/Protocols/visa/visa_tester.py list
-    python3 Validations/Protocols/visa/visa_tester.py idn [--resource RSRC]
+    V="APK:DOCKERS/APK:BareMetal/Protocol/Protocol-visa/Test"
+    python3 "$V/visa_tester.py" list
+    python3 "$V/visa_tester.py" idn [--resource RSRC]
 """
 import pathlib, sys
 import os
 
 # Locate the shared protocol-test helpers relative to this file rather than an
-# absolute path. This file is APK:BareMetal/backend/ComProtocols/apkaudio-visa/Test/, so the
-# repo root is four parents up; the helpers moved to TESTS/Protocols/.
-_REPOSITORY_ROOT = pathlib.Path(__file__).resolve().parents[4]
-sys.path.insert(0, str(_REPOSITORY_ROOT / "TESTS" / "Protocols"))
+# absolute path. This file is APK:DOCKERS/APK:BareMetal/Protocol/Protocol-visa/Test/,
+# so the repository root is FIVE parents up, and a wrong count does not raise --
+# it builds a path that is simply not there, the import below falls through to
+# the stub, and every ini value is silently defaulted.
+#
+# The helpers live in `APK:Documentation/230_Standards and Protocols/Protocols/`.
+# Reaching them is necessary and not sufficient: `_proto_util.py`'s `COMPROTOCOLS`
+# constant points at an `apkaudio-<proto>/config.ini` beneath a crate tree spelled
+# with an underscore, under a `backend` level that dissolved, resolved relative to
+# the documentation hub -- three things that are not there -- so `config("visa")`
+# returns an empty mapping however it is imported, and a successful import is
+# indistinguishable from the stub below. PLAN-910.02 holds that;
+# APK:DOCKERS/Server:Discovery:NMOS/nmos_tester.py is the one tester that has
+# already stopped depending on it.
+_REPOSITORY_ROOT = pathlib.Path(__file__).resolve().parents[5]
+sys.path.insert(
+    0,
+    str(_REPOSITORY_ROOT / "APK:Documentation" / "230_Standards and Protocols" / "Protocols"),
+)
 import argparse
 try:
     from _proto_util import config  # noqa: E402
