@@ -28,7 +28,7 @@ bridge that writes what every other node did, in one place, in one shape. A
 probe that wrote its own rows would be a second truth.
 
     APK.audio/System/BareMetal/HID/SpaceNavigator/<host>/telemetry   the six axes
-    APK.audio/System/BareMetal/HID/SpaceNavigator/<host>/status      retained, online/offline
+    APK.audio/System/BareMetal/HID/SpaceNavigator/<host>/status      retained, whole document either way
     APK.audio/System/BareMetal/HID/SpaceNavigator/<host>/control     ping | poll | zero
     APK.audio/System/BareMetal/HID/SpaceNavigator/<host>/config      retained, how it is tuned
 
@@ -921,8 +921,40 @@ class SpaceNavigatorProbe:
     def axis_settings(self, name):
         return self.settings.get("axes", {}).get(name, AXIS_DEFAULTS)
 
-    def publish_status(self, state):
-        bus = self.settings.get("bus", {})
+    def status_payload(self, state, at=None):
+        """The one status document, in one shape, for both of its writers.
+
+        THIS BUILDER IS ALSO THE WILL. `publish_status` sends it live; the
+        `will_set` in `run` hands the broker a copy at CONNECT to be fired
+        when this connection dies. So the document a subscriber reads at an
+        unplugged bench says `state: "offline"` and STILL carries `axes`,
+        `frame`, `convention`, `full_scale` and `pacing`.
+
+        WHICH FIELDS SURVIVE A DEATH: all of them but `at`. Before PLAN-852.01
+        the Will was five keys written out by hand — `probe`, `host`,
+        `client_id`, `state`, `at` — so death ERASED the convention from the
+        retained topic. That is precisely the document PLAN-694.01 put the
+        pacing on, and precisely the one PLAN-625.01's staleness guard reads:
+        the guard took a `KeyError` on `pacing.heartbeat_s` in the one state
+        it most needs to reason about.
+
+        `at` IS THE ONLY KEY THAT CANNOT BE SHARED, which is why it is passed
+        in rather than stamped here. A live status is stamped as it is written
+        and that `at` is truthful. A Will is composed ONCE, at CONNECT, and
+        fired by the broker minutes or hours later — measured 2026-09-07,
+        fifteen firings between 05:58:03 and 05:58:33 every one of which
+        carried `04:39:08.839`. So the Will carries no `at` at all and a
+        `connected_at` instead: a key that says what it is, and one no
+        consumer can mistake for a time of death.
+
+        WHAT THE WILL CANNOT PROMISE is that the tuning is current. It is
+        frozen at CONNECT, before the retained `config` document arrives, so
+        `pacing`, `full_scale`, `rate_hz` and `settings_from` on a Will are
+        whatever this probe STARTED with. paho reads a Will only before
+        CONNECT, so there is no re-arming it on the live session. A consumer
+        that needs the convention has it either way; one that needs the
+        current tuning wants a live `online` status, and `settings_from`
+        tells it which it is holding."""
         payload = {
             "probe": "SpaceNavigator",
             "host": self.hostname,
@@ -982,8 +1014,17 @@ class SpaceNavigatorProbe:
             # status from code eight hours behind the tree, and no subscriber
             # could tell. See `build_stamp`.
             "build": build_stamp(),
-            "at": datetime.now().isoformat()
         }
+        # Omitted rather than set null when there is nobody to stamp it for:
+        # a Will has no truthful `at`, and a key present-but-empty is read as
+        # a key that failed rather than as a key that does not apply.
+        if at is not None:
+            payload["at"] = at
+        return payload
+
+    def publish_status(self, state):
+        bus = self.settings.get("bus", {})
+        payload = self.status_payload(state, at=datetime.now().isoformat())
         if self.client:
             self.client.publish(self.status_topic, json.dumps(payload),
                                 qos=int(bus.get("status_qos", 1) or 1),
@@ -1188,17 +1229,25 @@ class SpaceNavigatorProbe:
         # The bus is told the puck is gone even if this process is killed
         # outright, which is the case that matters — a probe that only says
         # goodbye when it exits cleanly never says goodbye.
-        # `client_id` in the Will as well as in the status, so the document that
-        # says the subject died names WHO died. Without it the two halves of the
-        # retained history are written by different authors and only one of them
-        # signs. `at` is the time the Will was COMPOSED, not the time of death —
-        # a Will is handed to the broker at CONNECT and fired later — which is
-        # why a consumer times out on the telemetry pacing rather than on this
-        # stamp. PLAN-694.01 put that pacing on the status for exactly that.
-        self.client.will_set(self.status_topic,
-                             json.dumps({"probe": "SpaceNavigator", "host": self.hostname,
-                                         "client_id": self.client_id,
-                                         "state": "offline", "at": datetime.now().isoformat()}),
+        #
+        # THE WILL IS THE STATUS WITH `state` FLIPPED, built by the same
+        # `status_payload` the live publisher uses. It was five hand-written
+        # keys until PLAN-852.01, so the moment the probe died the retained
+        # topic FORGOT the axes, the full scale and the pacing — the fields a
+        # subscriber arriving at an unplugged bench needs most, because they
+        # are the only ones it cannot re-derive from silence. One shape, one
+        # place; see `status_payload` for what a Will can and cannot promise.
+        #
+        # `at` IS DROPPED AND `connected_at` PUT IN ITS PLACE, because a Will
+        # is handed to the broker at CONNECT and fired arbitrarily later: the
+        # stamp is the hour this probe connected and never the time of death.
+        # Naming it for what it is means no consumer can read it as the other
+        # thing; a consumer that wants death detection times out on
+        # `pacing.heartbeat_s`, which the Will now carries. PLAN-694.01 put
+        # that pacing on the status for exactly this reader.
+        will = self.status_payload("offline")
+        will["connected_at"] = datetime.now().isoformat()
+        self.client.will_set(self.status_topic, json.dumps(will),
                              qos=1, retain=True)
 
         try:
