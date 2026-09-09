@@ -9,8 +9,8 @@
 //! * [`browse_mdns`] — browse `_googlecast._tcp.local.` directly. Self
 //!   contained; works with no broker running, which is what you want the first
 //!   time you plug something in.
-//! * [`from_mqtt_retained`] — read the retained tree that
-//!   `apkaudio-chromecast` (backend/ComProtocols/apkaudio-ChromeCast) already
+//! * [`from_mqtt_retained`] — read the retained tree that the crate
+//!   `apkaudio-chromecast` (Vendors/Google/Discovery:ChromeCast) already
 //!   publishes. That agent is long-lived, so it has seen devices that a short
 //!   mDNS window would miss, and it has already decoded the TXT record and
 //!   resolved the vendor OUI. Reusing its output is the point: the discovery

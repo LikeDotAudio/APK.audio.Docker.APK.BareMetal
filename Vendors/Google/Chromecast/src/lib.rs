@@ -5,9 +5,9 @@
 //! There are a lot of Cast boxes on this network — Chromecasts, Nest speakers,
 //! Nest Hubs, and the JBL/Sony/Lenovo hardware that also speaks Cast — and
 //! APK.audio could already see them and nothing more. The sibling crate
-//! `backend/ComProtocols/apkaudio-ChromeCast` browses `_googlecast._tcp` and
-//! publishes what each device *is*. This crate answers what each device is
-//! *doing*: volume, mute, standby, which app is loaded, and what is playing.
+//! `apkaudio-chromecast` (Vendors/Google/Discovery:ChromeCast) browses
+//! `_googlecast._tcp` and publishes what each device *is*; this crate answers
+//! what each is *doing*: volume, mute, standby, app loaded, and what plays.
 //!
 //! # It does not implement the protocol
 //!
@@ -96,9 +96,9 @@
 //!
 //! Until one of those lands: do not give this crate a caller, do not resolve
 //! the split by moving a folder, and do not add a verb here that a console
-//! needs. Four more references in this crate still name a `backend/ComProtocols`
-//! path that has not existed since 2026-09-04 — PLAN-863.01 owns repointing
-//! them and the `Vendors/README.md` verdict table with them.
+//! needs. Every reference in this crate now names the sibling by CRATE as well
+//! as by directory (PLAN-863.01, which swept the last `backend/ComProtocols`
+//! spelling): `apkaudio-chromecast`, at `Vendors/Google/Discovery:ChromeCast`.
 
 pub mod discovery;
 pub mod mqtt;
