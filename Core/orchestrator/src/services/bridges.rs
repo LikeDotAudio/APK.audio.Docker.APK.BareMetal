@@ -198,14 +198,28 @@ pub(crate) fn spawn_all(root: &std::path::Path, mqtt_host: String, mqtt_port: u1
     let (aes_mqtt_host, aes_mqtt_port) = (mqtt_host.clone(), mqtt_port);
     tokio::spawn(async move {
         println!("🚀 [AGENT] Launching Native AES70 Agent (OCP.1 TCP)...");
-        let aes70_agent = apkaudio_aes70::Aes70Agent::new("127.0.0.1".to_string(), 50014); 
-        let (aes70_tx, mut aes70_rx) = tokio::sync::mpsc::channel(100);
-        tokio::spawn(async move {
-            if let Err(e) = aes70_agent.start(aes70_tx).await {
-                if e.kind() != std::io::ErrorKind::ConnectionRefused {
-                    eprintln!("🔊❌ [AES70 AGENT] Failed to start: {:?}", e);
-                }
+        // The target comes out of the crate's own config.ini, which is what its
+        // Depth::Device self test already read. The `"127.0.0.1"` and `50014`
+        // that used to be written here were a second declaration of one
+        // address, and the configurable one was the other. PLAN-836.01.
+        let aes70_agent = match apkaudio_aes70::Aes70Agent::from_config() {
+            Ok(agent) => agent,
+            Err(why) => {
+                eprintln!("🔊❌ [AES70 AGENT] not started -- {why}");
+                return;
             }
+        };
+        let (aes70_tx, mut aes70_rx) = tokio::sync::mpsc::channel(100);
+        // `start` SUPERVISES. It reconnects, paced, for as long as this channel
+        // has a receiver, and it returns only when there is nobody left to
+        // publish for -- so there is no error to handle here and no
+        // ConnectionRefused to filter, both of which this call site used to do
+        // for the one and only connection it would ever get. A device reboot,
+        // a transport error, or one corrupt frame (PLAN-798.01 made a malformed
+        // frame drop the connection) silenced this bridge for the life of the
+        // process. PLAN-836.01.
+        tokio::spawn(async move {
+            aes70_agent.start(aes70_tx).await;
         });
         // Publish to MQTT — see the OSC agent above for why this was missing.
         let mut aes_mqtt_options = rumqttc::MqttOptions::new("apkaudio-aes70-publisher", &aes_mqtt_host, aes_mqtt_port);

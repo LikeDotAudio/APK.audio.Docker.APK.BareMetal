@@ -37,13 +37,17 @@ use apkaudio_contracts::self_test::{Check, Depth, Report};
 /// `config_section_still_names_this_module` below asserts.
 pub const MODULE: &str = "aes70";
 
-/// This crate's `config.ini`, baked in at compile time.
+/// This crate's `config.ini`, baked in at compile time — the crate's one copy.
 ///
 /// Read from the binary rather than from disk because a self test must not
 /// depend on the working directory it was launched from — the orchestrator
 /// starts these agents in-process from `/app`, and a check that passed at a
 /// terminal and failed under the supervisor would be worse than no check.
-const CONFIG_INI: &str = include_str!("../config.ini");
+///
+/// It was a second `include_str!` of the same file until PLAN-836.01 gave the
+/// running agent the address this file grades it at. One include, one parse
+/// (`crate::configured_target`), one address.
+const CONFIG_INI: &str = crate::CONFIG_INI;
 
 /// Everything this crate can prove about itself at `depth`.
 pub fn self_test(depth: Depth) -> Report {
@@ -129,32 +133,6 @@ pub fn self_test(depth: Depth) -> Report {
     report
 }
 
-/// The `host` and `port` this agent is pointed at, out of its own `config.ini`.
-///
-/// Read from the baked-in copy rather than from a literal, so a Device check
-/// and the running agent cannot be aimed at two different addresses -- which
-/// is how a green self test comes to certify something nobody is talking to.
-fn config_target() -> Result<(String, u16), String> {
-    let mut host = None;
-    let mut port = None;
-    for line in CONFIG_INI.lines() {
-        // `key = value`, with a comment line never reaching the split because
-        // `#` is not one of the two keys.
-        let Some((key, value)) = line.split_once('=') else {
-            continue;
-        };
-        match key.trim() {
-            "host" => host = Some(value.trim().to_string()),
-            "port" => port = value.trim().parse::<u16>().ok(),
-            _ => {}
-        }
-    }
-    match (host, port) {
-        (Some(h), Some(p)) => Ok((h, p)),
-        _ => Err("config.ini does not declare both host and port".to_string()),
-    }
-}
-
 /// Ask the configured device for its model description, and read what it says.
 ///
 /// A `Depth::Device` check, so it opens a socket -- which is exactly why it is
@@ -170,7 +148,9 @@ fn device_answers_ocp1() -> Result<(), String> {
     use std::net::{TcpStream, ToSocketAddrs};
     use std::time::Duration;
 
-    let (host, port) = config_target()?;
+    // The agent's own address, parsed once in `lib.rs`. A Device check
+    // aimed anywhere else would certify something nobody is talking to.
+    let (host, port) = crate::configured_target()?;
     let address = format!("{host}:{port}");
     let resolved = address
         .to_socket_addrs()
@@ -303,9 +283,17 @@ mod tests {
     /// The Device check aims at the address `config.ini` declares, and that
     /// address is the one the orchestrator launches the agent on. Two numbers
     /// here would mean a self test certifying something nobody is talking to.
+    ///
+    /// It says "the one the orchestrator launches the agent on" and that only
+    /// became true in PLAN-836.01, when `bridges.rs` stopped carrying the pair
+    /// as literals. `crate::configured_target` is now the single parse both
+    /// sides read, which is why this asserts against it rather than a local one.
     #[test]
     fn the_device_check_reads_its_target_out_of_the_config() {
-        assert_eq!(config_target(), Ok(("127.0.0.1".to_string(), 50014)));
+        assert_eq!(
+            crate::configured_target(),
+            Ok(("127.0.0.1".to_string(), 50014))
+        );
     }
 
     /// The name this crate files its report under is the name the bus knows it

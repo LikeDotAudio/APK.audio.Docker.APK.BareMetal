@@ -66,9 +66,80 @@ pub struct Aes70Event {
     pub value: Value,
 }
 
+/// This crate's `config.ini`, baked in at compile time.
+///
+/// Read out of the binary rather than off disk because the orchestrator starts
+/// these agents in-process from `/app`, and a target that depended on the
+/// working directory would let the running agent and the `Depth::Device` self
+/// test that grades it be aimed at two different addresses. `self_test` reads
+/// this same constant, and `configured_target` below is the only parse of it.
+const CONFIG_INI: &str = include_str!("../config.ini");
+
+/// The `host` and `port` this agent is pointed at, out of its own `config.ini`.
+///
+/// THE ONE DECLARATION OF THE ADDRESS. `bridges.rs` in the orchestrator carried
+/// `"127.0.0.1"` and `50014` as literals at its call site, so the agent that
+/// actually runs and the Device self test that certifies it were two statements
+/// of one fact — and only one of them could be edited without a recompile of the
+/// orchestrator. PLAN-836.01.
+pub fn configured_target() -> Result<(String, u16), String> {
+    let mut host = None;
+    let mut port = None;
+    for line in CONFIG_INI.lines() {
+        // `key = value`, with a comment line never reaching the split because
+        // `#` is not one of the two keys.
+        let Some((key, value)) = line.split_once('=') else {
+            continue;
+        };
+        match key.trim() {
+            "host" => host = Some(value.trim().to_string()),
+            "port" => port = value.trim().parse::<u16>().ok(),
+            _ => {}
+        }
+    }
+    match (host, port) {
+        (Some(h), Some(p)) => Ok((h, p)),
+        _ => Err("config.ini does not declare both host and port".to_string()),
+    }
+}
+
 pub struct Aes70Agent {
     pub target_ip: String,
     pub target_port: u16,
+}
+
+/// Why one AES70 session ended.
+///
+/// EVERY VARIANT IS A REASON TO RECONNECT, never a reason to stop — that is the
+/// whole point of naming them. They differ in what they say about the peer, and
+/// therefore in how hard the supervisor above them backs off. `start` used to
+/// receive all three as `Ok(())`, so it could not have paced them differently
+/// even had it tried. PLAN-836.01.
+#[derive(Debug)]
+pub enum SessionEnd {
+    /// `read` returned 0: the remote closed cleanly. Ordinary — a device
+    /// rebooting does exactly this.
+    RemoteClosed,
+    /// The peer is not speaking OCP.1, or has stalled without ever completing a
+    /// frame. Not transient the way a closed socket is: the same peer will very
+    /// likely do it again, so this never resets the backoff.
+    Reader(ReaderFault),
+    /// A transport error on the read.
+    Transport(std::io::Error),
+    /// The event channel has no receiver left. Nothing is wrong with the peer;
+    /// there is simply nobody to publish for, and this is the one ending that
+    /// stops the supervisor rather than pacing it.
+    ReceiverGone,
+}
+
+/// One connection's worth of reading: why it ended, and what it proved first.
+#[derive(Debug)]
+pub struct Session {
+    pub end: SessionEnd,
+    /// Events actually put on the channel. Zero is what separates a device that
+    /// rebooted mid-conversation from a socket that accepts and hangs up, and
+    /// only a non-zero count resets the reconnect curve.
+    pub delivered: usize,
 }
 
 impl Aes70Agent {
@@ -79,53 +150,165 @@ impl Aes70Agent {
         }
     }
 
-    /// Connects to an AES70 Device and reads OCP.1 packets.
+    /// The agent pointed at the address in this crate's own `config.ini`.
+    pub fn from_config() -> Result<Self, String> {
+        let (host, port) = configured_target()?;
+        Ok(Self::new(host, port))
+    }
+
+    /// Read OCP.1 from the configured device, RECONNECTING for as long as
+    /// anybody is listening.
+    ///
+    /// IT DOES NOT RETURN WHILE `tx` HAS A RECEIVER, and that is the contract
+    /// this function exists for. `session` below ends on all four of a refused
+    /// connect, a clean remote close, a transport error and a `ReaderFault` —
+    /// and until PLAN-836.01 the orchestrator called it exactly once, so every
+    /// one of those four silenced the AES70 bridge for the life of the process.
+    /// A device reboot did it. So did one corrupt frame: PLAN-798.01 made a
+    /// malformed frame drop the connection, which is right, because a reader
+    /// that cannot resynchronise must not sit on a byte that can never begin a
+    /// frame — but dropping is only right when something reconnects.
+    ///
+    /// PACING IS `apkaudio_contracts::broker_backoff::Backoff`, ON BOTH OF ITS
+    /// AXES, and the reuse stops at the sentence it prints. Its refusal message
+    /// names `.rig/broker.env` and two MQTT credential variables, which is a
+    /// lie in a TCP client, so this takes `Retry::wait` for the curve and
+    /// `Retry::message.is_some()` purely as that module's own throttle decision
+    /// — speak on the first failure, then once a minute — and supplies its own
+    /// line. It does NOT use `step` or `drain`: both `std::thread::sleep`,
+    /// which inside a tokio task blocks a worker thread carrying other agents.
+    ///
+    /// The two axes map onto the two things that can be wrong. A refused
+    /// connect means nothing is listening at all — the bench's normal state
+    /// with the OCP.1 fixture down — and takes the refusal curve, 2s to 60s,
+    /// speaking once a minute. Everything else takes the transient curve,
+    /// 250ms to 5s.
+    ///
+    /// A SESSION THAT DELIVERED NOTHING IS A FAILURE FOR PACING PURPOSES, even
+    /// when it ended in a clean close. A peer that accepts and immediately
+    /// hangs up would otherwise be a hot loop wearing a reconnect's clothes, so
+    /// the curve must advance for it exactly as it does for a refusal. Only an
+    /// event actually reaching the bus proves the peer speaks OCP.1, and only
+    /// that resets the curve — and even a reset waits `TRANSIENT_FIRST` rather
+    /// than reconnecting inside the same millisecond.
+    ///
+    /// IT IS ALSO THE ONLY REPORTER. `session` returns its reason instead of
+    /// printing it, because a line printed down there prints once per reconnect
+    /// attempt for ever, and this is the only place holding the throttle.
+    pub async fn start(&self, tx: mpsc::Sender<Aes70Event>) {
+        let mut backoff = apkaudio_contracts::broker_backoff::Backoff::new();
+        let mut last_reason: Option<String> = None;
+        loop {
+            if tx.is_closed() {
+                println!(
+                    "🔊 [AES70 AGENT] the event channel has no receiver left — stopping \
+                     rather than reconnecting for nobody"
+                );
+                return;
+            }
+
+            // Three separate questions, and conflating any two of them is a
+            // defect: which curve to pace on, whether the peer earned a reset,
+            // and whether this ending is news.
+            let (refused, proven, reason) = match self.session(&tx).await {
+                Err(e) if e.kind() == std::io::ErrorKind::ConnectionRefused => (
+                    true,
+                    false,
+                    format!("nothing is listening at {}:{}", self.target_ip, self.target_port),
+                ),
+                Err(e) => (false, false, format!("the connect to {}:{} failed: {e}", self.target_ip, self.target_port)),
+                Ok(Session { end, delivered }) => match end {
+                    SessionEnd::ReceiverGone => {
+                        println!(
+                            "🔊 [AES70 AGENT] the event channel has no receiver left — stopping \
+                             rather than reconnecting for nobody"
+                        );
+                        return;
+                    }
+                    SessionEnd::RemoteClosed => (
+                        false,
+                        delivered > 0,
+                        format!("the remote closed the connection after {delivered} event(s)"),
+                    ),
+                    // Never `proven`, however many events arrived first: a peer
+                    // that emitted a byte which can never begin a frame will
+                    // very likely emit another, and holding the curve is what
+                    // "back off harder" means here.
+                    SessionEnd::Reader(fault) => (
+                        false,
+                        false,
+                        format!("the peer is not speaking OCP.1 — {fault:?} — after {delivered} event(s)"),
+                    ),
+                    SessionEnd::Transport(e) => (
+                        false,
+                        delivered > 0,
+                        format!("the read failed after {delivered} event(s): {e}"),
+                    ),
+                },
+            };
+
+            if proven {
+                backoff.on_success();
+            }
+            let retry = backoff.on_failure(refused);
+            // Speak when the backoff's own throttle says to, and always on the
+            // first occurrence of a NEW reason — a condition that has just
+            // changed is news even when the curve is in its quiet stretch, and
+            // a condition that is merely persisting is not.
+            if retry.message.is_some() || last_reason.as_deref() != Some(reason.as_str()) {
+                eprintln!(
+                    "🔊⚙️ [AES70 AGENT] {reason} — reconnecting in {:?}",
+                    retry.wait
+                );
+            }
+            last_reason = Some(reason);
+            tokio::time::sleep(retry.wait).await;
+        }
+    }
+
+    /// Connect once, read OCP.1 until the connection ends, and say why it did.
     ///
     /// The socket read is a byte source and nothing more: framing belongs to
     /// `Ocp1Reader`, which holds a partial frame across reads and drains every
     /// whole one out of a read that carried several. This loop used to hand
     /// one read straight to `parse_pdu`, which lost a split PDU and discarded
     /// every PDU after the first in a coalesced read. PLAN-798.01.
-    pub async fn start(&self, tx: mpsc::Sender<Aes70Event>) -> std::io::Result<()> {
+    ///
+    /// IT REPORTS NOTHING IT CAN RETURN. Three different endings used to be an
+    /// `eprintln!` and a shared `Ok(())`, which is why the caller could not
+    /// pace them apart; the reason is a value now and `start` above is the only
+    /// thing that prints it, because `start` is the only thing holding a
+    /// throttle. `Err` is reserved for the connect itself failing. PLAN-836.01.
+    pub async fn session(&self, tx: &mpsc::Sender<Aes70Event>) -> std::io::Result<Session> {
         let addr = format!("{}:{}", self.target_ip, self.target_port);
-        println!("🔊 [AES70 AGENT] Attempting TCP connection to {}", addr);
-
         let mut stream = TcpStream::connect(&addr).await?;
         println!("🔊 [AES70 AGENT] Connected to {}", addr);
 
         let mut buf = vec![0u8; 65535];
         let mut reader = Ocp1Reader::new();
         let mut events = Vec::new();
+        let mut delivered = 0usize;
         loop {
             match stream.read(&mut buf).await {
-                Ok(0) => {
-                    println!("🔊❌ [AES70 AGENT] Connection closed by remote host");
-                    break;
-                }
+                Ok(0) => return Ok(Session { end: SessionEnd::RemoteClosed, delivered }),
                 Ok(size) => {
                     // The events parsed before a fault are delivered whatever
                     // the outcome: a bad frame does not unmake the good ones
                     // that arrived in front of it in the same read.
                     let outcome = reader.push(&buf[..size], &mut events);
                     for event in events.drain(..) {
-                        let _ = tx.send(event).await;
+                        if tx.send(event).await.is_err() {
+                            return Ok(Session { end: SessionEnd::ReceiverGone, delivered });
+                        }
+                        delivered += 1;
                     }
                     if let Err(fault) = outcome {
-                        eprintln!(
-                            "🔊⚙️❌ [AES70 AGENT] {:?} — dropping the connection rather than \
-                             hunting for the next sync byte in a payload that may contain one",
-                            fault
-                        );
-                        break;
+                        return Ok(Session { end: SessionEnd::Reader(fault), delivered });
                     }
                 }
-                Err(e) => {
-                    eprintln!("🔊⚙️❌ [AES70 AGENT] TCP Read error: {:?}", e);
-                    break;
-                }
+                Err(e) => return Ok(Session { end: SessionEnd::Transport(e), delivered }),
             }
         }
-        Ok(())
     }
 }
 
@@ -1380,6 +1563,109 @@ mod tests {
         assert!(self_test_parse_command(RSP_MODEL_DESCRIPTION, 1, 1)
             .unwrap_err()
             .contains("Response"));
+    }
+
+    // ------------------------------------------------- the agent reconnects
+    //
+    // These three drive a REAL TcpListener rather than a mock, because what is
+    // being asserted is that a socket which ends comes back — and a mock of a
+    // socket is a mock of exactly the thing in question. The listener binds
+    // port 0 and asks the kernel which port it got, so the suite never collides
+    // with the bench fixture on 50014 and never needs one running.
+
+    /// The close condition of PLAN-836.01.
+    ///
+    /// A listener accepts, sends one byte that can never begin a frame, and
+    /// closes. `Aes70Agent::start` returned `Ok(())` at exactly that point
+    /// before this plan and the bridge was silent for the life of the process,
+    /// so a SECOND accept is the whole assertion. The malformed byte is `0xFF`
+    /// because `frame_status` refuses a SyncVal that is not `0x3B` on sight —
+    /// one byte, with nothing to wait for.
+    #[tokio::test]
+    async fn a_malformed_frame_drops_the_connection_and_the_agent_comes_back() {
+        use tokio::io::AsyncWriteExt;
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+
+        // `_rx` is BOUND, not dropped into `_`: the supervisor stops when the
+        // channel has no receiver, so a dropped one would end the test by
+        // passing it for the wrong reason.
+        let (tx, _rx) = mpsc::channel(16);
+        let agent = Aes70Agent::new("127.0.0.1".to_string(), port);
+        let supervisor = tokio::spawn(async move { agent.start(tx).await });
+
+        for attempt in ["first", "second"] {
+            let accepted =
+                tokio::time::timeout(std::time::Duration::from_secs(5), listener.accept())
+                    .await
+                    .unwrap_or_else(|_| {
+                        panic!("the agent did not connect a {attempt} time — nothing reconnects it")
+                    });
+            let (mut socket, _) = accepted.unwrap();
+            socket.write_all(&[0xFF]).await.unwrap();
+            socket.shutdown().await.unwrap();
+        }
+
+        supervisor.abort();
+    }
+
+    /// A remote that closes cleanly is the other permanent exit, and the
+    /// ordinary one: a device reboots and sends `read` a zero.
+    #[tokio::test]
+    async fn a_remote_that_closes_cleanly_is_reconnected_to() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+
+        let (tx, _rx) = mpsc::channel(16);
+        let agent = Aes70Agent::new("127.0.0.1".to_string(), port);
+        let supervisor = tokio::spawn(async move { agent.start(tx).await });
+
+        for attempt in ["first", "second"] {
+            let accepted =
+                tokio::time::timeout(std::time::Duration::from_secs(5), listener.accept())
+                    .await
+                    .unwrap_or_else(|_| {
+                        panic!("the agent did not connect a {attempt} time after a clean close")
+                    });
+            // Dropping the accepted socket IS the clean close.
+            drop(accepted.unwrap());
+        }
+
+        supervisor.abort();
+    }
+
+    /// The one ending that must NOT reconnect: nobody is listening.
+    ///
+    /// Without this the supervisor is an infinite loop against a dead consumer,
+    /// which is a worse defect than the one it was written to fix — the process
+    /// would beat on the device for ever after the bridge that wanted the
+    /// events had gone.
+    #[tokio::test]
+    async fn a_dropped_receiver_stops_the_supervisor_rather_than_reconnecting() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+
+        let (tx, rx) = mpsc::channel(16);
+        drop(rx);
+        let agent = Aes70Agent::new("127.0.0.1".to_string(), port);
+
+        tokio::time::timeout(std::time::Duration::from_secs(5), agent.start(tx))
+            .await
+            .expect("start must return when the event channel has no receiver");
+    }
+
+    /// The address the agent runs at and the address its Device self test
+    /// grades it at are one string, and it is in `config.ini`.
+    ///
+    /// The orchestrator carried `"127.0.0.1"` and `50014` as literals at the
+    /// call site; this is the assertion that nobody puts them back.
+    #[test]
+    fn the_agent_takes_its_target_from_config_ini() {
+        let (host, port) = configured_target().expect("config.ini declares host and port");
+        let agent = Aes70Agent::from_config().expect("the agent builds from config.ini");
+        assert_eq!(agent.target_ip, host);
+        assert_eq!(agent.target_port, port);
     }
 }
 
