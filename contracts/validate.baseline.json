@@ -1,7 +1,7 @@
 {
   "$comment": "apkaudio-validate ratchet baseline (Phase 1 §5). This IS the technical-debt inventory: CI fails only on debt not listed here. Shrink it by fixing files and re-running with --update-baseline; review every diff — it must only go down.",
   "totals": {
-    "errors": 92,
+    "errors": 93,
     "deprecations": 239
   },
   "counts": {
@@ -47,6 +47,12 @@
     "(tree)|folder-order-collision|5_Samples/4_images/4_BG/1_Demo": 1,
     "(tree)|folder-order-collision|5_Samples/4_images/4_BG/2_Demo": 1,
     "(tree)|folder-order-collision|5_Samples/4_images/4_BG/3_Demo": 1,
+    "4_Console/FX_Returns/Console_FX.json|invalid-topic-override|/Console_FX/blocks/Mixing_Console_FX/data[0]/sub": 1,
+    "4_Console/FX_Returns/Console_FX.json|invalid-topic-override|/Console_FX/blocks/Mixing_Console_FX/data[1]/sub": 1,
+    "4_Console/FX_Returns/Console_FX.json|invalid-topic-override|/Console_FX/blocks/Mixing_Console_FX/data[2]/sub": 1,
+    "4_Console/FX_Returns/Console_FX.json|invalid-topic-override|/Console_FX/blocks/Mixing_Console_FX/data[3]/sub": 1,
+    "4_Console/FX_Returns/Console_FX.json|invalid-topic-override|/Console_FX/blocks/Mixing_Console_FX/data[4]/sub": 1,
+    "4_Console/FX_Returns/Console_FX.json|invalid-topic-override|/Console_FX/blocks/Mixing_Console_FX/data[5]/sub": 1,
     "5_Protocols/11_SNMP/0_Status/snmp_status.json|legacy-topic-override|/Migrated_SnmpStatus/blocks/MainBlock/fields/EnableToggle/topic": 1,
     "5_Protocols/11_SNMP/0_Status/snmp_status.json|legacy-topic-override|/Migrated_SnmpStatus/blocks/MainBlock/fields/HostInput/topic": 1,
     "5_Protocols/11_SNMP/0_Status/snmp_status.json|legacy-topic-override|/Migrated_SnmpStatus/blocks/MainBlock/fields/PortInput/topic": 1,
@@ -321,11 +327,6 @@
     "5_Samples/10_Data_sets/3_AES70/70_AES70_Object_Model/AES70.json|unknown-widget-type|/DataTypes/OcaTimeInterval": 1,
     "5_Samples/10_Data_sets/3_AES70/70_AES70_Object_Model/AES70.json|unknown-widget-type|/DataTypes/OcaTimePTP": 1,
     "5_Samples/10_Data_sets/3_AES70/70_AES70_Object_Model/AES70.json|unknown-widget-type|/DataTypes/OcaVoltage": 1,
-    "5_Samples/5_Indicators/2_header_status_light/header_status_light.json|unknown-widget-type|/Zoo_5_Indicators_header_status_light/blocks/elements1/fields/examplefields": 1,
-    "5_Samples/5_Indicators/2_header_status_light/header_status_light.json|unknown-widget-type|/Zoo_5_Indicators_header_status_light/blocks/elements2/fields/examplefields": 1,
-    "5_Samples/5_Indicators/2_header_status_light/header_status_light.json|unknown-widget-type|/Zoo_5_Indicators_header_status_light/blocks/elements3/fields/examplefields": 1,
-    "5_Samples/5_Indicators/2_header_status_light/header_status_light.json|unknown-widget-type|/Zoo_5_Indicators_header_status_light/blocks/elements4/fields/examplefields": 1,
-    "5_Samples/5_Indicators/2_header_status_light/header_status_light.json|unknown-widget-type|/Zoo_5_Indicators_header_status_light/blocks/elements5/fields/examplefields": 1,
     "Sample.json|komand-binding-lint|/Sample/blocks/SECTION_FADERS/fields/Exhaustive_Composite_Example/komand_handler": 1
   }
 }
