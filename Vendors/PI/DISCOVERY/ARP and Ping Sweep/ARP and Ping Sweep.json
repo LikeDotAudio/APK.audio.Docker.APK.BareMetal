@@ -39,7 +39,7 @@
           "interface": {
             "type": "_ValueBox",
             "id": "ARP_and_Ping_Sweep_iface",
-            "lbl": "arp-scan, fping"
+            "lbl": "ping, ip neigh, /proc/net/arp"
           },
           "topic": {
             "type": "_ValueBox",
