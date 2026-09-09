@@ -14,23 +14,43 @@ contracts that tie them to the [APK.audio](../README.md) kernel.
 ## 📁 What's Actually Here
 
 ```
-APK_BareMetal/
-├── PI/                 Module taxonomy for Raspberry Pi targets — 18 domains, 139 manifests
-├── firmware/           Buildable MCU projects (PlatformIO)
-├── Core/               Rust core orchestrator & workspace services
-├── Protocol/           Protocol crates — 17 Protocol-*, AUDIO, CLOCK, etc.
-├── APK:audio:komand/   Komand command tooling
-├── contracts/          JSON schemas + TS/Rust bindings + test vectors
-├── Storage:MQTT/       MQTT ingest agent + SQLite exchange
-├── Monitor Probes/     Host telemetry probes
-├── Vendors/            Eight third-party folders — see Vendors/README.md
-│   ├── Modules:ESP32/      Module taxonomy for ESP32 targets — 13 domains, 124 manifests
-│   ├── Instruments:VISA/   Per-instrument command definitions (13 classes)
-│   ├── SpaceNavigator/     HID puck declaration
-│   └── kiCad/, Google/, Apple/, NDI/, Bimstore.com/
-├── Manager.py          Node entry point & service manager (supercedes rust.py)
-└── test_rust.py        Pre-build gate & test harness (supercedes test.py / standalone_test.py)
+APK:BareMetal/              — the node root, at APK:DOCKERS/APK:BareMetal
+
+  entry points
+    Manager.py              Node entry point & service manager (supercedes rust.py)
+    test_rust.py            Pre-build gate & test harness (supercedes test.py / standalone_test.py)
+    build_container.py      Node image build; Dockerfile and docker-compose*.yml sit beside it
+    Cargo.toml              The crate roster — `members` is the record of what is built
+    agents.json             Agent declarations for the node
+
+  rust crate families — Cargo.toml's `members` says which of these compile
+    Core/                   Core orchestrator & workspace services — its own workspace
+    Protocol/               One Protocol-<name>/ per wire protocol
+    AUDIO/                  Audio:AES70, Audio:AVB, Audio:Dante, Audio:MILAN, two WebRTC bridges
+    CLOCK/                  CLOCK:PTP, CLOCK:NTP
+    Discovery:dnssd/  Discovery:mdns/  Discovery:printers/  Discovery:ravenna/  Discovery:sap/
+    APK:audio:komand/       Komand command tooling — its own workspace
+
+  specification, not code
+    Modules:ESP32/          Module taxonomy for ESP32 targets — 13 domains, 124 manifests
+    Modules:NETWORK/        Switch / router / WiFi-port taxonomy — 3 domains, 4 manifests
+    Instruments:VISA/       Per-instrument command definitions (13 classes)
+    contracts/              JSON schemas + TS/Rust bindings + test vectors
+
+  everything else at the root
+    firmware/               Buildable MCU projects (PlatformIO)
+    Storage:MQTT/           MQTT ingest agent + SQLite exchange
+    Simulation:SPICE/       Netlist / DXF conversion and ngspice runs
+    Baremetal:Manager/      The Python modules Manager.py drives
+    Monitor Probes/         Linux Desktop Monitor/, SpaceNavigator/
+    test/                   Node-level Python probes
+    Vendors/                Third-party research, and Vendors/PI/ — see Vendors/README.md
 ```
+
+**The count of what is in `Vendors/` is deliberately not written here.**
+`Vendors/README.md` states the rule and `check.sh vendors-exit` holds it; a
+hand-counted inventory is stale the moment somebody runs `mkdir`. The same
+applies to the crate families above: read `Cargo.toml`, not this block.
 
 ---
 
@@ -39,7 +59,7 @@ APK_BareMetal/
 | I want to… | Go to |
 |---|---|
 | Flash a physical board | `firmware/ESP32_Beskar2d2/` — PlatformIO, `platformio.ini` |
-| See what a module *should* do before writing it | `ESP32/<DOMAIN>/<MODULE>/<MODULE>.json` or `PI/…` |
+| See what a module *should* do before writing it | `Modules:ESP32/<DOMAIN>/<MODULE>/<MODULE>.json` or `Vendors/PI/…` |
 | Read the same taxonomy in a browser | APK:OS → **🧩 Bare Metal Modules** (06b · Interfaces) |
 | Add or debug a network protocol | `Protocol/Protocol-<name>/` |
 | Change the message shape between layers | `contracts/schemas/` — then regenerate bindings |
@@ -51,23 +71,23 @@ APK_BareMetal/
 
 ## 📦 The Directories In Detail
 
-### `ESP32/` · `PI/` — module taxonomies *(specification, not code)*
+### `Modules:ESP32/` · `Vendors/PI/` — module taxonomies *(specification, not code)*
 
 Every directory — domain and leaf alike — holds one `<Name>.json` describing itself: an
 `OcaBin` with an `Identity` block naming its interface and MQTT topic, a `Telemetry` table,
 and on 27 of them a `Control` surface. No implementation lives here; these define **what gets
 built and where it belongs**. The prose that used to be a `README.md` per leaf is filed in
-`APK:Documentation/02_Manual and Artifacts/` as of `21110b75`.
+`APK:Documentation/003_Manual and Artifacts/` as of `21110b75`.
 
 They are not write-only. APK:OS renders them through the widget engine at the
 **🧩 Bare Metal Modules** display (`APK:OS/Bare Metal Modules/`, `kind: "frames"`), which
 symlinks both trees and is snapshotted to `APK:OS/system/trees/` so the published site draws
 them with no Python behind it.
 
-- **`Modules:ESP32/`** (13 domains, 111 leaf modules, 124 manifests) — `AUDIO`, `BUSES`,
+- **`Modules:ESP32/`** (13 domains, 105 leaf modules, 124 manifests) — `AUDIO`, `BUSES`,
   `DIAGNOSTICS`, `DISPLAY`, `GPIO`, `IDENTITY`, `NETWORK`, `OTA`, `POWER`, `PROTOCOLS`,
   `SECURITY`, `STORAGE`, `TIME`
-- **`PI/`** (18 domains, 121 leaf modules, 139 manifests) — `API`, `AUDIO`, `BROKER`,
+- **`Vendors/PI/`** (18 domains, 120 leaf modules, 139 manifests) — `API`, `AUDIO`, `BROKER`,
   `DATABASE`, `DIAGNOSTICS`, `DISCOVERY`, `FLEET`, `GATEWAY`, `GPIO`, `HOST`, `IDENTITY`,
   `NETWORK`, `ORCHESTRATOR LINK`, `SECURITY`, `STORAGE`, `TIME`, `VIDEO`, `WEB`
 
@@ -76,9 +96,9 @@ table does not yet carry — PLAN-133.01.
 
 ### `firmware/` — buildable MCU projects
 
-**One project today, and the folder is expected to hold more.** `ESP32/` above
-is a taxonomy of 110 leaf modules for ESP32 nodes and `PI/` another 120 for
-hosts; a tree that specifies that many modules and builds one board is a tree
+**One project today, and the folder is expected to hold more.** `Modules:ESP32/`
+above is a taxonomy of 105 leaf modules for ESP32 nodes and `Vendors/PI/` another
+120 for hosts; a tree that specifies that many modules and builds one board is a tree
 whose second target is a matter of time. So this stays a folder rather than
 collapsing into a redirect — but until a second one exists, read every plural
 here as a plan and not as a fact. PLAN-136.01.
@@ -97,7 +117,7 @@ port is auto-detected, and `PLATFORMIO_UPLOAD_PORT=/dev/ttyUSB0` overrides it
 for one run without editing a tracked file (PLAN-136.02).
 
 **This node is not on the MQTT bus.** It serves an HTTP status page and speaks
-no MQTT, while the `ESP32/` tree above declares MQTT topics for ESP32 nodes.
+no MQTT, while the `Modules:ESP32/` tree above declares MQTT topics for ESP32 nodes.
 Neither half is wrong on its own; the gap is now recorded rather than implied —
 every leaf manifest carries an `implements` key, and the ten that name a file
 under `firmware/ESP32_Beskar2d2` are the only ten this node actually implements.
@@ -105,15 +125,24 @@ Whether it joins the bus is open. PLAN-136.02.
 
 ### Rust Services & Crates *(host-side, not MCU)*
 
-The Rust workspaces sit at the root of `APK:BareMetal/` (formerly under backend/ prior to 2026-09-04):
+**A single `backend/` held all of this until 2026-09-04.** It dissolved: its
+children rose to the node root, and the protocol crates were split into family
+folders by what they speak. There is no `backend/` and no crate below one.
 
-| Workspace | Contents |
+| Family folder | What is in it |
 |---|---|
-| `Core/` | `orchestrator/` (binary `apkaudio-orchestrator`), `oaFileImportCSV/`, `DataMigration/`, `Database/`, `RustFileHandlers/`, `TestOrchestrator/`, `doclinks/` |
-| `Protocol/` | 25 crates, one per protocol, directory prefixed `Protocol-` — `aes70`, `AppleTV`, `AVB-Milan`, `ChromeCast`, `Dante`, `dnssd`, `ember`, `MacLookup`, `mdns`, `midi`, `mqtt`, `ncp`, `nmos`, `osc`, `printers`, `ptp`, `ravenna`, `rest`, `RS232`, `sap`, `smpte2138`, `snmp`, `sql`, `visa`, `websocket` — plus `CLOCK` and `AUDIO` workspace directories |
-| `APK:audio:komand/` | Komand command tooling — `verbs/`, `tools/`, `converters.rs`, `repository.rs`, `mqtt.rs` |
+| `Core/` | Its own workspace — `orchestrator/` (binary `apkaudio-orchestrator`), `doclinks/`, `heartbeat/`, `TestOrchestrator/`, plus `Database/`, `SQL/`, `Tests/` and the `oaFileImport*` readers, which are in the folder and not on its `members` list |
+| `Protocol/` | One `Protocol-<name>/` per wire protocol — `ember`, `MacLookup`, `midi`, `mqtt`, `ncp`, `nmos`, `nmos-control`, `osc`, `rest`, `RS232`, `smpte2138`, `snmp`, `sql`, `visa`, `websocket` |
+| `AUDIO/` | `Audio:AES70`, `Audio:AVB`, `Audio:Dante`, `Audio:MILAN`, and the `Soundcard_to_webrtc` / `Webrtc_to_Soundcard` bridges |
+| `CLOCK/` | `CLOCK:PTP`, and `CLOCK:NTP` — which is a manifest, not yet a crate |
+| `Discovery:<name>/` | Five siblings directly at the node root: `dnssd`, `mdns`, `printers`, `ravenna`, `sap` |
+| `Vendors/<Vendor>/` | Six crates that became workspace members without leaving the research shelf — `Apple`, `Google`, `Sony`, `Netgear`, `TRENDnet`, `Netbox`. `Vendors/README.md` says when a folder has to move |
+| `APK:audio:komand/` | Komand command tooling, its own workspace — `verbs/`, `tools/`, `converters.rs`, `repository.rs`, `mqtt.rs` |
 
-> ⚠️ `Core/` formerly near-duplicated `APK_BareMetal/backend/Core/` prior to the 2026-09-04 workspace dissolution. See [MANUAL PROCESSED - AUDIT.md](../../APK:Documentation/003_Manual%20and%20Artifacts/APK:BareMetal/MANUAL%20PROCESSED%20-%20AUDIT.md) F9 before editing either.
+> **`Cargo.toml`'s `members` list is the record of what is built — not this table
+> and not the folders.** 29 directories are members and the families above hold
+> more than that, so a crate directory is not proof of a compiled crate. Read
+> the list before assuming one builds.
 
 ### `contracts/` — the interface boundary
 
@@ -160,21 +189,24 @@ control could name.
 The talker/listener model moved into the hub on 2026-08-29 and is
 [MANUAL PROCESSED - TALKER_LISTENER.md](../../APK:Documentation/003_Manual%20and%20Artifacts/APK%3ALibraries/Instruments/MANUAL%20PROCESSED%20-%20TALKER_LISTENER.md).
 
-### `MQTT Data base/`
+### `Storage:MQTT/`
 
-`mqtt_agent.py` (ingest), `mqtt_db_manager.py` (schema/lifecycle), `config.ini`, and the
-`mqtt_exchange.db` SQLite store. Also holds a second copy of `rust.py` — see AUDIT F6.
+`mqtt_agent.py` (ingest), `mqtt_db_manager.py` (schema/lifecycle), `clear-retained-status.py`,
+`config.ini`, `test/`, and the `mqtt_exchange.db` SQLite store. Also holds the last copy of
+`rust.py` in the node, which the root entry point no longer is — see AUDIT F6.
 
 ### `Monitor Probes/` · `Vendors/`
 
-`Linux Desktop Monitor/` reports host telemetry into the same MQTT fabric.
-`Vendors/kiCad/Research/` holds SPICE netlists and matrix-rendering experiments.
+`Monitor Probes/Linux Desktop Monitor/` reports host telemetry into the same MQTT
+fabric, and `Monitor Probes/SpaceNavigator/` is the HID puck declaration beside it.
+`Vendors/kiCad/Research/` holds SPICE netlists and matrix-rendering experiments;
+`Simulation:SPICE/` at the node root is where that conversion work became code.
 
 ---
 
 ## 🧪 Every Module Can Be Taken Off The Bench
 
-**All 28 workspace members have a self test, and it is reached the same way for
+**All 29 workspace members have a self test, and it is reached the same way for
 every one of them** — including the eleven that link no MQTT client and the
 three that are 34-line placeholders. PLAN-459.01.
 
@@ -221,7 +253,7 @@ report is `idle`.
 - **Each crate's checks** — `<crate>/src/self_test.rs`, a plain function with no
   broker in it, so `cargo test` runs it too
 - **The bus side** — `Core/orchestrator/src/self_test.rs`, which holds the
-  roster of all 28 and the one session
+  roster of all 29 and the one session
 - **The gate** — `./.apk.scripts/check.sh comprotocols`, which runs
   `check_selftest_census.py`. No baseline: the correct count is every member.
 
