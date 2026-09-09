@@ -486,6 +486,27 @@ export const TOPIC_FAMILIES = {
     producer: 'every agent',
     consumers: ['system console (Phase 4)'],
   },
+  missions: {
+    pattern: 'APK.audio/System/Missions/{...path}',
+    retain: 'retained-state',
+    payload: '-',
+    producer: 'APK:OS/Missions, APK:OS/Midi/generators, heartbeat agent',
+    consumers: ['APK:OS panels', 'Re-Cycle runner'],
+  },
+  shells: {
+    pattern: 'APK.audio/System/Shells/{...path}',
+    retain: 'live-event',
+    payload: '-',
+    producer: 'APK:OS shell heartbeats, broker probe',
+    consumers: ['APK:OS DataBus'],
+  },
+  vendors: {
+    pattern: 'APK.audio/System/Vendors/{...path}',
+    retain: 'retained-state',
+    payload: '-',
+    producer: 'APK:BareMetal/Vendors (Google, NDI)',
+    consumers: ['vendor discovery and control panels'],
+  },
 } as const satisfies Record<string, TopicFamily>
 
 export type FamilyKind = keyof typeof TOPIC_FAMILIES

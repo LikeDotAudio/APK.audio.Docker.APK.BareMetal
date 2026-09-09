@@ -17,18 +17,19 @@ contracts that tie them to the [APK.audio](../README.md) kernel.
 APK_BareMetal/
 ├── PI/                 Module taxonomy for Raspberry Pi targets — 18 domains, 139 manifests
 ├── firmware/           Buildable MCU projects (PlatformIO)
-├── backend/            Rust services: orchestrator, 25 protocol crates, komand tooling
+├── Core/               Rust core orchestrator & workspace services
+├── Protocol/           Protocol crates — 17 Protocol-*, AUDIO, CLOCK, etc.
+├── APK:audio:komand/   Komand command tooling
 ├── contracts/          JSON schemas + TS/Rust bindings + test vectors
-├── MQTT Data base/     MQTT ingest agent + SQLite exchange
+├── Storage:MQTT/       MQTT ingest agent + SQLite exchange
 ├── Monitor Probes/     Host telemetry probes
 ├── Vendors/            Eight third-party folders — see Vendors/README.md
-│   ├── ESP32/              Module taxonomy for ESP32 targets — 13 domains, 124 manifests
-│   ├── Visa Instruments/   Per-instrument command definitions (13 classes)
+│   ├── Modules:ESP32/      Module taxonomy for ESP32 targets — 13 domains, 124 manifests
+│   ├── Instruments:VISA/   Per-instrument command definitions (13 classes)
 │   ├── SpaceNavigator/     HID puck declaration
 │   └── kiCad/, Google/, Apple/, NDI/, Bimstore.com/
-├── rust.py             Rust service manager — build, run, supervise
-├── test.py             Unit test entry point
-└── standalone_test.py  Per-component standalone harness
+├── Manager.py          Node entry point & service manager (supercedes rust.py)
+└── test_rust.py        Pre-build gate & test harness (supercedes test.py / standalone_test.py)
 ```
 
 ---
@@ -40,11 +41,11 @@ APK_BareMetal/
 | Flash a physical board | `firmware/ESP32_Beskar2d2/` — PlatformIO, `platformio.ini` |
 | See what a module *should* do before writing it | `ESP32/<DOMAIN>/<MODULE>/<MODULE>.json` or `PI/…` |
 | Read the same taxonomy in a browser | APK:OS → **🧩 Bare Metal Modules** (06b · Interfaces) |
-| Add or debug a network protocol | `backend/ComProtocols/apkaudio-<name>/` |
+| Add or debug a network protocol | `Protocol/Protocol-<name>/` |
 | Change the message shape between layers | `contracts/schemas/` — then regenerate bindings |
-| Teach the system a new instrument | `Instruments/<CLASS>/` + `Instruments/manifest.json` |
-| Build & supervise the Rust services | `./rust.py` |
-| Run the tests | `./test.py`, or `./standalone_test.py` for one component |
+| Teach the system a new instrument | `Instruments:VISA/<CLASS>/` + `Instruments:VISA/manifest.json` |
+| Build & supervise the Rust services | `./Manager.py` (or `./test_rust.py --cargo` for build check) |
+| Run the tests | `./test_rust.py` (or `./.apk.scripts/check.sh baremetal-targets comprotocols apkaudio-core`) |
 
 ---
 
@@ -102,16 +103,17 @@ every leaf manifest carries an `implements` key, and the ten that name a file
 under `firmware/ESP32_Beskar2d2` are the only ten this node actually implements.
 Whether it joins the bus is open. PLAN-136.02.
 
-### `backend/` — Rust services *(host-side, not MCU)*
+### Rust Services & Crates *(host-side, not MCU)*
+
+The Rust workspaces sit at the root of `APK:BareMetal/` (formerly under backend/ prior to 2026-09-04):
 
 | Workspace | Contents |
 |---|---|
 | `Core/` | `orchestrator/` (binary `apkaudio-orchestrator`), `oaFileImportCSV/`, `DataMigration/`, `Database/`, `RustFileHandlers/`, `TestOrchestrator/`, `doclinks/` |
-| `ComProtocols/` | 25 crates, one per protocol, each directory prefixed `Protocol-` — `aes70`, `AppleTV`, `AVB-Milan`, `ChromeCast`, `Dante`, `dnssd`, `ember`, `MacLookup`, `mdns`, `midi`, `mqtt`, `ncp`, `nmos`, `osc`, `printers`, `ptp`, `ravenna`, `rest`, `RS232`, `sap`, `smpte2138`, `snmp`, `sql`, `visa`, `websocket` — plus `CLOCK:NTP`, which is in the directory and is not a protocol crate |
-| `apkaudio-komand/` | Komand command tooling — `verbs/`, `tools/`, `converters.rs`, `repository.rs`, `mqtt.rs` |
+| `Protocol/` | 25 crates, one per protocol, directory prefixed `Protocol-` — `aes70`, `AppleTV`, `AVB-Milan`, `ChromeCast`, `Dante`, `dnssd`, `ember`, `MacLookup`, `mdns`, `midi`, `mqtt`, `ncp`, `nmos`, `osc`, `printers`, `ptp`, `ravenna`, `rest`, `RS232`, `sap`, `smpte2138`, `snmp`, `sql`, `visa`, `websocket` — plus `CLOCK` and `AUDIO` workspace directories |
+| `APK:audio:komand/` | Komand command tooling — `verbs/`, `tools/`, `converters.rs`, `repository.rs`, `mqtt.rs` |
 
-> ⚠️ `backend/Core/` currently **near-duplicates** `APK_BareMetal/backend/Core/` and the
-> two have drifted. See [MANUAL PROCESSED - AUDIT.md](../../APK:Documentation/003_Manual%20and%20Artifacts/APK:BareMetal/MANUAL%20PROCESSED%20-%20AUDIT.md) F9 before editing either.
+> ⚠️ `Core/` formerly near-duplicated `APK_BareMetal/backend/Core/` prior to the 2026-09-04 workspace dissolution. See [MANUAL PROCESSED - AUDIT.md](../../APK:Documentation/003_Manual%20and%20Artifacts/APK:BareMetal/MANUAL%20PROCESSED%20-%20AUDIT.md) F9 before editing either.
 
 ### `contracts/` — the interface boundary
 
@@ -228,10 +230,11 @@ report is `idle`.
 ## 🚀 Common Commands
 
 ```bash
-./rust.py build                 # cargo build the Rust workspaces
-./rust.py run                   # build, apply setcap, supervise
-./test.py                       # full Python test suite
-./standalone_test.py --help     # isolated per-component checks
+./Manager.py                    # node entry point & service manager (supercedes rust.py)
+./test_rust.py                  # pre-build gate (supercedes test.py & standalone_test.py)
+./test_rust.py --cargo          # cargo check on every workspace
+./test_rust.py --list           # list all standalone component test targets
+./test_rust.py --protocol ptp   # run one protocol crate's standalone test
 cargo test --workspace self_test        # every module's self test, no broker
 python3 ../../.apk.scripts/check_selftest_census.py   # ...and that they all have one
 
@@ -239,17 +242,17 @@ cd firmware/ESP32_Beskar2d2 && pio run -t upload    # flash a board
 cd contracts && npm install && npm run validate     # verify contracts
 ```
 
-Raw AVB capture and PTP port binding need elevated capabilities; `rust.py` applies
+Raw AVB capture and PTP port binding need elevated capabilities; `Manager.py` applies
 `setcap` to the orchestrator binary so day-to-day runs don't require `sudo`.
 
 ---
 
 ## 🧹 Housekeeping
 
-Rust build caches in `backend/*/target/` reach **tens of gigabytes**. Reclaim with:
+Rust build caches in `target/` and member build directories reach **tens of gigabytes**. Reclaim with:
 
 ```bash
-for w in Core ComProtocols apkaudio-komand; do (cd backend/$w && cargo clean); done
+cargo clean
 ```
 
 `.gitignore` here excludes `__pycache__/`, `*.so`, `*.db`, `.crawler/`, and `.pio/`.

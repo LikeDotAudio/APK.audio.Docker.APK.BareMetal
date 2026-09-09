@@ -109,6 +109,9 @@ export const MATCH_RULES: readonly MatchRule[] = [
   { kind: 'capture', segs: [{ lit: 'System' }, { lit: 'Captures' }, { rule: 'segment', name: 'captureKind' }, { rule: 'segment', name: 'capture' }] },
   { kind: 'fileBrowser', segs: [{ lit: 'System' }, { lit: 'FileBrowser' }, { rule: 'segment', name: 'key' }] },
   { kind: 'agentCounters', segs: [{ lit: 'System' }, { lit: 'Counters' }, { rule: 'segment', name: 'agent' }] },
+  { kind: 'missions', segs: [{ lit: 'System' }, { lit: 'Missions' }, { rest: 'any', name: 'path' }] },
+  { kind: 'shells', segs: [{ lit: 'System' }, { lit: 'Shells' }, { rest: 'any', name: 'path' }] },
+  { kind: 'vendors', segs: [{ lit: 'System' }, { lit: 'Vendors' }, { rest: 'any', name: 'path' }] },
   // Reached only for what the legacy arms above declined.
   { kind: 'protocols', segs: [{ lit: 'System' }, { lit: 'Protocols' }, { rule: 'segment', name: 'proto' }, { rest: 'segment', name: 'path' }] },
   // The two live-event leaves before the general retained form, so a one-shot

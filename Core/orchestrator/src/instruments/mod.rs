@@ -1087,7 +1087,8 @@ pub fn rebuild_from_stamps(root: &Path) -> Result<(usize, usize), String> {
     }
     let recovered = devices.len();
     println!(
-        "[instrument-gui] rebuilding {recovered} device console(s) from {STAMP} stamps — no broker",
+        "[instrument-gui] apkaudio-orchestrator v{} — rebuilding {recovered} device console(s) from {STAMP} stamps — no broker",
+        env!("CARGO_PKG_VERSION")
     );
     let (panels, built) = build(root, &devices);
 

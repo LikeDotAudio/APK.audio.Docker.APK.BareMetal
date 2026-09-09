@@ -5,7 +5,16 @@
 //! Written after a multi-step edit pass silently dropped ten hand-authored
 //! commands: the tables are large enough now that a regression is invisible in a
 //! diff, and "3646 loaded" reads the same whether or not the right 3646 are
-//! there. Run it against git for the one check that needs a baseline:
+//! there.
+//!
+//! The command-count regression guard is now enforced repository-wide by
+//! `.apk.scripts/check_komand_tables.py` against `.apk.scripts/komand_tables.baseline.json`
+//! in the `komand-build` lane (PLAN-552.03). Command counts per model and in
+//! total are ratcheted as floors on every check, which subsumes the manual
+//! git-stash workflow for regression guarding.
+//!
+//! The `--snapshot` and `--against` flags remain available for ad-hoc comparison
+//! across a dirty tree during authoring:
 //!
 //! ```text
 //! git stash && apkaudio-komand check-tables --snapshot /tmp/before.json && git stash pop
@@ -405,6 +414,8 @@ pub fn run(strict: bool, snapshot: Option<String>, against: Option<String>) -> i
         counts.len(),
         findings.len()
     );
+    let rendered_commands: Vec<String> = counts.iter().map(|(m, c)| format!("'{m}': {c}")).collect();
+    println!("commands by model: {{{}}}", rendered_commands.join(", "));
     if !findings.is_empty() {
         // Stable sort on count alone, so equal counts stay in first-seen order.
         kinds.sort_by(|a, b| b.1.cmp(&a.1));
