@@ -70,6 +70,7 @@ export type ParsedTopic =
   | { kind: 'capturePointPoke' }
   | { kind: 'capture'; captureKind: string; capture: string }
   | { kind: 'protocols'; proto: string; path: string[] }
+  | { kind: 'protocolsScanLog'; proto: string }
   | { kind: 'bareMetal'; target: BareMetalTarget; path: string[] }
   | { kind: 'bareMetalCommand'; target: BareMetalTarget; path: string[] }
   | { kind: 'bareMetalStream'; target: BareMetalTarget; path: string[]; leaf: BareMetalStreamLeaf }
@@ -328,6 +329,14 @@ export const Topics = {
       const head = `${ROOT}/System/Protocols/${assertSegment('proto', args.proto)}`
       return [head, ...args.path.map((x) => assertSegment('path segment', x))].join('/')
     },
+    /**
+     * The scan's narration leaf. Its own builder, so `live-event` is reachable
+     * from the kind alone rather than by re-deriving it from a tail — the same
+     * reason `bareMetal.command()` exists beside `bareMetal.topic()`.
+     */
+    scanLog(args: { proto: string }): string {
+      return `${ROOT}/System/Protocols/${assertSegment('proto', args.proto)}/Scan/Log`
+    },
     wildcard(): string {
       return `${ROOT}/System/Protocols/#`
     },
@@ -502,6 +511,14 @@ export const Topics = {
         // and owns the v40 shapes on this same root — `{proto}` bare,
         // `{proto}/status`, `{proto}/config`, and the `visa|midi/Device/...`
         // and `komand/...` trees. The vector file pins both halves of the split.
+        // The live-event leaf BEFORE the general retained form, so a scan's
+        // narration can never be read as the scan's state. `Scan/State` beside
+        // it stays `protocols` and stays retained, which is the whole point of
+        // splitting on the leaf rather than widening the family's retain class.
+        if (s2 === 'Protocols' && s3 !== undefined && isSegment(s3)
+            && s4 === 'Scan' && s5 === 'Log' && over.length === 0) {
+          return { kind: 'protocolsScanLog', proto: s3 }
+        }
         if (s2 === 'Protocols' && s3 !== undefined && isSegment(s3) && segs.slice(4).every(isSegment)) {
           return { kind: 'protocols', proto: s3, path: segs.slice(4) }
         }

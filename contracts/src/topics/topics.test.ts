@@ -120,6 +120,8 @@ function build(family: string, rawArgs: Record<string, string | string[]>): stri
       return Topics.captures.wildcard()
     case 'protocols':
       return Topics.protocols.topic({ proto: args['proto'] as string, path: (rawArgs['path'] as string[]) ?? [] })
+    case 'protocolsScanLog':
+      return Topics.protocols.scanLog({ proto: args['proto'] as string })
     case 'protocolsWildcard':
       return Topics.protocols.wildcard()
     case 'fileBrowser':

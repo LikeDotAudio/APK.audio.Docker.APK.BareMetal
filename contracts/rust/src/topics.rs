@@ -491,6 +491,18 @@ pub fn protocols_wildcard() -> String {
     format!("{ROOT}/System/Protocols/#")
 }
 
+/// A scan's narration leaf: `System/Protocols/{proto}/Scan/Log`.
+///
+/// Its own builder, and its own family, for its retain class alone. `Scan/State`
+/// beside it is the scan's conclusion and goes out retained under `protocols`;
+/// this one is a narration line published `retain=false`, and a retained
+/// narration outlives the scan it describes. Third instance of the shape that
+/// split `bareMetal` into `baremetal_command`.
+pub fn protocols_scan_log(proto: &str) -> Result<String, TopicError> {
+    require_segment("proto", proto)?;
+    Ok(format!("{ROOT}/System/Protocols/{proto}/Scan/Log"))
+}
+
 /// The Folder Navigator's selected path / trigger — browser-only, no agent
 /// serves it, which `tree.ts` states rather than leaves implied.
 pub fn file_browser(key: &str) -> Result<String, TopicError> {
@@ -630,6 +642,8 @@ pub enum ParsedTopic {
     },
     #[serde(rename = "protocols")]
     Protocols { proto: String, path: Vec<String> },
+    #[serde(rename = "protocolsScanLog")]
+    ProtocolsScanLog { proto: String },
     #[serde(rename = "fileBrowser")]
     FileBrowser { key: String },
     #[serde(rename = "agentCounters")]
@@ -903,6 +917,14 @@ pub fn parse(raw: &str) -> ParsedTopic {
             // Reached only when `classify_legacy` declined: `{proto}` alone,
             // `/status`, `/config` and the visa/midi/komand trees are the older
             // spelling of this root and are classified above.
+            // The live-event leaf BEFORE the general retained form, so a scan's
+            // narration can never be read as the scan's state. `Scan/State`
+            // beside it stays `Protocols` and stays retained.
+            (Some("Protocols"), Some(proto), Some("Scan"), Some("Log"))
+                if is_segment(proto) && segs.len() == 6 =>
+            {
+                ParsedTopic::ProtocolsScanLog { proto: proto.to_string() }
+            }
             (Some("Protocols"), Some(proto), _, _)
                 if is_segment(proto) && segs.iter().skip(4).all(|s| is_segment(s)) =>
             {

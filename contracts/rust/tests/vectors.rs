@@ -71,6 +71,7 @@ fn build(family: &str, args: &Value) -> Result<String, topics::TopicError> {
         "capture" => topics::capture(s(args, "kind"), s(args, "capture")),
         "capturesWildcard" => Ok(topics::captures_wildcard()),
         "protocols" => topics::protocols(s(args, "proto"), &path_argument(args)),
+        "protocolsScanLog" => topics::protocols_scan_log(s(args, "proto")),
         "protocolsWildcard" => Ok(topics::protocols_wildcard()),
         "fileBrowser" => topics::file_browser(s(args, "key")),
         // Minted by agent_counters rather than topics: the payload and its

@@ -193,19 +193,18 @@
             }
           },
           "status": {
-            "type": "_TextInput",
+            "type": "_SmartLight",
             "label": {
               "En": "Status",
               "Fr": "Status",
               "De": "Status",
               "Es": "Status"
             },
-            "value_default": "---",
+            "value_default": "unknown",
             "device_state": "status",
-            "read_only": true,
+            "notes": "A state, not a string: contracts/tokens/state.json decides the colour a _SmartLight draws. Every other field on this panel is a read-only _TextInput because a string is all it is.",
             "layout": {
-              "width": "100%",
-              "font": 13
+              "width": "100%"
             }
           },
           "last_seen": {

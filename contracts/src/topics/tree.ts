@@ -373,6 +373,32 @@ export const TOPIC_FAMILIES = {
     producer: 'orchestrator + every ComProtocols agent',
     consumers: ['Protocols window', '5_Protocols panels'],
   },
+  /**
+   * A scan's narration, split out for its retain class alone — the third
+   * instance of the shape that split bareMetal into bareMetalCommand and
+   * capturePoint into capturePointPoke.
+   *
+   * live-event, not retained: the two halves of one scan sit 22 lines apart in
+   * `Core/orchestrator/src/services/visa.rs` and DISAGREE about retain, which
+   * is what proves the family above was too broad rather than either call-site
+   * wrong. `Scan/State` goes out QoS 1 `retain=true` at :226 — a scan's
+   * conclusion, which a panel loading later must be told. `Scan/Log` goes out
+   * QoS 0 `retain=false` at :248 — a narration line, and the comment above it
+   * says dropping one under load beats slowing the scan for it. Retaining that
+   * would leave one stale line answering on every reconnect, which is the
+   * mirror bug.
+   *
+   * `{proto}` stays variable, as `{target}` does for bareMetalCommand: only
+   * `visa` scans today, and pinning the literal would put one protocol's name
+   * in a grammar the family it splits keeps open.
+   */
+  protocolsScanLog: {
+    pattern: 'APK.audio/System/Protocols/{proto}/Scan/Log',
+    retain: 'live-event',
+    payload: '-',
+    producer: 'Core/orchestrator/src/services/visa.rs + seed_mqtt_discovery.py',
+    consumers: ['comMQTT/MqttProvider.jsx', 'libControl/special/ScanActivity'],
+  },
   // NOTE: `APK.audio/Protocol/{family}/…` is deliberately NOT declared here.
   // It is already classified as the legacy `wsSideBus` family (legacy.ts:48) —
   // the /ws SystemState side-bus, which is retiring and never rides MQTT.

@@ -112,6 +112,12 @@ export const MATCH_RULES: readonly MatchRule[] = [
   { kind: 'missions', segs: [{ lit: 'System' }, { lit: 'Missions' }, { rest: 'any', name: 'path' }] },
   { kind: 'shells', segs: [{ lit: 'System' }, { lit: 'Shells' }, { rest: 'any', name: 'path' }] },
   { kind: 'vendors', segs: [{ lit: 'System' }, { lit: 'Vendors' }, { rest: 'any', name: 'path' }] },
+  // The live-event leaf BEFORE the general retained form, so a scan's
+  // narration can never be read as the scan's state. Two `lit` matchers rather
+  // than a vocabulary, following capturePointSweep/capturePointPoke: the leaf
+  // is one exact pair of segments and a closed set of one is a vocabulary
+  // nobody else has to resolve.
+  { kind: 'protocolsScanLog', segs: [{ lit: 'System' }, { lit: 'Protocols' }, { rule: 'segment', name: 'proto' }, { lit: 'Scan' }, { lit: 'Log' }] },
   // Reached only for what the legacy arms above declined.
   { kind: 'protocols', segs: [{ lit: 'System' }, { lit: 'Protocols' }, { rule: 'segment', name: 'proto' }, { rest: 'segment', name: 'path' }] },
   // The two live-event leaves before the general retained form, so a one-shot

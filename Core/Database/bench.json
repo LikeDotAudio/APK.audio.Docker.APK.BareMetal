@@ -370,10 +370,26 @@
       "name": "Tape 1",
       "location": "Garage Bench - Left Side Workbench",
       "terminals": [
-        { "name": "Analog Input 1", "direction": "in", "type": "XLR-3F" },
-        { "name": "Analog Input 2", "direction": "in", "type": "XLR-3F" },
-        { "name": "Analog Output 1", "direction": "out", "type": "XLR-3M" },
-        { "name": "Analog Output 2", "direction": "out", "type": "XLR-3M" }
+        {
+          "name": "Analog Input 1",
+          "direction": "in",
+          "type": "XLR-3F"
+        },
+        {
+          "name": "Analog Input 2",
+          "direction": "in",
+          "type": "XLR-3F"
+        },
+        {
+          "name": "Analog Output 1",
+          "direction": "out",
+          "type": "XLR-3M"
+        },
+        {
+          "name": "Analog Output 2",
+          "direction": "out",
+          "type": "XLR-3M"
+        }
       ]
     },
     {
@@ -387,10 +403,26 @@
       "name": "Tape 2",
       "location": "Garage Bench - Left Side Workbench",
       "terminals": [
-        { "name": "Analog Input 1", "direction": "in", "type": "XLR-3F" },
-        { "name": "Analog Input 2", "direction": "in", "type": "XLR-3F" },
-        { "name": "Analog Output 1", "direction": "out", "type": "XLR-3M" },
-        { "name": "Analog Output 2", "direction": "out", "type": "XLR-3M" }
+        {
+          "name": "Analog Input 1",
+          "direction": "in",
+          "type": "XLR-3F"
+        },
+        {
+          "name": "Analog Input 2",
+          "direction": "in",
+          "type": "XLR-3F"
+        },
+        {
+          "name": "Analog Output 1",
+          "direction": "out",
+          "type": "XLR-3M"
+        },
+        {
+          "name": "Analog Output 2",
+          "direction": "out",
+          "type": "XLR-3M"
+        }
       ]
     },
     {
@@ -456,8 +488,16 @@
       "name": "WBS M445 Extended VU Meter",
       "location": "Bench Top Right Over Bridge",
       "terminals": [
-        { "name": "Input 1 (Left CH)", "direction": "in", "type": "XLR-3F" },
-        { "name": "Input 2 (Right CH)", "direction": "in", "type": "XLR-3F" }
+        {
+          "name": "Input 1 (Left CH)",
+          "direction": "in",
+          "type": "XLR-3F"
+        },
+        {
+          "name": "Input 2 (Right CH)",
+          "direction": "in",
+          "type": "XLR-3F"
+        }
       ]
     },
     {
@@ -485,19 +525,154 @@
         "M82REF Video/Audio Reference Module Assembly"
       ],
       "slots": [
-        { "slot": 1, "module": "WBS M445 Extended VU Meter", "type": "Meter", "max_inputs": 4, "max_outputs": 10, "inputs": ["IN 1", "IN 2", "IN 3", "IN 4"], "outputs": ["OUT 1", "OUT 2", "OUT 3", "OUT 4", "OUT 5", "OUT 6", "OUT 7", "OUT 8", "OUT 9", "OUT 10"] },
-        { "slot": 2, "module": "Ward-Beck D8203", "type": "ADC Converter", "description": "24-bit Analog Stereo to AES/EBU Digital Converter Card", "max_inputs": 4, "max_outputs": 10, "inputs": ["Analog IN L", "Analog IN R", "Word Clock IN", "Sync IN"], "outputs": ["AES/EBU OUT 1", "AES/EBU OUT 2", "AES/EBU OUT 3", "AES/EBU OUT 4", "AES/EBU OUT 5", "AES/EBU OUT 6", "AES/EBU OUT 7", "AES/EBU OUT 8", "AES/EBU OUT 9", "AES/EBU OUT 10"] },
-        { "slot": 3, "module": "Ward-Beck D8202", "type": "DAC Converter", "description": "24-bit AES/EBU Digital to Analog Converter Card", "max_inputs": 4, "max_outputs": 10, "inputs": ["AES/EBU IN 1", "AES/EBU IN 2", "Word Clock IN", "Sync IN"], "outputs": ["Analog OUT L1", "Analog OUT R1", "Analog OUT L2", "Analog OUT R2", "Analog OUT L3", "Analog OUT R3", "Mono Sum L+R 1", "Mono Sum L+R 2", "Aux OUT 9", "Aux OUT 10"] },
-        { "slot": 4, "module": "Empty", "type": "Unpopulated", "max_inputs": 4, "max_outputs": 10 },
-        { "slot": 5, "module": "Empty", "type": "Unpopulated", "max_inputs": 4, "max_outputs": 10 },
-        { "slot": 6, "module": "Empty", "type": "Unpopulated", "max_inputs": 4, "max_outputs": 10 },
-        { "slot": 7, "module": "Empty", "type": "Unpopulated", "max_inputs": 4, "max_outputs": 10 },
-        { "slot": 8, "module": "Empty", "type": "Unpopulated", "max_inputs": 4, "max_outputs": 10 },
-        { "slot": 9, "module": "Empty", "type": "Unpopulated", "max_inputs": 4, "max_outputs": 10 },
-        { "slot": 10, "module": "Empty", "type": "Unpopulated", "max_inputs": 4, "max_outputs": 10 },
-        { "slot": 11, "module": "Empty", "type": "Unpopulated", "max_inputs": 4, "max_outputs": 10 },
-        { "slot": 12, "module": "Empty", "type": "Unpopulated", "max_inputs": 4, "max_outputs": 10 }
+        {
+          "slot": 1,
+          "module": "WBS M445 Extended VU Meter",
+          "type": "Meter",
+          "max_inputs": 4,
+          "max_outputs": 10,
+          "inputs": [
+            "IN 1",
+            "IN 2",
+            "IN 3",
+            "IN 4"
+          ],
+          "outputs": [
+            "OUT 1",
+            "OUT 2",
+            "OUT 3",
+            "OUT 4",
+            "OUT 5",
+            "OUT 6",
+            "OUT 7",
+            "OUT 8",
+            "OUT 9",
+            "OUT 10"
+          ]
+        },
+        {
+          "slot": 2,
+          "module": "Ward-Beck D8203",
+          "type": "ADC Converter",
+          "description": "24-bit Analog Stereo to AES/EBU Digital Converter Card",
+          "max_inputs": 4,
+          "max_outputs": 10,
+          "inputs": [
+            "Analog IN L",
+            "Analog IN R",
+            "Word Clock IN",
+            "Sync IN"
+          ],
+          "outputs": [
+            "AES/EBU OUT 1",
+            "AES/EBU OUT 2",
+            "AES/EBU OUT 3",
+            "AES/EBU OUT 4",
+            "AES/EBU OUT 5",
+            "AES/EBU OUT 6",
+            "AES/EBU OUT 7",
+            "AES/EBU OUT 8",
+            "AES/EBU OUT 9",
+            "AES/EBU OUT 10"
+          ]
+        },
+        {
+          "slot": 3,
+          "module": "Ward-Beck D8202",
+          "type": "DAC Converter",
+          "description": "24-bit AES/EBU Digital to Analog Converter Card",
+          "max_inputs": 4,
+          "max_outputs": 10,
+          "inputs": [
+            "AES/EBU IN 1",
+            "AES/EBU IN 2",
+            "Word Clock IN",
+            "Sync IN"
+          ],
+          "outputs": [
+            "Analog OUT L1",
+            "Analog OUT R1",
+            "Analog OUT L2",
+            "Analog OUT R2",
+            "Analog OUT L3",
+            "Analog OUT R3",
+            "Mono Sum L+R 1",
+            "Mono Sum L+R 2",
+            "Aux OUT 9",
+            "Aux OUT 10"
+          ]
+        },
+        {
+          "slot": 4,
+          "module": "Empty",
+          "type": "Unpopulated",
+          "max_inputs": 4,
+          "max_outputs": 10
+        },
+        {
+          "slot": 5,
+          "module": "Empty",
+          "type": "Unpopulated",
+          "max_inputs": 4,
+          "max_outputs": 10
+        },
+        {
+          "slot": 6,
+          "module": "Empty",
+          "type": "Unpopulated",
+          "max_inputs": 4,
+          "max_outputs": 10
+        },
+        {
+          "slot": 7,
+          "module": "Empty",
+          "type": "Unpopulated",
+          "max_inputs": 4,
+          "max_outputs": 10
+        },
+        {
+          "slot": 8,
+          "module": "Empty",
+          "type": "Unpopulated",
+          "max_inputs": 4,
+          "max_outputs": 10
+        },
+        {
+          "slot": 9,
+          "module": "Empty",
+          "type": "Unpopulated",
+          "max_inputs": 4,
+          "max_outputs": 10
+        },
+        {
+          "slot": 10,
+          "module": "Empty",
+          "type": "Unpopulated",
+          "max_inputs": 4,
+          "max_outputs": 10
+        },
+        {
+          "slot": 11,
+          "module": "Empty",
+          "type": "Unpopulated",
+          "max_inputs": 4,
+          "max_outputs": 10
+        },
+        {
+          "slot": 12,
+          "module": "Empty",
+          "type": "Unpopulated",
+          "max_inputs": 4,
+          "max_outputs": 10
+        }
       ]
+    },
+    {
+      "resource": "TCPIP::44.44.44.222::gpib7",
+      "type": "Unknown_Instrument",
+      "model": "Unknown",
+      "dev": 1,
+      "host": "44.44.44.222"
     }
   ],
   "panels": [
@@ -507,12 +682,48 @@
       "location": "Bench Load Bay",
       "type": "Power Dummy Load & Electronic DC Load Box Input Panel",
       "ports": [
-        { "id": "RES-1", "label": "Dummy Load 1 (8Ω 100W)", "type": "Binding Post", "wired_to": "Internal 8Ω 100W Non-Inductive Load Resistor 1", "direction": "input_pass" },
-        { "id": "RES-2", "label": "Dummy Load 2 (8Ω 100W)", "type": "Binding Post", "wired_to": "Internal 8Ω 100W Non-Inductive Load Resistor 2", "direction": "input_pass" },
-        { "id": "RES-3", "label": "Dummy Load 3 (8Ω 100W)", "type": "Binding Post", "wired_to": "Internal 8Ω 100W Non-Inductive Load Resistor 3", "direction": "input_pass" },
-        { "id": "RES-4", "label": "Dummy Load 4 (8Ω 100W)", "type": "Binding Post", "wired_to": "Internal 8Ω 100W Non-Inductive Load Resistor 4", "direction": "input_pass" },
-        { "id": "DC-LOAD-1", "label": "VISA DC Load Input 1", "type": "Terminal Post", "wired_to": "Load 6060B (dev:2, GPIB0::05) · CH1 Input", "direction": "input_pass" },
-        { "id": "DC-LOAD-2", "label": "VISA DC Load Input 2", "type": "Terminal Post", "wired_to": "Load 6060B (dev:2, GPIB0::05) · CH2 Input", "direction": "input_pass" }
+        {
+          "id": "RES-1",
+          "label": "Dummy Load 1 (8Ω 100W)",
+          "type": "Binding Post",
+          "wired_to": "Internal 8Ω 100W Non-Inductive Load Resistor 1",
+          "direction": "input_pass"
+        },
+        {
+          "id": "RES-2",
+          "label": "Dummy Load 2 (8Ω 100W)",
+          "type": "Binding Post",
+          "wired_to": "Internal 8Ω 100W Non-Inductive Load Resistor 2",
+          "direction": "input_pass"
+        },
+        {
+          "id": "RES-3",
+          "label": "Dummy Load 3 (8Ω 100W)",
+          "type": "Binding Post",
+          "wired_to": "Internal 8Ω 100W Non-Inductive Load Resistor 3",
+          "direction": "input_pass"
+        },
+        {
+          "id": "RES-4",
+          "label": "Dummy Load 4 (8Ω 100W)",
+          "type": "Binding Post",
+          "wired_to": "Internal 8Ω 100W Non-Inductive Load Resistor 4",
+          "direction": "input_pass"
+        },
+        {
+          "id": "DC-LOAD-1",
+          "label": "VISA DC Load Input 1",
+          "type": "Terminal Post",
+          "wired_to": "Load 6060B (dev:2, GPIB0::05) · CH1 Input",
+          "direction": "input_pass"
+        },
+        {
+          "id": "DC-LOAD-2",
+          "label": "VISA DC Load Input 2",
+          "type": "Terminal Post",
+          "wired_to": "Load 6060B (dev:2, GPIB0::05) · CH2 Input",
+          "direction": "input_pass"
+        }
       ]
     },
     {
@@ -521,14 +732,62 @@
       "location": "Power Supply Rack",
       "type": "8-Channel DC Power Supply Chassis Breakout Panel",
       "ports": [
-        { "id": "OUT-0", "label": "PSU Module Output 0", "type": "Binding Post", "wired_to": "PSU Chassis Module 0 (dev:0, GPIB::4) · DC OUT", "direction": "output_pass" },
-        { "id": "OUT-1", "label": "PSU Module Output 1", "type": "Binding Post", "wired_to": "PSU Chassis Module 1 (dev:1, GPIB::11) · DC OUT", "direction": "output_pass" },
-        { "id": "OUT-2", "label": "PSU Module Output 2", "type": "Binding Post", "wired_to": "PSU Chassis Module 2 (dev:2, GPIB::12) · DC OUT", "direction": "output_pass" },
-        { "id": "OUT-3", "label": "PSU Module Output 3", "type": "Binding Post", "wired_to": "PSU Chassis Module 3 (dev:3, GPIB::13) · DC OUT", "direction": "output_pass" },
-        { "id": "OUT-4", "label": "PSU Module Output 4", "type": "Binding Post", "wired_to": "PSU Chassis Module 4 (dev:4, GPIB::1) · DC OUT", "direction": "output_pass" },
-        { "id": "OUT-5", "label": "PSU Module Output 5", "type": "Binding Post", "wired_to": "PSU Chassis Module 5 (dev:5, GPIB::2) · DC OUT", "direction": "output_pass" },
-        { "id": "OUT-6", "label": "PSU Module Output 6", "type": "Binding Post", "wired_to": "PSU Chassis Module 6 (dev:6, GPIB::3) · DC OUT", "direction": "output_pass" },
-        { "id": "OUT-7", "label": "PSU Module Output 7", "type": "Binding Post", "wired_to": "PSU Chassis Module 7 (dev:7, GPIB::5) · DC OUT", "direction": "output_pass" }
+        {
+          "id": "OUT-0",
+          "label": "PSU Module Output 0",
+          "type": "Binding Post",
+          "wired_to": "PSU Chassis Module 0 (dev:0, GPIB::4) · DC OUT",
+          "direction": "output_pass"
+        },
+        {
+          "id": "OUT-1",
+          "label": "PSU Module Output 1",
+          "type": "Binding Post",
+          "wired_to": "PSU Chassis Module 1 (dev:1, GPIB::11) · DC OUT",
+          "direction": "output_pass"
+        },
+        {
+          "id": "OUT-2",
+          "label": "PSU Module Output 2",
+          "type": "Binding Post",
+          "wired_to": "PSU Chassis Module 2 (dev:2, GPIB::12) · DC OUT",
+          "direction": "output_pass"
+        },
+        {
+          "id": "OUT-3",
+          "label": "PSU Module Output 3",
+          "type": "Binding Post",
+          "wired_to": "PSU Chassis Module 3 (dev:3, GPIB::13) · DC OUT",
+          "direction": "output_pass"
+        },
+        {
+          "id": "OUT-4",
+          "label": "PSU Module Output 4",
+          "type": "Binding Post",
+          "wired_to": "PSU Chassis Module 4 (dev:4, GPIB::1) · DC OUT",
+          "direction": "output_pass"
+        },
+        {
+          "id": "OUT-5",
+          "label": "PSU Module Output 5",
+          "type": "Binding Post",
+          "wired_to": "PSU Chassis Module 5 (dev:5, GPIB::2) · DC OUT",
+          "direction": "output_pass"
+        },
+        {
+          "id": "OUT-6",
+          "label": "PSU Module Output 6",
+          "type": "Binding Post",
+          "wired_to": "PSU Chassis Module 6 (dev:6, GPIB::3) · DC OUT",
+          "direction": "output_pass"
+        },
+        {
+          "id": "OUT-7",
+          "label": "PSU Module Output 7",
+          "type": "Binding Post",
+          "wired_to": "PSU Chassis Module 7 (dev:7, GPIB::5) · DC OUT",
+          "direction": "output_pass"
+        }
       ]
     }
   ]

@@ -271,6 +271,16 @@
         "5_Protocols panels"
       ]
     },
+    "protocolsScanLog": {
+      "pattern": "APK.audio/System/Protocols/{proto}/Scan/Log",
+      "retain": "live-event",
+      "payload": "-",
+      "producer": "Core/orchestrator/src/services/visa.rs + seed_mqtt_discovery.py",
+      "consumers": [
+        "comMQTT/MqttProvider.jsx",
+        "libControl/special/ScanActivity"
+      ]
+    },
     "fileBrowser": {
       "pattern": "APK.audio/System/FileBrowser/{key}",
       "retain": "retained-state",
@@ -986,6 +996,27 @@
         {
           "rest": "any",
           "name": "path"
+        }
+      ]
+    },
+    {
+      "kind": "protocolsScanLog",
+      "segs": [
+        {
+          "lit": "System"
+        },
+        {
+          "lit": "Protocols"
+        },
+        {
+          "rule": "segment",
+          "name": "proto"
+        },
+        {
+          "lit": "Scan"
+        },
+        {
+          "lit": "Log"
         }
       ]
     },
