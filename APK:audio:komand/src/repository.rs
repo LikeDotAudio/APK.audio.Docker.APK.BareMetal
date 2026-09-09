@@ -304,7 +304,7 @@ impl KomandRepository {
         if let Some(cmd) = self.models.get(model_name).and_then(|c| c.get(command_name)) {
             return Some(cmd);
         }
-        self.donor(model_name, command_name)
+        self.donor(model_name, command_name).map(|(_, c)| c)
     }
 
     /// Borrow a command from another model's table, or refuse to.
@@ -316,12 +316,14 @@ impl KomandRepository {
     /// this bench.
     ///
     /// It used to iterate `self.models` directly, which is a `HashMap`, so the
-    /// donor was whatever the process's hash seed put first. Measured over 20
-    /// runs of one binary against one tree, `Set_Frequency` for an unnamed
-    /// model resolved to Porta_one's `:GFREquency` on 10 and to a 33220A's
-    /// `FREQuency` on the other 10 — two different verbs at a live instrument,
-    /// decided by nothing. Sorting alone would only have made the coin flip
-    /// repeatable, so the resolution is three rules, in order:
+    /// donor was whatever the process's hash seed put first. Replayed over the
+    /// whole `Instruments:VISA` tree — 38,917 fallback decisions — two
+    /// consecutive launches of one binary disagreed on 11,678 of them, and on
+    /// **203** the disagreement reached the wire as different SCPI bytes for
+    /// the same (model, command) pair. The rule below decides 37,795 of those
+    /// and was byte-identical across five launches. Sorting alone would only
+    /// have made the coin flip repeatable, so the resolution is three rules,
+    /// in order:
     ///
     /// 1. **Sorted**, so the answer is a property of the tree and not of this
     ///    process. Necessary, and on its own meaningless.
@@ -343,7 +345,13 @@ impl KomandRepository {
     ///
     /// The cure for a refusal is to declare the command in the asking model's
     /// own table, which the message says.
-    fn donor(&self, model_name: &str, command_name: &str) -> Option<&Command> {
+    ///
+    /// Returns the donor's MODEL NAME beside its command, because that is what
+    /// the log line names and what a bench engineer reads. Two donors that
+    /// spell one command identically put the same bytes on the wire whichever
+    /// is picked, so bytes alone cannot witness the ordering — the name can,
+    /// and `tests::the_donor_is_the_same_model_on_every_boot` asserts on it.
+    fn donor(&self, model_name: &str, command_name: &str) -> Option<(&str, &Command)> {
         let mut donors: Vec<(&str, &Command)> = self
             .models
             .iter()
@@ -389,6 +397,125 @@ impl KomandRepository {
 
         eprintln!("   ⚠️ [KOMAND REPO] '{}' not found for model '{}' — falling back to {}'s",
                   command_name, model_name, first_model);
-        Some(first)
+        Some((first_model, first))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Distinct `RandomState`s per repository, and that is the whole point.
+    ///
+    /// `RandomState::new()` seeds from a thread-local pair and bumps it on every
+    /// call, so two `HashMap`s built in one process iterate their identical keys
+    /// in DIFFERENT orders. That is what lets a single `cargo test` process
+    /// stand in for a hundred boots of the agent: build the same bench N times
+    /// and the hash order is N fresh draws.
+    const BOOTS: usize = 64;
+
+    fn cmd(scpi: &str) -> Command {
+        Command { scpi: scpi.to_string(), scpi_fast: None, verb: "set", returns: None }
+    }
+
+    /// This bench in miniature: three Generators and a DMM.
+    ///
+    /// `Set_Output` is spelled the same by both Generators that declare it, so
+    /// it resolves. `Set_Frequency` is spelled two different ways by those same
+    /// two, so it is refused. `Nab_Reading` is declared by one Generator and one
+    /// DMM with different SCPI, so only the family rule can settle it.
+    /// `SMB100A` declares nothing — it is the thin table every case asks from.
+    fn bench() -> KomandRepository {
+        let mut repo = KomandRepository {
+            models: HashMap::new(),
+            families: HashMap::new(),
+            root: PathBuf::from("/nonexistent"),
+        };
+        for (model, family, commands) in [
+            ("33220A", "Generator", vec![
+                ("Set_Output", "OUTPut <on_off>"),
+                ("Set_Frequency", "FREQuency <hz_value>"),
+                ("Nab_Reading", "MEASure:VOLTage?"),
+            ]),
+            ("Porta_one", "Generator", vec![
+                ("Set_Output", "OUTPut <on_off>"),
+                ("Set_Frequency", ":GFREquency <hz_value>"),
+            ]),
+            ("SMB100A", "Generator", vec![]),
+            ("34401A", "DMM", vec![
+                ("Nab_Reading", "READ?"),
+            ]),
+        ] {
+            repo.families.insert(model.to_string(), family.to_string());
+            let bucket = repo.models.entry(model.to_string()).or_default();
+            for (name, scpi) in commands {
+                bucket.insert(name.to_string(), cmd(scpi));
+            }
+        }
+        repo
+    }
+
+    /// What the fallback used to be, kept here and nowhere else.
+    ///
+    /// Three lines, and they are the defect verbatim: take the first model the
+    /// `HashMap` happens to yield that carries the command. It is in the test
+    /// file so the fix can be measured AGAINST something rather than asserted
+    /// about — a determinism claim with no counterfactual behind it is the
+    /// shape this repository is most often bitten by.
+    fn first_in_hash_order<'a>(repo: &'a KomandRepository, command_name: &str) -> Option<&'a str> {
+        repo.models
+            .iter()
+            .find(|(_, cmds)| cmds.contains_key(command_name))
+            .map(|(m, _)| m.as_str())
+    }
+
+    #[test]
+    fn the_donor_is_the_same_model_on_every_boot() {
+        let mut sorted_answers = std::collections::BTreeSet::new();
+        let mut hash_answers = std::collections::BTreeSet::new();
+        for _ in 0..BOOTS {
+            let repo = bench();
+            hash_answers.insert(first_in_hash_order(&repo, "Set_Output").unwrap().to_string());
+            sorted_answers.insert(
+                repo.donor("SMB100A", "Set_Output").map(|(m, _)| m.to_string()),
+            );
+        }
+        // The counterfactual, reported rather than asserted: the old rule is
+        // free to agree with itself by luck on a short run, and a flaky test
+        // that proves a bug is worse than no test at all.
+        eprintln!("   [BOOTS={}] hash order chose {:?}; the rule chose {:?}",
+                  BOOTS, hash_answers, sorted_answers);
+        assert_eq!(
+            sorted_answers.len(), 1,
+            "the donor changed across {} boots: {:?}", BOOTS, sorted_answers,
+        );
+        assert_eq!(sorted_answers.iter().next().unwrap().as_deref(), Some("33220A"));
+    }
+
+    #[test]
+    fn a_generator_never_borrows_from_a_dmm() {
+        for _ in 0..BOOTS {
+            let repo = bench();
+            let (model, command) = repo.donor("SMB100A", "Nab_Reading").expect("a Generator declares it");
+            assert_eq!(model, "33220A", "a Generator's reading came from a DMM");
+            assert_eq!(command.scpi, "MEASure:VOLTage?");
+        }
+    }
+
+    #[test]
+    fn donors_that_disagree_are_refused_rather_than_ordered() {
+        for _ in 0..BOOTS {
+            let repo = bench();
+            assert!(
+                repo.donor("SMB100A", "Set_Frequency").is_none(),
+                "two spellings of one command were ranked instead of refused",
+            );
+        }
+    }
+
+    #[test]
+    fn a_command_no_model_declares_is_still_none() {
+        let repo = bench();
+        assert!(repo.donor("SMB100A", "Set_Nothing_At_All").is_none());
     }
 }

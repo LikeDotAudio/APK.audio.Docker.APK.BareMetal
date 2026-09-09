@@ -88,17 +88,17 @@
 //! was never repointed. That is what PLAN-661.01 found.
 //!
 //! WHAT THIS CRATE STILL HAS THAT THE OWNER DOES NOT: `LOAD` and `chime`. Those
-//! are the two verbs worth moving, and neither move is settled here —
-//! PLAN-658.01 holds `LOAD` and PLAN-659.01 holds `chime` — read those before
-//! porting either; `session.rs` is under active measurement and its own header
+//! are the two verbs worth moving, and the port is UNOWNED, not pending:
+//! PLAN-658.01 and PLAN-659.01 both closed without doing it, so PLAN-1043.01
+//! holds it now. `session.rs` is under active measurement and its own header
 //! is the current word on what a LOAD does. The owner already has the
 //! `Quit` this crate lacks, so a receiver a ported `LOAD` opens can be closed.
 //!
 //! Until one of those lands: do not give this crate a caller, do not resolve
 //! the split by moving a folder, and do not add a verb here that a console
-//! needs. Every reference in this crate now names the sibling by CRATE as well
-//! as by directory (PLAN-863.01, which swept the last `backend/ComProtocols`
-//! spelling): `apkaudio-chromecast`, at `Vendors/Google/Discovery:ChromeCast`.
+//! needs. And whenever you write the sibling down, name it by CRATE as well as
+//! by directory — `apkaudio-chromecast`, at `Vendors/Google/Discovery:ChromeCast`
+//! — so the next move of either survives a grep. PLAN-863.01.
 
 pub mod discovery;
 pub mod mqtt;

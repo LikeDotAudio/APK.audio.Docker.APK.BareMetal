@@ -61,9 +61,19 @@ pub struct KomandHandler {
     pub target: Option<String>,
 
     /// The instrument model this instance is bound to, so SCPI lookup uses that
-    /// model's command table instead of "first command of this name found in
-    /// any model" — a fallback that silently sends a Rigol's syntax to an
-    /// Agilent when two models share a command name.
+    /// model's command table rather than borrowing one.
+    ///
+    /// Naming no model does not mean "no table" — it means `repository.rs`'s
+    /// donor rule answers instead, and what it answers is a property of the
+    /// TREE, not of the boot. It was the other way round until PLAN-811.01:
+    /// the donor was the first model a `HashMap` happened to yield, and Rust
+    /// seeds its hasher per process, so 203 (model, command) pairs on this
+    /// bench put different SCPI bytes on the wire between two consecutive
+    /// launches of one binary. The donor is now sorted, prefers the asking
+    /// model's own device family, and refuses outright when the surviving
+    /// donors disagree — so a borrowed command is reproducible, and an
+    /// ambiguous one is a refusal a bench engineer can read rather than a
+    /// Rigol's syntax arriving at an Agilent on every other boot.
     #[serde(default)]
     pub model: Option<String>,
 

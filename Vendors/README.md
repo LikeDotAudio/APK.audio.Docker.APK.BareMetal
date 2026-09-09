@@ -31,10 +31,15 @@ or line count or test count, it is:
 | It publishes on the bus in a shipping path | Same. **Move it.** |
 | None of the above | It is still research. It stays. |
 
-Rust crates leave to a family folder at the node root — `Protocol/`, `AUDIO/`,
-`CLOCK/` or a `Discovery:` sibling — and become workspace members, which is what
-puts them inside the `comprotocols` lane. Six vendor crates are members without
-leaving; `Cargo.toml`'s `members` list is the record, not this sentence.
+**Workspace membership is not the exit signal, and reading it as one is how this
+file went wrong.** Six of the eight Rust crates under this folder are members of
+the `APK:BareMetal` workspace *while still living here* — `Cargo.toml`'s
+`members` list is the record, and `cargo metadata --no-deps` is how to read it
+without trusting a line number. Membership decides which crates the
+`comprotocols` lane compiles; it does not decide which folder a crate lives in.
+A crate that leaves goes to a family folder at the node root — `Protocol/`,
+`AUDIO/`, `CLOCK/` or a `Discovery:` sibling — and it leaves because something
+took hold of it, which is the table above, not because it gained a `members` row.
 
 ## The lane that enforces this
 
@@ -74,17 +79,40 @@ instrument set from `Protocol-visa/`, the driver that reaches it. PLAN-336.01, c
 `Instruments:VISA` is a symlink farm pointing *outward*, so all seventeen of its links
 were one hop too deep the moment it moved. And two paths were already broken before
 either move and had never been read aloud: `check_rs232_known_devices.py` named a
-pre-flatten `backend/ComProtocols/` spelling, and `SERIAL.py`'s catalogue root counted
-three `..` where the flatten had left one — resolving outside the checkout entirely,
+pre-flatten `backend/`-rooted spelling of the protocol crates' directory, and
+`SERIAL.py`'s catalogue root counted three `..` where the flatten had left one — resolving outside the checkout entirely,
 which is the failure its own comment had predicted in writing and nothing had noticed.
 
-| Folder | Lane / caller | Verdict |
-|---|---|---|
-| `kiCad/` | none, **now** | **Stays.** `Research/Node rendering - ki cad/` is what is left after `spice_engine` moved out on 2026-09-05, and it is research by the rule: `.cir` netlists, saved `.htm` pages and a scratch `generate_matrix.js`. Nothing names it. |
-| `Google/Chromecast` | none | **Stays.** 2,055 lines and 16 tests, but no lane, no workspace membership, no caller — research by the rule above. See the note below and PLAN-142.02. |
-| `Apple/Discovery:AppleTV` | none | **Stays.** A five-file Rust crate with a `Cargo.toml` and a `config.ini`, not a workspace member. Same shape as the Chromecast case: the shipping crate is `apkaudio-appletv`, and it is this directory. |
-| `NDI/` | none | **Stays.** A ten-file Rust crate — `discovery.rs`, `access.rs`, `validate.rs` — with its own `Cargo.lock`, so it is built alone rather than as a workspace member. Newest arrival. |
-| `PI/` | none | **Stays.** Not in this table until 2026-09-05 — it arrived while the count above said eight, which is the drift this file no longer tries to track by hand. |
+Every row's **member?** cell is read off `APK:BareMetal/Cargo.toml`'s `members`
+list, confirmed with `cargo metadata --no-deps` rather than off a line number,
+and every row is a child of this folder — all nine of them, including the four
+that were absent from this table entirely while being workspace members.
+
+| Folder | Crate | Member? | Lane naming it | Verdict |
+|---|---|---|---|---|
+| `Apple/Discovery:AppleTV` | `apkaudio-appletv` | **yes** | none | **Stays.** A five-file Rust crate with a `Cargo.toml` and a `config.ini`. It *is* the shipping AppleTV crate, and it is compiled by `comprotocols` as a workspace member — but no lane's trigger path names it and nothing imports it, so nothing is holding the folder. |
+| `Google/Chromecast` | `apkaudio-google-cast` | **no** — own `[workspace]` | none | **Stays.** The larger of the two by some way (3,144 Rust lines and 31 `#[test]`s on 2026-09-09 — `cargo test` is the current number, this one is not), and still no member row and no caller: research by the rule above. `PLAN-661.01` settled which of the two Chromecast crates owns Cast control; see *Two Chromecast implementations* below. |
+| `Google/Discovery:ChromeCast` | `apkaudio-chromecast` | **yes** | none | **Stays here for now, and it is the one row this table cannot settle.** It has a caller — the orchestrator spawns it — which is the second exit signal, so it owes a move to a `Discovery:` sibling at the node root. Nothing about the move is decided here. |
+| `kiCad/` | — not a crate | n/a | none, **now** | **Stays.** `Research/Node rendering - ki cad/` is what is left after `spice_engine` moved out on 2026-09-05, and it is research by the rule: `.cir` netlists, saved `.htm` pages and a scratch `generate_matrix.js`. Nothing names it. |
+| `NDI/` | `apkaudio-ndi` | **no** — own `[workspace]` and own `Cargo.lock` | none | **Stays.** A ten-file Rust crate — `discovery.rs`, `access.rs`, `validate.rs` — built alone. Newest arrival. |
+| `Netbox/apkaudio-netbox` | `apkaudio-netbox` | **yes** | **`netbox`** | **Owes a move.** A lane names `src/api.rs` directly, which is the first exit signal, unambiguously. |
+| `Netgear/apkaudio-netgear` | `apkaudio-netgear` | **yes** | **`netgear`, `switch-assumed`** | **Owes a move.** Two lanes, one of them naming three source files by path. |
+| `PI/` | — not a crate | n/a | none | **Stays.** Not in this table until 2026-09-05 — it arrived while the count above said eight, which is the drift this file no longer tries to track by hand. |
+| `Sony/Discovery:PlayStation` | `apkaudio-playstation` | **yes** | none | **Stays.** Member, compiled by `comprotocols`, but no lane trigger path and no importer. |
+| `TRENDnet/apkaudio-trendnet` | `apkaudio-trendnet` | **yes** | none | **Stays.** Same shape as PlayStation. `check_trendnet_bus.py` exists and is an *exempted* unwired probe, so no lane names this folder. |
+
+**`Netbox` and `Netgear` make `check.sh vendors-exit` RED, and it was red before
+this table was rewritten.** The baseline is `{"owing": {}, "total": 0}` and the
+lane finds two, so the folder that was declared clean on 2026-09-05 has since
+had two lanes written against it. Lowering nothing and moving nothing here: the
+move is `PLAN-1041.01`, and the baseline must not be re-seeded to hide it.
+
+**And the lane cannot see the six members at all.** `check_vendors_exit.py` reads
+`check.sh`'s lane *trigger paths*; `comprotocols`' trigger is the whole node,
+`APK:DOCKERS/APK:BareMetal`, so no vendor child is ever named by it even though
+that lane compiles and tests six of them on every run. The first exit signal —
+*"a `check.sh` lane runs it"* — is therefore enforced as *"a lane names its path"*,
+which is a strictly narrower question. `PLAN-1042.01` holds the gap.
 
 `Bimstore.com/` was here and is gone. It held zero files and git had never
 tracked it, so there was nothing to lose from history: an empty directory is not
@@ -93,18 +121,21 @@ agreement; this paragraph is the record that the research happened.
 
 Four folders owing a move was not four separate oversights — it was the exit
 condition having no enforcement. `check.sh vendors-exit` is that enforcement, and
-with the last two gone the folder finally means what this file says it means:
-everything left is research, and nothing is holding on to any of it.
-The lane counts; this table only explains.
+on 2026-09-05 it could truthfully say everything left was research. **It cannot
+say that today**: two lanes have since been written against `Netbox` and
+`Netgear`, so the debt register the baseline was cleared to zero is at two again.
+The lane counts; this table only explains — and when the two disagree, run the
+lane, because the table is the half a person maintains by hand.
 
 ## Two Chromecast implementations, on two different topic roots
 
-`Google/Discovery:ChromeCast` (crate `apkaudio-chromecast`, 1,174 lines,
-workspace member, in the `comprotocols` lane) publishes under:
+`Google/Discovery:ChromeCast` (crate `apkaudio-chromecast`, workspace member,
+in the `comprotocols` lane, 1,578 Rust lines on 2026-09-09) publishes under:
 
     APK.audio/System/Protocols/chromecast/Device/…
 
-`Vendors/Google/Chromecast` (2,055 lines, 16 tests, no lane) publishes under:
+`Vendors/Google/Chromecast` (crate `apkaudio-google-cast`, no lane, 3,144 Rust
+lines and 31 tests on the same day) publishes under:
 
     APK.audio/System/Vendors/Google/Chromecast/…
 
@@ -118,7 +149,7 @@ a caller:
 | | `Google/Chromecast` | `Google/Discovery:ChromeCast` |
 |---|---|---|
 | launched by | **nothing** — `cast-agent` has no caller in this repository | `Core/orchestrator/src/workers/discovery.rs:12,17` |
-| workspace | its own island | member, `APK:BareMetal/Cargo.toml:149` |
+| workspace | its own island — declares `[workspace]` | member: `"Vendors/Google/Discovery:ChromeCast"` in `APK:BareMetal/Cargo.toml`'s `members` |
 | consoles publishing to its tree | **0** | 13 |
 | anything else reading its tree | **nothing** | `control.rs` |
 | declared by the contract | no — `Vendors` is not in `contracts/src/` | yes — `topics::protocols`, `tree.ts:369` |
@@ -129,6 +160,9 @@ dissolved and nothing repointed the deferral. Each crate's module header now
 carries the ruling, so it cannot be lost again by pruning a plan.
 
 `Google/Chromecast` stays as research, and still should not gain a caller. Its
-`LOAD` and `chime` are the two verbs the owner is missing; moving them is
-`PLAN-658.01` and `PLAN-659.01`, not this row. Do not resolve the split by
-moving a folder.
+`LOAD` and `chime` are the two verbs the owner is missing, and **the two plans
+this paragraph used to hand them to have both closed without doing the port** —
+`PLAN-658.01` (swept off disk) went to the host firewall instead, and
+`DONE-PLAN-659.01` found there was no chime on the bench to ring. So the port is
+unowned rather than pending: `PLAN-1043.01` is where it goes now. Do not resolve
+the split by moving a folder.
