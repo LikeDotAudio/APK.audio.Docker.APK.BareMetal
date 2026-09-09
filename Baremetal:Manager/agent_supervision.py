@@ -176,6 +176,50 @@ STOP_GRACE_SECONDS = 10.0
 
 AGENT_NAME_RE = re.compile(r"[^A-Za-z0-9_-]+")
 
+# WHICH CODE THIS NODE IS RUNNING. Nothing under `/app/BareMetal` is mounted --
+# every file arrives by `COPY`, so the container is a photograph of the tree at
+# build time and goes stale the moment anybody edits the tree. `container_image.py`
+# stamps these two into the image and `build_container.py drift` diffs the two
+# sides on demand; this is the half that answers the same question from the BUS,
+# which is the only place this project audits anything. PLAN-856.01.
+#
+# ABSENT IN A CHECKOUT, ON PURPOSE. `APK_IMAGE_REV` is set by the Dockerfile and
+# unset when this file is run straight out of a clone, and that absence is itself
+# the answer to "is this the container or is this somebody's terminal" -- the same
+# reading `spacenavigator_probe.build_stamp()` takes. `unstamped` is NOT that
+# case: it is the Dockerfile's own default, so an image that says `unstamped` is
+# a container admitting it was built by a bare `docker compose up` instead of
+# through `build_container.py up`, which is a different fault and worth seeing.
+IMAGE_REV = os.environ.get("APK_IMAGE_REV", "")
+IMAGE_BUILT = os.environ.get("APK_IMAGE_BUILT", "")
+
+
+def build_stamp() -> dict:
+    """The provenance block for this node: `{}` in a checkout, populated in an image."""
+    stamp = {}
+    if IMAGE_REV:
+        stamp["image_rev"] = IMAGE_REV
+    if IMAGE_BUILT:
+        stamp["image_built"] = IMAGE_BUILT
+    return stamp
+
+
+def heartbeat_version_field() -> dict:
+    """`{"version": …}` for the retained AgentHeartbeat, or `{}` when unknown.
+
+    `version` is not a new key -- `contracts/src/heartbeat.ts` has declared it
+    `z.string().optional()` since the contract was written, and its Rust twin
+    carries `version: None`. NOTHING in this repository has ever populated it.
+    The supervisor is the one process that knows the image rev, so this is the
+    field finding its author rather than a schema being widened; a reader that
+    validates against AgentHeartbeat accepts it unchanged.
+
+    Omitted rather than sent empty, because the schema says optional and an
+    absent `version` reads as "a checkout, not an image" exactly like the
+    absent build stamp above.
+    """
+    return {"version": IMAGE_REV} if IMAGE_REV else {}
+
 
 def now_iso() -> str:
     """The moment, in the shape every payload in contracts/ spells it."""
@@ -479,6 +523,11 @@ class Supervisor:
         return {
             "node": supervisor_agent_name(),
             "status": self.health(),
+            # WHICH CODE IS ANSWERING. `/status` is this node's spokesman and the
+            # healthcheck's target, so it is the surface an operator already has
+            # open when the question "does the bench carry that fix" comes up.
+            # Empty dict in a checkout -- see `build_stamp`. PLAN-856.01.
+            "build": build_stamp(),
             "startedAt": self.started_at,
             "broker": broker_report(),
             "roster": ROSTER_PATH,
@@ -1010,6 +1059,13 @@ def publish_presence(supervisor: Supervisor) -> None:
                 "status": supervisor.health(),
                 "startedAt": connected_at, "lastBeat": beat_at,
                 "host": socket.gethostname(), "pid": os.getpid(),
+                # The image this node is running, on the ONE document that is
+                # retained, always on, and published by every bench whether or
+                # not it has a puck. `spacenavigator_probe.py` already signs its
+                # own status, but that agent ships `off` and a stock bench has no
+                # puck -- so until now the drift was invisible on the wire for
+                # every node in the fleet. PLAN-856.01.
+                **heartbeat_version_field(),
             }), qos=1, retain=True)
             client.publish(counters_topic, json.dumps({
                 "schemaVersion": 1, "agent": agent_name,
