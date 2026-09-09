@@ -39,6 +39,67 @@ pub(super) fn roster_path(root: &Path) -> PathBuf {
     crate::broker::node_directory(root).join(ROSTER)
 }
 
+/// Liveness, generated beside the roster it was merged against — PLAN-947.01.
+///
+/// `bench.json`'s own `_comment` names this file and, until this plan, nothing
+/// wrote it: the roster is curated by hand, so live status has nowhere else to
+/// go without burying an edit on the next scan. Not tracked — see `.gitignore`
+/// and the note this plan added to `bench.json`'s `_comment` — because it is
+/// overwritten on every merge, and a file that churns every pass is a merge
+/// conflict waiting to happen in a checkout thirteen sessions share.
+const STATE: &str = "Core/Database/state.json";
+
+pub(super) fn state_path(root: &Path) -> PathBuf {
+    crate::broker::node_directory(root).join(STATE)
+}
+
+/// One row per resource this merge knows about, `status` drawn from
+/// `contracts/tokens/state.json`'s vocabulary and nothing else.
+///
+/// `identified` (good) when the VISA sweep behind this merge answered the
+/// resource THIS pass; `unknown` (kinda) otherwise. Not `offline`/`unresponsive`
+/// (dead): `ROSTER`'s own doc comment rules that a scan that misses a device is
+/// a fact about the scan, not a tested absence, and this merge is exactly that
+/// scan — the file for a TESTED absence is `probe_bench_addresses.py`'s report,
+/// which stays read-only on purpose (see its header) and is not this.
+///
+/// `checked` is an ISO-8601 stamp taken NOW, every call, so a consumer can tell
+/// a live answer from one this merge is just carrying forward — PLAN-803.01
+/// measured what reading state with no age costs.
+fn write_state(root: &Path, out: &[Device], by_resource: &HashMap<String, Device>) {
+    let devices: Vec<Value> = out
+        .iter()
+        .map(|d| {
+            let status = if by_resource.contains_key(&d.resource) {
+                "identified"
+            } else {
+                "unknown"
+            };
+            json!({
+                "resource": d.resource,
+                "status": status,
+                "checked": chrono::Utc::now().to_rfc3339(),
+            })
+        })
+        .collect();
+    let document = json!({
+        "_comment": "GENERATED on every merge — not hand-edited, not tracked. \
+                     `status` is contracts/tokens/state.json's vocabulary and \
+                     nothing else. See bench.json's _comment and PLAN-947.01.",
+        "devices": devices,
+    });
+    let path = state_path(root);
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    match serde_json::to_string_pretty(&document) {
+        Ok(text) => {
+            let _ = std::fs::write(&path, text + "\n");
+        }
+        Err(e) => println!("[instrument-gui] could not write state.json: {e}"),
+    }
+}
+
 /// What an instrument answers when it has no serial to give.
 ///
 /// `*IDN?` on a 34401A behind a GPIB gateway returns `0` in the serial field,
@@ -310,8 +371,11 @@ pub(super) fn merge_roster(root: &Path, found: &[Device]) -> Vec<Device> {
     }
 
     if out.is_empty() {
-        return found.to_vec();
+        let fallback = found.to_vec();
+        write_state(root, &fallback, &by_resource);
+        return fallback;
     }
+    write_state(root, &out, &by_resource);
     println!("[instrument-gui] roster: {} instrument(s) known, {} answered this scan",
              out.len(), found.len());
     out

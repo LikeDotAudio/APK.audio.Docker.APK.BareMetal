@@ -616,6 +616,54 @@ fn the_roster_keeps_a_bench_that_a_scan_missed() {
     let _ = std::fs::remove_dir_all(&temporary);
 }
 
+#[test]
+fn the_merge_writes_state_json_beside_the_roster() {
+    // `bench.json`'s own `_comment` names `state.json` and, until PLAN-947.01,
+    // nothing wrote one — `ls` on the fixture's Database/ directory held only
+    // the roster. This is the merge becoming the writer that comment promised.
+    let temporary = std::env::temp_dir().join(format!("oa-state-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&temporary);
+    std::fs::create_dir_all(temporary.join("APK:BareMetal/Protocol-mqtt")).unwrap();
+    std::fs::write(temporary.join("APK:BareMetal/Protocol-mqtt/config.ini"), "[mqtt]\n").unwrap();
+    std::fs::create_dir_all(temporary.join("APK:BareMetal/Core/Database")).unwrap();
+    std::fs::write(
+        roster_path(&temporary),
+        serde_json::to_string_pretty(&json!({
+            "schemaVersion": 1,
+            "devices": [
+                {"resource": "TCPIP::1.1.1.1::gpib7,4::INSTR",  "type": "DMM", "model": "34401A", "dev": 0},
+                {"resource": "TCPIP::1.1.1.1::gpib7,11::INSTR", "type": "DMM", "model": "34401A", "dev": 1},
+            ]
+        })).unwrap(),
+    ).unwrap();
+
+    let live = vec![Device {
+        serial: String::new(),
+        dtype: "DMM".into(),
+        model: "34401A".into(),
+        resource: "TCPIP::1.1.1.1::gpib7,11::INSTR".into(),
+        write_topic: "APK.audio/System/Protocols/visa/Device/DMM/34401A/Dev0/Write".into(),
+    }];
+    merge_roster(&temporary, &live);
+
+    let saved: Value = serde_json::from_str(
+        &std::fs::read_to_string(state_path(&temporary)).unwrap()).unwrap();
+    let rows = saved["devices"].as_array().unwrap();
+    assert_eq!(rows.len(), 2, "one row per resource the roster knows, not per answer");
+
+    // The one this scan found: a live word, from the token, never "offline".
+    let loud = rows.iter().find(|r| r["resource"] == json!("TCPIP::1.1.1.1::gpib7,11::INSTR")).unwrap();
+    assert_eq!(loud["status"], json!("identified"));
+    assert!(loud["checked"].as_str().is_some_and(|s| !s.is_empty()));
+
+    // The one this scan missed: unconfirmed, not a tested absence — the
+    // scan's own doc comment rules out calling a miss "offline" here.
+    let quiet = rows.iter().find(|r| r["resource"] == json!("TCPIP::1.1.1.1::gpib7,4::INSTR")).unwrap();
+    assert_eq!(quiet["status"], json!("unknown"));
+
+    let _ = std::fs::remove_dir_all(&temporary);
+}
+
 /// Two boxes of one model, found by two sweeps, must not land on one topic.
 ///
 /// `Protocol-visa`'s `resource_manager.rs` counts `Dev<n>` per `(category,

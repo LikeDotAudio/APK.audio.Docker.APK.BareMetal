@@ -51,7 +51,7 @@ mod panel_template;
 // The roster, carved out under PLAN-343.01 — a CHILD module; see its header.
 #[path = "roster.rs"]
 mod roster;
-use roster::{merge_roster, roster_path};
+use roster::{merge_roster, roster_path, state_path};
 
 use panel_template::{
     apply_domains, bind_control, bind_node, bind_readout, bind_state, channel_count,
