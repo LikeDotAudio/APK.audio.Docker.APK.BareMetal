@@ -565,6 +565,10 @@ class SpaceNavigatorProbe:
         self.fd = None
         self.node = node
         self.identity = None
+        # The descriptor carrying this process's claim on the event node. Held
+        # open for the life of the run; see `take_node_lock` for why the claim
+        # is a file rather than EVIOCGRAB.
+        self.lock_fd = None
 
         # No puck on the bench, and three plans behind it.
         #
@@ -1141,6 +1145,163 @@ class SpaceNavigatorProbe:
         print(f"🕹️ [SpaceNavigator] {identity['model']} on {node}")
         return True
 
+    # -------------------------------------------------- one reader per node
+    #
+    # THE GUARD THAT CATCHES WHAT `subject_holder` CANNOT, AND IT IS NOT THE
+    # DEVICE. `derive_client_id` builds the id out of the event node, which
+    # separates two probes on two nodes and CANNOT separate two probes on ONE:
+    # each reads its own id back off the retained status and correctly concludes
+    # it is looking at itself restarting. `note_connect` bounds what follows --
+    # three CONNACKs in twenty seconds and the probe stops -- but by then the
+    # flap is already on the wire, both probes stop including the one that was
+    # there first, and neither ever had to be started. Measured on this bench
+    # 2026-09-07: two of six processes held `APK_SpaceNavigator_APK-Shop_event9`
+    # between them, 22 CONNACKs and 31 status transitions in thirty seconds.
+    # PLAN-854.01.
+    #
+    # EVIOCGRAB IS NOT THE ANSWER, THOUGH IT IS ALREADY IN THIS FILE. Three
+    # reasons, and the first is a contract this file already carries: read
+    # `apply_grab` -- a grab must stay opt-in, because a probe that silently
+    # stops the window manager and `evtest` from seeing the puck is a support
+    # call, not a feature. The second is timing: a grab is applied when the
+    # retained config arrives, which is AFTER the broker connection, so it could
+    # not refuse anything before the wire even if it were on by default. The
+    # third is that a grab NAMES NOBODY -- the second EVIOCGRAB returns EBUSY
+    # and the operator learns only that somebody has it.
+    #
+    # SO THE CLAIM IS A FILE NAMED FOR THE NODE, AND IT COSTS NO DEVICE
+    # SEMANTICS. The desktop still sees the puck, `evtest` still works, and the
+    # second probe refuses before it opens a socket. `flock` cannot go stale --
+    # the kernel drops it when the holder dies, however it dies -- so there is
+    # nothing here for `--take-over` to override and `--take-over` deliberately
+    # does not reach it. Failing to open the lock at all is a warning and not a
+    # refusal: a bench with no writable lock directory degrades to exactly the
+    # behaviour it had before this guard, rather than becoming unstartable.
+    #
+    # IT IS PER MOUNT NAMESPACE, AND THAT IS THE RIGHT SCOPE RATHER THAN A
+    # SHORTFALL. A container and its host see one physical puck under two node
+    # names, so their probes already derive two ids and `subject_holder` already
+    # refuses the second. This guard is for the case that leaves: same
+    # namespace, same node, same id.
+    LOCK_DIRS = ("/run/lock", "/var/lock", "/tmp")
+
+    def node_lock_path(self):
+        """Where the claim on this probe's resolved node lives.
+
+        World-writable and cleared at boot, because the two probes contending
+        may belong to two different users -- a root probe and a checkout probe
+        on one machine is the ordinary case. `XDG_RUNTIME_DIR` is deliberately
+        NOT used: it is 0700 per user, so it would arbitrate between one user's
+        own probes and let every other pair through silently, which is a guard
+        that reports success in the case it does not cover."""
+        tag = re.sub(r"[^A-Za-z0-9]+", "-", self.node or "nonode").strip("-") or "nonode"
+        for base in self.LOCK_DIRS:
+            if os.path.isdir(base) and os.access(base, os.W_OK):
+                return os.path.join(base, f"apk-spacenavigator-{tag}.lock")
+        return os.path.join("/tmp", f"apk-spacenavigator-{tag}.lock")
+
+    def take_node_lock(self):
+        """True when this process now holds the event node, False when another does.
+
+        Call after `open_puck` and BEFORE the broker is touched. That order is
+        the whole point: a second probe on one node makes no CONNACK at all, so
+        the wire carries none of the flap -- not even the bounded one
+        `note_connect` produces after the fact.
+
+        Held for the life of the run on `self.lock_fd`. `shutdown` closes it,
+        and the kernel releases it on exit whether or not `shutdown` runs."""
+        if self.client_id_given:
+            # THIS LOCK GUARDS ONE FAILURE, AND `--client-id` IS ITS ABSENCE.
+            # What makes two readers of one node dangerous is that the id is
+            # DERIVED from the node, so both present the same one and the
+            # broker evicts whichever connected first, forever. An id given by
+            # hand is not derived and cannot collide that way, so there is
+            # nothing here left to refuse -- two readers of one event node is
+            # something the kernel supports and this probe has no business
+            # forbidding on its own account.
+            #
+            # WHAT IS STILL SHARED IS THE SUBJECT, and that is `subject_holder`'s
+            # question, asked a few lines later with a throwaway id that puts no
+            # status on the wire. So the remedy `on_connect` advertises holds
+            # exactly as written: `--client-id` gets past this guard, and
+            # `--topic-base` gets past that one. `--take-over` gets past
+            # NEITHER -- it is about a retained document left stale by a broker
+            # restart, and a kernel lock the holder's death releases is never
+            # stale.
+            return True
+
+        path = self.node_lock_path()
+        try:
+            fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o666)
+        except OSError as exc:
+            if exc.errno == errno.EACCES:
+                # Another user's file, left at 0644. `flock` needs no write
+                # access, so the guard still works from a read-only descriptor
+                # -- all that is lost is our own pid going into it, and the
+                # holder's pid is the one an operator needs.
+                try:
+                    fd = os.open(path, os.O_RDONLY)
+                except OSError as inner:
+                    print(f"⚠️ [SpaceNavigator] no node lock ({path}): {inner}")
+                    return True
+            else:
+                print(f"⚠️ [SpaceNavigator] no node lock ({path}): {exc}")
+                return True
+
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            holder = ""
+            try:
+                os.lseek(fd, 0, os.SEEK_SET)
+                holder = os.read(fd, 64).decode("utf-8", "replace").strip()
+            except OSError:
+                pass
+            os.close(fd)
+            self.report_node_taken(path, holder)
+            return False
+
+        try:
+            os.fchmod(fd, 0o666)
+        except OSError:
+            # Not ours to chmod. The lock is taken either way.
+            pass
+        try:
+            os.ftruncate(fd, 0)
+            os.write(fd, f"{os.getpid()}\n".encode())
+        except OSError:
+            pass
+        self.lock_fd = fd
+        return True
+
+    def report_node_taken(self, path, holder):
+        """The refusal, and it names the holder's PID.
+
+        A refusal that says only "somebody has it" is a refusal the operator
+        cannot act on, which is the whole reason the pid is written INTO the
+        lock file rather than the lock being anonymous the way an EVIOCGRAB
+        EBUSY is. PLAN-854.01."""
+        who = "an unnamed process — the lock carries no pid"
+        if holder.isdigit():
+            comm = ""
+            try:
+                with open(f"/proc/{holder}/comm", encoding="utf-8") as handle:
+                    comm = handle.read().strip()
+            except OSError:
+                pass
+            who = f"pid {holder}" + (f" ({comm})" if comm else "")
+        print(f"❌ [SpaceNavigator] {self.node} is already being read by {who}.")
+        print(f"   Both probes would present the client id '{self.client_id}', because it is")
+        print("   derived from the node — and a broker evicts the older session the moment the")
+        print("   second presents it, so each one's Will marks the subject offline while the")
+        print("   other is alive and a plugged-in puck reads as dead.")
+        print("   Refusing before touching the broker, so the wire carries none of it.")
+        print("   Stop that process, or point this one at another --node, or give it its own")
+        print("   --client-id (and then its own --topic-base, or the retained status refuses")
+        print("   it next). --take-over does not apply here: the kernel releases this lock")
+        print("   when its holder dies, so unlike a retained document it is never stale.")
+        print(f"   Lock: {path}")
+
     def drain(self):
         if self.synthetic:
             return self.drain_synthetic()
@@ -1204,13 +1365,21 @@ class SpaceNavigatorProbe:
             print("   Plug the puck in, or pass --node /dev/input/eventN.")
             return 1
 
-        if not self.broker or not self.port:
-            self.broker, self.port = self.discover_broker()
-
         # The node is resolved, so the id can be. Before this line there is no
         # id at all -- see `derive_client_id` for why it is the node and what
-        # that trades.
+        # that trades. It is derived HERE, ahead of the broker, so the node-lock
+        # refusal below can name the id the two probes would have shared.
         self.derive_client_id()
+
+        # BEFORE THE BROKER, deliberately. `subject_holder` below asks the wire
+        # who holds the subject and cannot answer for two probes on one node,
+        # which derive one id; this asks the kernel, needs no broker, and
+        # refuses without a CONNACK. See `take_node_lock`. PLAN-854.01.
+        if not self.take_node_lock():
+            return 1
+
+        if not self.broker or not self.port:
+            self.broker, self.port = self.discover_broker()
 
         holder = None if self.take_over else self.subject_holder()
         if holder:
@@ -1309,6 +1478,13 @@ class SpaceNavigatorProbe:
                 self.grabbed = False
             os.close(self.fd)
             self.fd = None
+        if self.lock_fd is not None:
+            # Closing releases the flock. The file is left behind on purpose:
+            # it holds no state a later probe reads except the pid, which is
+            # rewritten by whoever takes the lock next, and unlinking it would
+            # race a probe that has already opened it and is about to lock.
+            os.close(self.lock_fd)
+            self.lock_fd = None
 
 
 # ------------------------------------------------------- confirming the sense
