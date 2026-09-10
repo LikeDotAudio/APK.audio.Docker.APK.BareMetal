@@ -173,6 +173,7 @@ dependencies = [
  "apkaudio-maclookup",
  "mdns-sd",
  "rumqttc 0.24.0",
+ "serde_json",
 ]
 
 [[package]]

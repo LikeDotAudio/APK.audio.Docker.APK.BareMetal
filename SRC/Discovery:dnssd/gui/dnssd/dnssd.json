@@ -129,14 +129,14 @@
             }
           },
           "txt": {
-            "type": "_TextInput",
+            "type": "_DataJsonTree",
             "label": {
               "En": "TXT",
               "Fr": "TXT",
               "De": "TXT",
               "Es": "TXT"
             },
-            "value_default": "---",
+            "value_default": "{}",
             "device_state": "txt",
             "read_only": true,
             "layout": {

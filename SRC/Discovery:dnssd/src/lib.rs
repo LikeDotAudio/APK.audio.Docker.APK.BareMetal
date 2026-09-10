@@ -249,11 +249,11 @@ pub fn run_browse_agent(mqtt_host: &str, mqtt_port: u16) {
                 let mut addresses: Vec<String> =
                     info.addresses.iter().map(|a| a.to_string()).collect();
                 addresses.sort();
-                let txt: Vec<String> = info
-                    .txt_properties
-                    .iter()
-                    .map(|p| format!("{}={}", p.key(), p.val_str()))
-                    .collect();
+                let txt = txt_document(
+                    info.txt_properties
+                        .iter()
+                        .map(|p| (p.key().to_string(), p.val_str().to_string())),
+                );
                 let now_secs = std::time::SystemTime::now()
                     .duration_since(std::time::UNIX_EPOCH)
                     .map(|d| d.as_secs())
@@ -275,7 +275,7 @@ pub fn run_browse_agent(mqtt_host: &str, mqtt_port: u16) {
                         .vendor_of_any(addresses.iter().map(String::as_str))
                         .unwrap_or_else(|| "-".to_string()),
                     info.port.to_string(),
-                    if txt.is_empty() { "-".to_string() } else { txt.join(" | ") },
+                    txt,
                     "identified".to_string(),
                     presence::ONLINE_NOW.to_string(),
                     arrived.since(&prefix, now_secs).to_string(),
@@ -389,9 +389,30 @@ pub fn run_browse_agent(mqtt_host: &str, mqtt_port: u16) {
     }
 }
 
+/// The `txt` topic's payload: a TXT record as a JSON object, one key per property.
+///
+/// A DNS-SD TXT record IS a key/value bag, and this used to publish it as
+/// `k=v | k=v | k=v` -- a shape a human can read and nothing can index. The
+/// console field bound to this topic was a `_TextInput` because a pipe-joined
+/// string is all a text box can be given; with a document here it can be a
+/// `_DataJsonTree`, which is the widget this shape has always wanted.
+/// PLAN-946.02.
+///
+/// An empty record is `{}` and not `"-"`: the absence of properties is a fact
+/// the tree can draw, whereas a dash is a sentinel every reader has to know
+/// about. Duplicate keys are legal in a TXT record and illegal in a JSON
+/// object -- the last one published wins, which is the same thing the pipe-join
+/// did to a reader scanning left to right.
+fn txt_document(properties: impl Iterator<Item = (String, String)>) -> String {
+    let map: serde_json::Map<String, serde_json::Value> = properties
+        .map(|(key, value)| (key, serde_json::Value::String(value)))
+        .collect();
+    serde_json::Value::Object(map).to_string()
+}
+
 #[cfg(test)]
 mod tests {
-    use super::strip_local_domain;
+    use super::{strip_local_domain, txt_document};
 
     /// The shape every record published here actually arrives in.
     #[test]
@@ -424,6 +445,40 @@ mod tests {
         assert_eq!(strip_local_domain("Studio.local."), "Studio");
         assert_eq!(strip_local_domain("local.local."), "local");
         assert_eq!(strip_local_domain("locallocal."), "");
+    }
+
+    /// The payload is a document, so a reader indexes it instead of splitting
+    /// it on a separator that a TXT value is free to contain.
+    #[test]
+    fn a_txt_record_publishes_as_an_object() {
+        let doc = txt_document(
+            [
+                ("md".to_string(), "Chromecast".to_string()),
+                ("id".to_string(), "abc123".to_string()),
+            ]
+            .into_iter(),
+        );
+        let parsed: serde_json::Value = serde_json::from_str(&doc).unwrap();
+        assert_eq!(parsed["md"], "Chromecast");
+        assert_eq!(parsed["id"], "abc123");
+    }
+
+    /// `{}` rather than `"-"`: an empty record is a drawable fact, not a
+    /// sentinel every reader has to be told about.
+    #[test]
+    fn an_empty_txt_record_is_an_empty_object() {
+        assert_eq!(txt_document(std::iter::empty()), "{}");
+    }
+
+    /// The old `k=v | k=v` join could not survive a value carrying a pipe, an
+    /// `=` or a quote. This is why the shape changed, so it is asserted.
+    #[test]
+    fn a_value_carrying_the_old_separators_survives() {
+        let doc = txt_document(
+            [("note".to_string(), r#"a | b = "c""#.to_string())].into_iter(),
+        );
+        let parsed: serde_json::Value = serde_json::from_str(&doc).unwrap();
+        assert_eq!(parsed["note"], r#"a | b = "c""#);
     }
 }
 

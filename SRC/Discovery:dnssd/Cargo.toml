@@ -7,6 +7,9 @@ edition.workspace = true
 apkaudio-contracts = { path = "../contracts/rust" }
 mdns-sd = "0.20"
 rumqttc = "0.24"
+# The `txt` topic publishes a TXT record as a JSON document (PLAN-946.02), and
+# a hand-rolled escaper is how a value carrying a quote becomes a parse error.
+serde_json = "1"
 
 # DNS-SD advertises no hardware address, but a SLAAC link-local address
 # contains one. See Oui::from_ipv6 — that is the whole reason this is here.
