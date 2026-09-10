@@ -221,6 +221,46 @@ def heartbeat_version_field() -> dict:
     return {"version": IMAGE_REV} if IMAGE_REV else {}
 
 
+def presence_document(agent_name: str, status: str, started_at: str, last_beat: str) -> dict:
+    """The ONE AgentHeartbeat this file publishes — live beat and Last Will alike.
+
+    THERE USED TO BE TWO HAND-WRITTEN DICTS ON ONE RETAINED TOPIC, and they
+    drifted exactly as far as that shape invites: `host`, `pid` and `version`
+    were on the beat and not on the will, so the instant the node died the
+    retained document forgot which machine it had been, which process, and which
+    image — the three facts a subscriber arriving at a dead node cannot
+    re-derive from silence, and the only time anybody goes looking. One builder,
+    two callers, and a third writer inherits the whole document instead of a
+    subset somebody remembered. PLAN-1097.01.
+
+    EVERYTHING HERE IS SAFE TO FREEZE AT CONNECT, which is what makes this the
+    cheap half. A will is composed once and fired arbitrarily later, so a
+    measured field in it would be a lie by the time it lands — but `host` and
+    `pid` cannot change under a running process, and neither can the image it
+    was started from, so all three are as true when the broker fires the will as
+    they were when it was registered. `startedAt` was already frozen this way.
+    `lastBeat` is the one field that is NOT safe and is sent anyway, because the
+    contract requires it and all three implementations agree; the caller passes
+    what it has, and `PLAN-1096.01` owns that question. See the long note at the
+    `will_set` call for the whole argument.
+    """
+    return {
+        "schemaVersion": 1,
+        "agent": agent_name,
+        "status": status,
+        "startedAt": started_at,
+        "lastBeat": last_beat,
+        "host": socket.gethostname(),
+        "pid": os.getpid(),
+        # The image this node is running, on the ONE document that is retained,
+        # always on, and published by every bench whether or not it has a puck.
+        # `spacenavigator_probe.py` already signs its own status, but that agent
+        # ships `off` and a stock bench has no puck -- so until PLAN-856.01 the
+        # drift was invisible on the wire for every node in the fleet.
+        **heartbeat_version_field(),
+    }
+
+
 def now_iso() -> str:
     """The moment, in the shape every payload in contracts/ spells it."""
     return datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
@@ -1063,8 +1103,8 @@ def publish_presence(supervisor: Supervisor) -> None:
         # that spans TypeScript, Rust and the browser. Carved as PLAN-1096.01,
         # deliberately NOT folded in here. PLAN-1012.01 is the ruling.
         #
-        # `version` IS IN THE WILL AND `lastBeat` IS NOT LIVE, and those two
-        # facts do not contradict each other. The rev is the image this process
+        # `host`, `pid` AND `version` ARE IN THE WILL AND `lastBeat` IS NOT
+        # LIVE, and those facts do not contradict each other. The rev is the image this process
         # was STARTED from: it cannot change while the connection that
         # registered this will is open, so it is frozen in the same way
         # `startedAt` is, and it is still true at the moment the broker fires
@@ -1073,11 +1113,9 @@ def publish_presence(supervisor: Supervisor) -> None:
         # live beat that carried the rev, and "what was it running?" is asked
         # after the node is gone and never before. `contracts/src/heartbeat.ts`
         # and its Rust twin now take the same argument (PLAN-856.03).
-        client.will_set(presence_topic, json.dumps({
-            "schemaVersion": 1, "agent": agent_name, "status": "offline",
-            "startedAt": connected_at, "lastBeat": connected_at,
-            **heartbeat_version_field(),
-        }), qos=1, retain=True)
+        client.will_set(presence_topic, json.dumps(
+            presence_document(agent_name, "offline", connected_at, connected_at),
+        ), qos=1, retain=True)
         while True:
             try:
                 client.connect(BROKER_HOST, BROKER_PORT, keepalive=30)
@@ -1087,19 +1125,9 @@ def publish_presence(supervisor: Supervisor) -> None:
                 time.sleep(5)
         while True:
             beat_at = now_iso()
-            client.publish(presence_topic, json.dumps({
-                "schemaVersion": 1, "agent": agent_name,
-                "status": supervisor.health(),
-                "startedAt": connected_at, "lastBeat": beat_at,
-                "host": socket.gethostname(), "pid": os.getpid(),
-                # The image this node is running, on the ONE document that is
-                # retained, always on, and published by every bench whether or
-                # not it has a puck. `spacenavigator_probe.py` already signs its
-                # own status, but that agent ships `off` and a stock bench has no
-                # puck -- so until now the drift was invisible on the wire for
-                # every node in the fleet. PLAN-856.01.
-                **heartbeat_version_field(),
-            }), qos=1, retain=True)
+            client.publish(presence_topic, json.dumps(
+                presence_document(agent_name, supervisor.health(), connected_at, beat_at),
+            ), qos=1, retain=True)
             client.publish(counters_topic, json.dumps({
                 "schemaVersion": 1, "agent": agent_name,
                 "at": beat_at, "startedAt": connected_at,
