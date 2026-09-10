@@ -202,10 +202,32 @@ fn write_csv(data: &[Row], path: &std::path::Path) -> Result<(), String> {
 }
 
 /// Same rows, frozen header and an autofilter.
+/// The workbook's `dcterms:created`, FIXED, so the same tables produce the same bytes.
+///
+/// `rust_xlsxwriter` stamps the moment of generation into `docProps/core.xml`
+/// unless it is told otherwise, so this 230 KB binary came out different on
+/// every run even when all 3771 commands were identical — measured on
+/// 2026-09-09 at 227,028 and then 236,671 bytes for the same table. A tracked
+/// file that cannot be byte-compared cannot be gated either: `build-list
+/// --check` compares the CSV and says nothing about the workbook, because there
+/// was nothing it could truthfully say.
+///
+/// The date is arbitrary and that is the point — it is a CONSTANT, not a
+/// measurement, and nothing reads it. The zip entry dates are already
+/// normalised to 1980 by the library, so this was the last moving part.
+/// PLAN-1035.01.
+const WORKBOOK_CREATED: (u16, u8, u8) = (2026, 1, 1);
+
 fn write_xlsx(data: &[Row], path: &std::path::Path) -> Result<(), String> {
-    use rust_xlsxwriter::{Format, Workbook};
+    use rust_xlsxwriter::{DocProperties, ExcelDateTime, Format, Workbook};
 
     let mut wb = Workbook::new();
+    let stamp = ExcelDateTime::from_ymd(WORKBOOK_CREATED.0, WORKBOOK_CREATED.1, WORKBOOK_CREATED.2)
+        .map_err(|e| e.to_string())?;
+    wb.set_properties(
+        &DocProperties::new()
+            .set_creation_datetime(&stamp),
+    );
     let ws = wb.add_worksheet();
     ws.set_name("CommandList").map_err(|e| e.to_string())?;
 
