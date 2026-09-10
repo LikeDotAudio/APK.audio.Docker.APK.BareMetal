@@ -37,8 +37,18 @@
 //! three processes with three `--host` arguments, so an unreachable one cannot
 //! stall the other two inside a shared loop, and so a supervisor can restart
 //! exactly the one that died.
+//!
+//! THIS AGENT DOES NOT PUBLISH `Protocols/netgear/Agent/*`, and that is a
+//! ruling rather than an oversight (PLAN-959.01). `agent_state::agent_topic`
+//! carries no host, so three of these processes writing to it is three
+//! writers of one retained word — `detail` and `interface` describe whichever
+//! switch polled last, and the LAST WILL is worse: the first agent to die
+//! would announce the whole fleet `unavailable` while the other two kept
+//! polling. `agent_state.rs` is the shape for a hunter watching ITS OWN host;
+//! a vendor agent watches a REMOTE one that `Device/{host}/state` already
+//! addresses, `reachable` field and all, so that is where this agent's
+//! liveness — ticked and willed alike — is said instead.
 
-use apkaudio_contracts::agent_state::{agent_topic, AgentReport, AGENT_LEAF_STATE};
 use apkaudio_contracts::topics::MQTT_DEFAULT_PORT;
 use apkaudio_netgear::{api, publish};
 use clap::Parser;
@@ -131,11 +141,14 @@ fn main() {
     if let Some((user, secret)) = apkaudio_contracts::broker_auth::credentials() {
         options.set_credentials(user, secret);
     }
-    // The will is the agent's own state and not the switch's: if this process
-    // dies, what stops being true is that anybody is asking. The switch's last
-    // known port table stays retained on purpose.
-    if let Ok(topic) = agent_topic(publish::PROTO, AGENT_LEAF_STATE) {
-        options.set_last_will(LastWill::new(topic, "unavailable", QoS::AtLeastOnce, true));
+    // The will names THIS switch, not the shared Agent/ topic — see the header.
+    // `Device/{host}/state` is where a failed login already publishes
+    // `reachable: false`; a will that fires there says exactly the same thing
+    // a login failure would, into a topic no sibling agent ever writes.
+    if let Ok(topic) = publish::device_topic(&cli.host, "state") {
+        let payload = publish::unreachable(&cli.host, now_ms(), "last will: agent process exited")
+            .to_string();
+        options.set_last_will(LastWill::new(topic, payload, QoS::AtLeastOnce, true));
     }
 
     let (client, mut connection) = Client::new(options, 32);
@@ -164,15 +177,16 @@ fn main() {
         std::thread::sleep(Duration::from_secs(cli.interval.max(1)));
     }
 
-    // MEASURED, not assumed: `Agent/state` ends this run at `unavailable`, and
-    // that is the LAST WILL firing rather than a clean goodbye. `disconnect()`
-    // queues behind the outgoing publishes so the payloads do go out, but the
-    // process leaves before a DISCONNECT packet reaches the broker, so the will
-    // is delivered. That is the honest answer for both shapes: after a `--once`
-    // run nobody is asking this switch anything, and after a killed daemon
-    // nobody is either. The switch's own five leaves stay retained underneath
-    // -- what stopped being true is that an agent is watching, not what the
-    // switch last said.
+    // MEASURED, not assumed: `Device/{host}/state` ends this run at
+    // `reachable: false`, and that is the LAST WILL firing rather than a clean
+    // goodbye. `disconnect()` queues behind the outgoing publishes so the
+    // payloads do go out, but the process leaves before a DISCONNECT packet
+    // reaches the broker, so the will is delivered. That is the honest answer
+    // for both shapes: after a `--once` run nobody is asking this switch
+    // anything, and after a killed daemon nobody is either. The switch's other
+    // four leaves -- device, ports, poe, neighbors -- stay retained underneath;
+    // only `state`, the one this switch's own liveness is read from, is
+    // overwritten to say so.
     let _ = client.disconnect();
     std::thread::sleep(Duration::from_millis(500));
 }
@@ -214,23 +228,6 @@ fn poll_once(client: &Client, host: &str, username: &str, password: &str) {
     }
 
     send(client, host, "state", publish::reachable(host, at, &published));
-
-    // The agent's own account of itself, on the same three leaves every other
-    // hunter uses, so `System/Protocols/+/Agent/+` sees this one too. `partial`
-    // is the honest word for a switch that answered some of its tables.
-    let detail = format!("{host}: {} of 4 tables", published.len());
-    let report = if published.len() == reads.len() {
-        AgentReport::listening(publish::PROTO, &detail)
-    } else {
-        AgentReport::partial(publish::PROTO, &detail)
-    };
-    if let Ok(report) = report {
-        if let Ok(publications) = report.on([host]).publications() {
-            for (topic, payload, retain) in publications {
-                let _ = client.publish(topic, QoS::AtLeastOnce, retain, payload);
-            }
-        }
-    }
 }
 
 /// Retained, always — see `publish.rs`'s header for why. A topic that cannot be
