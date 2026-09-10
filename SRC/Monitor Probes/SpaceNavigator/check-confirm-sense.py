@@ -41,6 +41,7 @@ silent skip is how a gate that proves nothing reads green.
 """
 
 import ast
+import json
 import fcntl
 import glob
 import os
@@ -95,9 +96,11 @@ PROMPT = re.compile(r"^\s*\[(\d)/6\]")
 NOT_OBSERVED = re.compile(r"\u23ed\ufe0f\s*not observed")
 
 failures = []
+checked = []
 
 
 def check(label, condition, detail=""):
+    checked.append(label)
     if condition:
         print(f"  ok    {label}")
     else:
@@ -274,6 +277,90 @@ sys.exit(probe.confirm_sense(node=node))
 """
 
 
+# THE PUBLISHING PATH, which the two arms above never touch. `confirm_sense`
+# is the MEASURING path -- a person is asked to push an axis and the answer is
+# printed -- and until PLAN-782.01 it was the only one held: narrow
+# `drain_device`'s filter to `EV_ABS` alone and every check in this file stayed
+# green, because the confirm arm never calls `drain_device` and everything else
+# here reads source and JSON. A probe with that filter narrowed publishes six
+# permanent zeros onto a RETAINED telemetry topic -- a puck that is present,
+# online, healthy and motionless forever -- which is quieter than six
+# `NOT OBSERVED`, because nothing prints and the frame keeps arriving. It is
+# also the path a subscriber actually consumes.
+#
+# NO BROKER, AND NO TEST HOOK IN THE PROBE. `SpaceNavigatorProbe.__init__` sets
+# `self.client = None` and constructs no MQTT client; only `run()` does, and this
+# driver never calls it. The mutation is the same rebinding of a module global
+# the mutant driver above uses, for the same reason: production code gains
+# nothing from knowing it is under test. The driver asserts `client is None` on
+# the way out, so the day that stops being true this arm says so rather than
+# quietly dialling a broker.
+DRAIN_DRIVER = """
+import importlib.util, json, sys, time
+path, node, seconds, narrow = sys.argv[1], sys.argv[2], float(sys.argv[3]), sys.argv[4]
+spec = importlib.util.spec_from_file_location('probe_under_drain', path)
+probe = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(probe)
+if narrow == 'narrow':
+    probe.EV_REL = probe.EV_ABS      # the filter, narrowed to EV_ABS alone
+reader = probe.SpaceNavigatorProbe(node=node)
+if not reader.open_puck():
+    print('OPEN-FAILED', flush=True)
+    sys.exit(2)
+print('READY', flush=True)
+deadline = time.time() + seconds
+while time.time() < deadline:
+    if not reader.drain_device():
+        break
+    time.sleep(0.01)
+print('AXES ' + json.dumps(reader.axes), flush=True)
+print('CLIENT ' + ('none' if reader.client is None else 'CONSTRUCTED'), flush=True)
+"""
+
+DRAIN_SECONDS = 4.0
+DRAIN_RUN_TIMEOUT_S = 30.0
+
+
+def drain(puck, narrow):
+    """Read the virtual puck through `drain_device` and return its axes.
+
+    Returns `(axes, constructed_a_client, transcript)`. `axes` is None if the
+    child never got as far as reporting them.
+    """
+    argv = [sys.executable, "-c", DRAIN_DRIVER, PROBE, puck.node,
+            str(DRAIN_SECONDS), "narrow" if narrow else "wide"]
+    environment = dict(os.environ, PYTHONUNBUFFERED="1")
+    child = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                             text=True, env=environment, cwd=HERE)
+    transcript, axes, client = [], None, None
+    deadline = time.time() + DRAIN_RUN_TIMEOUT_S
+    try:
+        while True:
+            line = child.stdout.readline()
+            if not line:
+                break
+            transcript.append(line.rstrip("\n"))
+            if line.startswith("READY"):
+                # The reader is on the node. Push every axis, one after another,
+                # exactly as the confirm arm answers a prompt.
+                for axis in range(6):
+                    puck.push(axis)
+            elif line.startswith("AXES "):
+                axes = json.loads(line[5:])
+            elif line.startswith("CLIENT "):
+                client = line[7:].strip()
+            if time.time() > deadline:
+                child.kill()
+                transcript.append(f"    (killed after {DRAIN_RUN_TIMEOUT_S:.0f}s)")
+                break
+        child.wait(timeout=10)
+    finally:
+        if child.poll() is None:
+            child.kill()
+            child.wait(timeout=10)
+    return axes, client, "\n".join(transcript)
+
+
 # ------------------------------------- the flag this fixture may never move
 
 
@@ -377,14 +464,32 @@ def main():
               "FAILS", code == 1, f"exit {code}\n{transcript}")
         check("...and it fails the way the defect failed: six NOT OBSERVED",
               not_observed == 6, f"{not_observed} of 6\n{transcript}")
+
+        # 3 · the PUBLISHING path, both directions. One direction is not enough:
+        #     an arm that only asserts movement passes with the filter deleted
+        #     the other way, which is the whole lesson of PLAN-546.01.
+        axes, client, transcript = drain(puck, narrow=False)
+        check("`drain_device` reads six EV_REL axes off the puck",
+              axes is not None and all(value != 0 for value in axes),
+              f"axes={axes}\n{transcript}")
+        check("...and no MQTT client was constructed to do it",
+              client == "none", f"client={client}\n{transcript}")
+
+        axes, client, transcript = drain(puck, narrow=True)
+        check("with `drain_device`'s filter narrowed to EV_ABS alone, every axis "
+              "stays at zero — the six-permanent-zeros frame",
+              axes is not None and all(value == 0 for value in axes),
+              f"axes={axes}\n{transcript}")
     finally:
         puck_context.__exit__(None, None, None)
 
-    print(f"    {2 + 5 - len(failures)}/{2 + 5}")
+    print(f"    {len(checked) - len(failures)}/{len(checked)}")
     if failures:
         return 1
-    print("  ✅ `--confirm-sense` reads a puck that declares six EV_REL axes and "
-          "no EV_ABS, and stops reading it the moment the filter narrows.")
+    print("  ✅ both paths read a puck that declares six EV_REL axes and no "
+          "EV_ABS, and both stop reading it the moment the filter narrows — "
+          "`--confirm-sense`, which a person drives, and `drain_device`, which "
+          "is what a subscriber consumes.")
     print("    ⚠ this is the INSTRUMENT, not the bench: a virtual puck answers "
           "with whatever it was told to answer, so `sense_confirmed` is still "
           "false and still needs a hand on a 046d:c626.")
