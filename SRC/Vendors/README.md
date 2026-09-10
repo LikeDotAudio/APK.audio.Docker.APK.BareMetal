@@ -28,10 +28,18 @@ or line count or test count, it is:
 
 | Signal | Meaning |
 |---|---|
-| A `check.sh` lane runs it | Something now depends on it being correct. **Move it.** |
-| Another crate imports it | Same. **Move it.** |
+| ~~A `check.sh` lane runs it~~ — **retired 2026-09-10, see below** | — |
+| Another crate imports it | Something now depends on it being correct. **Move it.** |
 | It publishes on the bus in a shipping path | Same. **Move it.** |
-| None of the above | It is still research. It stays. |
+| Neither of the above | It is still research. It stays. |
+
+**The first signal is gone and nothing replaced it, because nothing needed to.**
+It named `check.sh`, which was deleted on purpose on 2026-09-10, so the row was a
+test nobody could run. `PLAN-1042.01` is the ruling and its measurement is the
+reason it costs nothing: on this tree the six crates a lane would have caught are
+*exactly* the six an importer catches, so the retired row was never deciding
+anything the second row was not already deciding. The section below has the
+numbers.
 
 **Workspace membership is not the exit signal, and reading it as one is how this
 file went wrong.** Six of the eight Rust crates under this folder are members of
@@ -115,12 +123,45 @@ lane finds two, so the folder that was declared clean on 2026-09-05 has since
 had two lanes written against it. Lowering nothing and moving nothing here: the
 move is `PLAN-1041.01`, and the baseline must not be re-seeded to hide it.
 
-**And the lane cannot see the six members at all.** `check_vendors_exit.py` reads
-`check.sh`'s lane *trigger paths*; `comprotocols`' trigger is the whole node,
-`APK:DOCKERS/APK:BareMetal`, so no vendor child is ever named by it even though
-that lane compiles and tests six of them on every run. The first exit signal —
-*"a `check.sh` lane runs it"* — is therefore enforced as *"a lane names its path"*,
-which is a strictly narrower question. `PLAN-1042.01` holds the gap.
+**And the lane could not see the six members at all.** `check_vendors_exit.py`
+read `check.sh`'s lane *trigger paths*; `comprotocols`' trigger was the whole
+node, `APK:DOCKERS/APK:BareMetal`, so no vendor child was ever named by it even
+though that lane compiled and tested six of them on every run. The first exit
+signal — *"a `check.sh` lane runs it"* — was therefore enforced as *"a lane names
+its path"*, which is a strictly narrower question, and its `-- still research`
+line was a claim about membership it had never checked.
+
+### `PLAN-1042.01`, ruled 2026-09-10: membership is NOT an exit signal
+
+**And the ruling is free, which is why it can be taken confidently.** The plan
+offered two answers: (a) workspace membership is a fourth exit signal and six
+folders owe a move on it, or (b) it is not, and the first row is narrowed in
+writing to what the code always meant. **(b)**, and the reason is a measurement
+rather than a preference — the two sets are the SAME SIX. Both halves, run
+2026-09-10:
+
+    # importers — see "Read the importers with `cargo metadata`" below
+    apkaudio-appletv  apkaudio-chromecast  apkaudio-netbox
+    apkaudio-netgear  apkaudio-playstation apkaudio-trendnet
+
+    # members — `APK:BareMetal/Cargo.toml`'s `members`, the six under this folder
+    Vendors/Apple/Discovery:AppleTV      Vendors/Google/Discovery:ChromeCast
+    Vendors/Netbox/apkaudio-netbox       Vendors/Netgear/apkaudio-netgear
+    Vendors/Sony/Discovery:PlayStation   Vendors/TRENDnet/apkaudio-trendnet
+
+So making membership a signal would move exactly the folders `PLAN-1123.01`
+already moved on the second signal, and refusing it as a signal loses nothing.
+The distinction is not idle even so, and it is kept for the case where the two
+sets come apart: a crate can be a member because somebody added a row so it gets
+compiled in CI, with nothing importing it and nothing calling it. That is a build
+convenience, not a dependency, and a folder does not owe a move for it. An import
+is a `path` row **and** a `use`; a member is neither.
+
+**Membership is REPORTED and not gated, which is step 3 of that plan.** The
+`Member?` column of the verdict table is that report, and it is read off
+`cargo metadata --no-deps` rather than off a line number. A number the file prints
+and does not decide on is what stops the next session re-deriving this from
+scratch. No baseline was re-seeded: step 4 said to do that only under (a).
 
 ### The second signal is enforced as written, and six folders owe a move
 
@@ -161,8 +202,10 @@ A `path` row alone would be a weak claim; all six are also *called*.
 
 **Nothing enforces this automatically, and saying so is the point.** The signal is
 checked by running the command above and comparing it to the verdict table — by a
-person, on purpose. It is **not** the membership question `PLAN-1042.01` holds: an
-import is a `path` row and a `use`, not a `members` row. Three rows of the verdict
+person, on purpose. It is **not** the membership question `PLAN-1042.01` ruled on
+above: an import is a `path` row and a `use`, not a `members` row — and on this
+tree the two sets happen to name the same six, which is why refusing membership
+as a signal costs nothing. Three rows of the verdict
 table above once asserted "nothing imports it" against a manifest that does; they
 were corrected in place on 2026-09-09 and carry the verdict from 2026-09-10.
 
