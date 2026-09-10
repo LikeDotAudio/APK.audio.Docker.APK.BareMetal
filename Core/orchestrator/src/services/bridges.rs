@@ -44,8 +44,21 @@ pub(crate) fn spawn_all(root: &std::path::Path, mqtt_host: String, mqtt_port: u1
         // (AES70, MIDI, DNS-SD) already binds 127.0.0.1; this was the outlier.
         let osc_agent = apkaudio_osc::OscAgent::new(osc_bind.to_string(), 8000);
         let (osc_tx, mut osc_rx) = tokio::sync::mpsc::channel(100);
+        // `start` SUPERVISES, and there is no longer an error to discard.
+        // `let _ = osc_agent.start(osc_tx).await;` used to stand here, and
+        // `UdpSocket::bind` was the ONLY failure the agent could report -- so
+        // port 8000 already held by a second orchestrator produced no line
+        // anywhere, three lines under the println above claiming it launched.
+        // The agent reports a failed bind itself now and retries it on the
+        // curve its ErrorKind earns: the slow one for a port somebody holds,
+        // the fast one for an interface still coming up. PLAN-1018.01.
+        //
+        // The spawn is still needed and now for a real reason: `start` used to
+        // return the instant it had spawned an inner task, and it now runs the
+        // receive pump inline, so this task is the one it occupies while the
+        // republication loop below runs on ours.
         tokio::spawn(async move {
-            let _ = osc_agent.start(osc_tx).await;
+            osc_agent.start(osc_tx).await;
         });
         // Publish to MQTT — the one bus every consumer actually reads.
         // Previously these events went only to the /ws broadcast channel, which

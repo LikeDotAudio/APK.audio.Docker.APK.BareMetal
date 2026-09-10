@@ -19,7 +19,10 @@ use rosc::{OscPacket, OscType};
 use tokio::net::UdpSocket;
 use tokio::sync::mpsc;
 use serde_json::{json, Value};
+use std::future::Future;
+use std::pin::Pin;
 use std::sync::Arc;
+use std::time::Duration;
 
 /// A simple structure to represent our unified internal state format
 #[derive(Debug, Clone)]
@@ -33,43 +36,274 @@ pub struct OscAgent {
     pub port: u16,
 }
 
+/// Which of `broker_backoff`'s two curves a failure belongs on.
+///
+/// THE TWO AXES NAME TWO DIFFERENT FACTS, and reading the second as the first
+/// is what filled 366 GiB of `.rig/mosquitto.log` at 24 GB/hour on this bench.
+/// The distinction is written down here rather than re-derived, because
+/// `PLAN-1017.01` had to derive it for MIDI and `PLAN-836.01` for AES70 and all
+/// three arrived at the same reading. PLAN-1018.01.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Axis {
+    /// A fault in this process's environment. It will not fix itself, so
+    /// retrying it fast achieves nothing but a full disk. 2 s to 60 s, and it
+    /// says so out loud once a minute.
+    Configuration,
+    /// Something expected to fix itself, without anybody changing a file.
+    /// 250 ms to 5 s, quietly.
+    Transient,
+}
+
+/// Which curve a BIND failure belongs on.
+///
+/// `AddrInUse` is the case this plan was carved for: port 8000 held by a second
+/// orchestrator. That is a configuration fault — two processes were told to own
+/// one port — and it does not resolve by asking again quickly. It is retried on
+/// the slow curve rather than refused outright, because the *other* way to hold
+/// a port is to be shutting down, and that does free up.
+///
+/// `PermissionDenied` is the same kind of fact from the other direction: a port
+/// this process may not have. `AddrNotAvailable` is NOT — an address that is
+/// not on this host YET is an interface still coming up, and that is seconds
+/// away, so it takes the fast curve with everything else.
+pub fn bind_axis(kind: std::io::ErrorKind) -> Axis {
+    match kind {
+        std::io::ErrorKind::AddrInUse | std::io::ErrorKind::PermissionDenied => Axis::Configuration,
+        _ => Axis::Transient,
+    }
+}
+
+/// Something the agent needs said out loud — AS A VALUE, not as a `println!`.
+///
+/// IT IS A VALUE SO THAT A TEST CAN READ IT. The defect this type exists to
+/// close is that `bridges.rs` wrote `let _ = osc_agent.start(osc_tx).await;`,
+/// so a UDP bind that never happened produced no line anywhere while the
+/// `Launching Native OSC Agent` println above had already claimed success.
+/// Nothing could have caught that, because there was nothing to catch: the only
+/// report the agent could make was an `io::Error` the caller discarded.
+/// PLAN-1018.01.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Report {
+    /// The socket is open and the pump is running.
+    Bound { address: String, after_failures: u64 },
+    /// The bind failed. `axis` is which curve the wait came off.
+    BindFailed { address: String, axis: Axis, reason: String, wait: Duration },
+    /// `recv_from` failed. `suppressed` is how many IDENTICAL failures went
+    /// unreported since the last time this spoke, so a quiet log still carries
+    /// the true count.
+    ReceiveFailed { reason: String, suppressed: u64, wait: Duration },
+    /// A datagram arrived after a run of failures.
+    ReceiveRecovered { after_failures: u64 },
+    /// Nobody is left to publish for. The one ending that stops the agent.
+    ReceiverGone,
+}
+
+/// The default reporter: a `Report` in this crate's own voice.
+pub fn say(report: Report) {
+    match report {
+        Report::Bound { address, after_failures: 0 } => {
+            println!("📡 [OSC AGENT] Listening on {address}");
+        }
+        Report::Bound { address, after_failures } => {
+            println!("📡✅ [OSC AGENT] Listening on {address} — bound after {after_failures} failed attempt(s)");
+        }
+        Report::BindFailed { address, axis: Axis::Configuration, reason, wait } => {
+            eprintln!(
+                "📡❌ [OSC AGENT] NOT LISTENING — could not bind {address}: {reason}. \
+                 Something else on this host holds that port; retrying in {wait:?}"
+            );
+        }
+        Report::BindFailed { address, axis: Axis::Transient, reason, wait } => {
+            eprintln!("📡⚙️ [OSC AGENT] could not bind {address}: {reason} — retrying in {wait:?}");
+        }
+        Report::ReceiveFailed { reason, suppressed: 0, wait } => {
+            eprintln!("📡⚙️❌ [OSC AGENT] Socket receive error: {reason} — next attempt in {wait:?}");
+        }
+        Report::ReceiveFailed { reason, suppressed, wait } => {
+            eprintln!(
+                "📡⚙️❌ [OSC AGENT] Socket receive error: {reason} — next attempt in {wait:?} \
+                 ({suppressed} identical failure(s) since the last line)"
+            );
+        }
+        Report::ReceiveRecovered { after_failures } => {
+            println!("📡✅ [OSC AGENT] receiving again, after {after_failures} failure(s)");
+        }
+        Report::ReceiverGone => {
+            println!(
+                "📡 [OSC AGENT] the event channel has no receiver left — stopping \
+                 rather than listening for nobody"
+            );
+        }
+    }
+}
+
 impl OscAgent {
     pub fn new(host: String, port: u16) -> Self {
         Self { host, port }
     }
 
-    /// Starts the OSC UDP Listener as a Tokio task
-    /// It sends incoming unified JSON events to the provided MPSC Sender.
-    pub async fn start(&self, tx: mpsc::Sender<OscEvent>) -> std::io::Result<()> {
-        let addr = format!("{}:{}", self.host, self.port);
-        let socket = UdpSocket::bind(&addr).await?;
-        let socket = Arc::new(socket);
+    /// Listen for OSC over UDP, for as long as anybody is listening to US.
+    ///
+    /// IT DOES NOT RETURN WHILE `tx` HAS A RECEIVER, and it no longer returns a
+    /// `Result` — because its one caller discarded it. `bridges.rs` wrote
+    /// `let _ = osc_agent.start(osc_tx).await;`, and `UdpSocket::bind(&addr)?`
+    /// was the ONLY failure this function could report, so port 8000 already
+    /// taken produced silence three lines under a println claiming the agent
+    /// had launched. There is nothing to discard now: a bind that fails is
+    /// reported and retried on the curve its `ErrorKind` earns.
+    pub async fn start(&self, tx: mpsc::Sender<OscEvent>) {
+        self.supervise(tx, say).await
+    }
 
-        println!("📡 [OSC AGENT] Listening on {}", addr);
+    /// `start`, with the reporting at arm's length so a test can read it.
+    ///
+    /// THE BIND RETRIES RATHER THAN REFUSING, which is a different answer from
+    /// the one `PLAN-836.01` gave AES70's `from_config()`. That one returns and
+    /// stays returned, correctly: a config file that does not parse will not
+    /// parse on the second read. A held port is not that — the process holding
+    /// it may be shutting down — so this supervises, and `bind_axis` decides
+    /// how hard it leans on the door.
+    pub async fn supervise<R>(&self, tx: mpsc::Sender<OscEvent>, mut report: R)
+    where
+        R: FnMut(Report),
+    {
+        let address = format!("{}:{}", self.host, self.port);
+        let mut backoff = apkaudio_contracts::broker_backoff::Backoff::new();
+        let mut failures = 0u64;
+        let mut last_reason: Option<String> = None;
 
-        let socket_clone = socket.clone();
-        tokio::spawn(async move {
-            let mut buf = vec![0u8; 65535];
-            loop {
-                match socket_clone.recv_from(&mut buf).await {
-                    Ok((size, _peer)) => {
-                        if let Ok((_, packet)) = rosc::decoder::decode_udp(&buf[..size]) {
-                            handle_packet(packet, &tx).await;
-                        }
+        loop {
+            if tx.is_closed() {
+                report(Report::ReceiverGone);
+                return;
+            }
+
+            match UdpSocket::bind(&address).await {
+                Ok(socket) => {
+                    report(Report::Bound { address: address.clone(), after_failures: failures });
+                    // No `on_success` and no counter reset: `pump` below exits
+                    // for exactly one reason -- nobody left to publish for --
+                    // so this loop never turns again and there is nothing for a
+                    // reset to be read by. `failures` has already been reported.
+                    let socket = Arc::new(socket);
+                    // One 64 KiB buffer for the life of the socket: `pump` owns
+                    // it and lends it to this closure per datagram, which is why
+                    // the closure takes `&mut [u8]` and returns a BORROWED
+                    // future. The `Box::pin` is one allocation per datagram —
+                    // the same one `handle_packet` below has always made.
+                    self.pump(
+                        &tx,
+                        move |buffer| {
+                            let socket = socket.clone();
+                            Box::pin(async move {
+                                socket.recv_from(buffer).await.map(|(size, _peer)| size)
+                            })
+                        },
+                        &mut report,
+                    )
+                    .await;
+                    // `pump` returns for one reason only, and it has reported it.
+                    return;
+                }
+                Err(error) => {
+                    failures += 1;
+                    let axis = bind_axis(error.kind());
+                    let retry = backoff.on_failure(axis == Axis::Configuration);
+                    let reason = error.to_string();
+                    // Speak on the backoff's own throttle, and always on the
+                    // first occurrence of a NEW reason: a condition that has
+                    // just changed is news even in the curve's quiet stretch.
+                    if retry.message.is_some() || last_reason.as_deref() != Some(reason.as_str()) {
+                        report(Report::BindFailed {
+                            address: address.clone(),
+                            axis,
+                            reason: reason.clone(),
+                            wait: retry.wait,
+                        });
                     }
-                    Err(e) => {
-                        eprintln!("📡⚙️❌ [OSC AGENT] Socket receive error: {:?}", e);
-                    }
+                    last_reason = Some(reason);
+                    tokio::time::sleep(retry.wait).await;
                 }
             }
-        });
+        }
+    }
 
-        Ok(())
+    /// Read datagrams until there is nobody left to publish for.
+    ///
+    /// `receive` IS A PARAMETER BECAUSE A `recv_from` ERROR CANNOT BE PROVOKED
+    /// ON DEMAND from a bound UDP socket, and what this function does when one
+    /// arrives repeatedly is the whole subject. `supervise` supplies the real
+    /// socket; `mod tests` supplies a scripted failure.
+    ///
+    /// EVERY RECEIVE ERROR IS TRANSIENT HERE, and that is a decision rather than
+    /// an omission. The socket is already bound — whatever `bind_axis` had to
+    /// say has been said — so there is no configuration reading left for a
+    /// failure on a socket that exists. It gets the fast curve, 250 ms to 5 s.
+    ///
+    /// IT DOES NOT `break`, and that was already right: a UDP listener has no
+    /// peer to lose and must not stop because one read failed. What was missing
+    /// was the pace and the throttle. The old arm was a bare `eprintln!` with
+    /// neither, so a persistent error printed one line per turn at whatever
+    /// rate the kernel returned it.
+    ///
+    /// The one silence it cannot see: a receiver that goes away while nothing is
+    /// arriving parks this inside `receive` until the next datagram. Same
+    /// property as `Aes70Agent::session`, and the same reason — there is nothing
+    /// to wake on.
+    pub async fn pump<F, R>(&self, tx: &mpsc::Sender<OscEvent>, mut receive: F, report: &mut R)
+    where
+        F: for<'b> FnMut(
+            &'b mut [u8],
+        ) -> Pin<Box<dyn Future<Output = std::io::Result<usize>> + Send + 'b>>,
+        R: FnMut(Report),
+    {
+        let mut buffer = vec![0u8; 65535];
+        let mut backoff = apkaudio_contracts::broker_backoff::Backoff::new();
+        let mut failures = 0u64;
+        let mut suppressed = 0u64;
+        let mut last_reason: Option<String> = None;
+
+        loop {
+            if tx.is_closed() {
+                report(Report::ReceiverGone);
+                return;
+            }
+
+            match receive(&mut buffer).await {
+                Ok(size) => {
+                    if failures > 0 {
+                        report(Report::ReceiveRecovered { after_failures: failures });
+                        failures = 0;
+                        suppressed = 0;
+                        last_reason = None;
+                    }
+                    backoff.on_success();
+                    if let Ok((_, packet)) = rosc::decoder::decode_udp(&buffer[..size]) {
+                        handle_packet(packet, tx).await;
+                    }
+                }
+                Err(error) => {
+                    failures += 1;
+                    // `{:?}` because that is the spelling the old arm used and
+                    // it is what anyone grepping a bench log will have.
+                    let reason = format!("{error:?}");
+                    let retry = backoff.on_failure(false);
+                    if last_reason.as_deref() != Some(reason.as_str()) {
+                        report(Report::ReceiveFailed {
+                            reason: reason.clone(),
+                            suppressed: std::mem::take(&mut suppressed),
+                            wait: retry.wait,
+                        });
+                    } else {
+                        suppressed = suppressed.saturating_add(1);
+                    }
+                    last_reason = Some(reason);
+                    tokio::time::sleep(retry.wait).await;
+                }
+            }
+        }
     }
 }
-
-use std::pin::Pin;
-use std::future::Future;
 
 // Inline comment: Logic for handle_packet
 fn handle_packet<'a>(
@@ -231,6 +465,294 @@ mod tests {
     async fn a_blob_reaches_the_bus_as_a_placeholder_and_its_bytes_do_not() {
         let events = events_for(message("/sysex", vec![OscType::Blob(vec![0xF0, 0x7E, 0xF7])])).await;
         assert_eq!(events[0].value, json!("[BLOB]"));
+    }
+
+    // ── The bind report and the paced receive loop ──────────────────────
+    //
+    // PLAN-1018.01. Two defects, one call site apart, and neither was visible
+    // while the bench behaved: the bind error was discarded by `let _ =` at the
+    // call site, and the `recv_from` error arm was a bare `eprintln!` with no
+    // pace and no throttle. Both are now readable as VALUES, which is what
+    // makes them testable at all.
+
+    use std::cell::{Cell, RefCell};
+    use std::rc::Rc;
+
+    /// Everything the agent said, and the receiver it is saying it for.
+    ///
+    /// Dropping the receiver is the agent's own documented way to stop, so
+    /// every test here ends through that path rather than aborting the future
+    /// from outside.
+    struct Listener {
+        seen: Rc<RefCell<Vec<Report>>>,
+        receiver: Rc<RefCell<Option<mpsc::Receiver<OscEvent>>>>,
+    }
+
+    impl Listener {
+        fn new() -> (Self, mpsc::Sender<OscEvent>) {
+            let (sender, receiver) = mpsc::channel(16);
+            (
+                Self {
+                    seen: Rc::new(RefCell::new(Vec::new())),
+                    receiver: Rc::new(RefCell::new(Some(receiver))),
+                },
+                sender,
+            )
+        }
+
+        /// A reporter that records, and hangs up once `stop` says it has seen
+        /// enough.
+        fn reporter(&self, stop: usize) -> impl FnMut(Report) + use<> {
+            let seen = self.seen.clone();
+            let receiver = self.receiver.clone();
+            move |report| {
+                seen.borrow_mut().push(report);
+                if seen.borrow().len() >= stop {
+                    receiver.borrow_mut().take();
+                }
+            }
+        }
+
+        fn reports(&self) -> Vec<Report> {
+            self.seen.borrow().clone()
+        }
+    }
+
+    /// `AddrInUse` is a configuration fault and everything ordinary is not.
+    #[test]
+    fn a_held_port_is_a_configuration_fault_and_a_missing_interface_is_not() {
+        use std::io::ErrorKind;
+        assert_eq!(bind_axis(ErrorKind::AddrInUse), Axis::Configuration);
+        assert_eq!(bind_axis(ErrorKind::PermissionDenied), Axis::Configuration);
+        // An address not on this host YET is an interface coming up: seconds.
+        assert_eq!(bind_axis(ErrorKind::AddrNotAvailable), Axis::Transient);
+        assert_eq!(bind_axis(ErrorKind::Other), Axis::Transient);
+    }
+
+    /// THE PLAN'S FIRST CLOSE CONDITION. A port somebody else holds is
+    /// REPORTED, not returned quietly into a `let _ =`.
+    #[tokio::test(start_paused = true)]
+    async fn a_port_already_held_is_reported_as_a_bind_failure_rather_than_swallowed() {
+        // A real socket on a real port, so the agent meets a real AddrInUse.
+        let holder = UdpSocket::bind("127.0.0.1:0")
+            .await
+            .expect("the test could not bind a port of its own to hold");
+        let held = holder.local_addr().expect("the held socket has no address").port();
+
+        let agent = OscAgent::new("127.0.0.1".to_string(), held);
+        let (listener, sender) = Listener::new();
+        agent.supervise(sender, listener.reporter(1)).await;
+
+        let reports = listener.reports();
+        assert!(
+            !reports.iter().any(|r| matches!(r, Report::Bound { .. })),
+            "the agent claimed to be listening on a port another socket holds: {reports:?}"
+        );
+        match reports.first() {
+            Some(Report::BindFailed { address, axis, wait, .. }) => {
+                assert_eq!(address, &format!("127.0.0.1:{held}"));
+                assert_eq!(*axis, Axis::Configuration, "a held port is a configuration fault");
+                assert_eq!(*wait, apkaudio_contracts::broker_backoff::REFUSAL_FIRST);
+            }
+            other => panic!("a bind that could not happen was not reported: {other:?}"),
+        }
+        assert_eq!(reports.last(), Some(&Report::ReceiverGone));
+        drop(holder);
+    }
+
+    /// And a port nobody holds says so, on the same channel.
+    #[tokio::test(start_paused = true)]
+    async fn a_free_port_reports_that_it_bound_on_the_first_attempt() {
+        let agent = OscAgent::new("127.0.0.1".to_string(), 0);
+        let (listener, sender) = Listener::new();
+        agent.supervise(sender, listener.reporter(1)).await;
+
+        match listener.reports().first() {
+            Some(Report::Bound { address, after_failures }) => {
+                assert!(address.starts_with("127.0.0.1:"), "{address}");
+                assert_eq!(*after_failures, 0);
+            }
+            other => panic!("binding a free port was not reported: {other:?}"),
+        }
+    }
+
+    /// Always fail, with the same error, `turns` times; hang up on the last.
+    fn always_failing(
+        turns: Rc<Cell<usize>>,
+        stop_at: usize,
+        receiver: Rc<RefCell<Option<mpsc::Receiver<OscEvent>>>>,
+        kind: std::io::ErrorKind,
+    ) -> impl for<'b> FnMut(&'b mut [u8]) -> Pin<Box<dyn Future<Output = std::io::Result<usize>> + Send + 'b>>
+    {
+        move |buffer| {
+            turns.set(turns.get() + 1);
+            if turns.get() >= stop_at {
+                receiver.borrow_mut().take();
+            }
+            Box::pin(async move {
+                // Moving the buffer in is what ties this future to the lifetime
+                // the pump lends it; nothing is read from it on a failure.
+                let _ = &*buffer;
+                Err(std::io::Error::new(kind, "the socket said no"))
+            })
+        }
+    }
+
+    /// Fail `change_after` times with one error, then with a different one.
+    fn changing_failure(
+        turns: Rc<Cell<usize>>,
+        stop_at: usize,
+        receiver: Rc<RefCell<Option<mpsc::Receiver<OscEvent>>>>,
+    ) -> impl for<'b> FnMut(&'b mut [u8]) -> Pin<Box<dyn Future<Output = std::io::Result<usize>> + Send + 'b>>
+    {
+        move |buffer| {
+            let turn = turns.get() + 1;
+            turns.set(turn);
+            if turn >= stop_at {
+                receiver.borrow_mut().take();
+            }
+            let kind = if turn <= 5 {
+                std::io::ErrorKind::ConnectionReset
+            } else {
+                std::io::ErrorKind::WouldBlock
+            };
+            Box::pin(async move {
+                let _ = &*buffer;
+                Err(std::io::Error::new(kind, "the socket said no"))
+            })
+        }
+    }
+
+    /// Fail `fail_for` times, then hand over a real datagram every turn.
+    fn failing_then_delivering(
+        turns: Rc<Cell<usize>>,
+        packet: Vec<u8>,
+        fail_for: usize,
+        stop_at: usize,
+        receiver: Rc<RefCell<Option<mpsc::Receiver<OscEvent>>>>,
+    ) -> impl for<'b> FnMut(&'b mut [u8]) -> Pin<Box<dyn Future<Output = std::io::Result<usize>> + Send + 'b>>
+    {
+        move |buffer| {
+            let turn = turns.get() + 1;
+            turns.set(turn);
+            if turn >= stop_at {
+                receiver.borrow_mut().take();
+            }
+            let packet = packet.clone();
+            Box::pin(async move {
+                if turn <= fail_for {
+                    let _ = &*buffer;
+                    return Err(std::io::Error::new(
+                        std::io::ErrorKind::ConnectionReset,
+                        "the socket said no",
+                    ));
+                }
+                buffer[..packet.len()].copy_from_slice(&packet);
+                Ok(packet.len())
+            })
+        }
+    }
+
+    /// THE PLAN'S SECOND CLOSE CONDITION. Twenty consecutive receive failures
+    /// must not be twenty turns in no time and twenty lines in the log.
+    #[tokio::test(start_paused = true)]
+    async fn a_repeated_receive_error_is_paced_on_the_curve_and_printed_once() {
+        let agent = OscAgent::new("127.0.0.1".to_string(), 0);
+        let (listener, sender) = Listener::new();
+        let turns = Rc::new(Cell::new(0usize));
+        let mut report = listener.reporter(usize::MAX);
+        let began = tokio::time::Instant::now();
+
+        agent
+            .pump(
+                &sender,
+                always_failing(
+                    turns.clone(),
+                    20,
+                    listener.receiver.clone(),
+                    std::io::ErrorKind::ConnectionReset,
+                ),
+                &mut report,
+            )
+            .await;
+
+        assert_eq!(turns.get(), 20, "the pump stopped reading early");
+
+        // 250ms, 500, 1000, 2000, 4000, then the 5s ceiling fifteen times.
+        let elapsed = began.elapsed();
+        assert!(
+            elapsed >= Duration::from_secs(60),
+            "twenty failures took {elapsed:?} -- the loop is spinning, not pacing"
+        );
+
+        let spoken = listener
+            .reports()
+            .into_iter()
+            .filter(|r| matches!(r, Report::ReceiveFailed { .. }))
+            .count();
+        assert_eq!(
+            spoken, 1,
+            "twenty IDENTICAL failures produced {spoken} lines; the throttle is the whole point"
+        );
+    }
+
+    /// A failure that CHANGES is news, and it carries what the quiet stretch hid.
+    #[tokio::test(start_paused = true)]
+    async fn a_failure_that_changes_speaks_again_and_reports_what_it_suppressed() {
+        let agent = OscAgent::new("127.0.0.1".to_string(), 0);
+        let (listener, sender) = Listener::new();
+        let turns = Rc::new(Cell::new(0usize));
+        let receiver = listener.receiver.clone();
+        let mut report = listener.reporter(usize::MAX);
+
+        agent
+            .pump(&sender, changing_failure(turns.clone(), 8, receiver), &mut report)
+            .await;
+
+        let spoken: Vec<(String, u64)> = listener
+            .reports()
+            .into_iter()
+            .filter_map(|r| match r {
+                Report::ReceiveFailed { reason, suppressed, .. } => Some((reason, suppressed)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(spoken.len(), 2, "a changed error is news and was not reported: {spoken:?}");
+        assert_eq!(spoken[0].1, 0, "the first failure suppressed nothing");
+        assert_eq!(
+            spoken[1].1, 4,
+            "the four identical failures between the two lines were not counted: {spoken:?}"
+        );
+    }
+
+    /// A datagram after a run of failures resets the curve and says so.
+    #[tokio::test(start_paused = true)]
+    async fn a_datagram_after_a_run_of_failures_is_reported_as_a_recovery() {
+        let agent = OscAgent::new("127.0.0.1".to_string(), 0);
+        let (listener, sender) = Listener::new();
+        let turns = Rc::new(Cell::new(0usize));
+        let receiver = listener.receiver.clone();
+        let mut report = listener.reporter(usize::MAX);
+
+        let packet = rosc::encoder::encode(&message("/fader", vec![OscType::Float(0.5)]))
+            .expect("the test could not encode an OSC message");
+
+        agent
+            .pump(
+                &sender,
+                failing_then_delivering(turns.clone(), packet, 3, 5, receiver),
+                &mut report,
+            )
+            .await;
+
+        assert!(
+            listener
+                .reports()
+                .iter()
+                .any(|r| matches!(r, Report::ReceiveRecovered { after_failures: 3 })),
+            "three failures then a datagram was not reported as a recovery: {:?}",
+            listener.reports()
+        );
     }
 
     #[test]
