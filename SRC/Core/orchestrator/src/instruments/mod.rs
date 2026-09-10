@@ -466,6 +466,30 @@ fn group_key(axis: &str, itype: &str, resource: &str) -> String {
 /// distinguishes them (host + GPIB address), so the address tail rides along:
 /// `34401A_44-44-44-111_gpib7-4`. Ugly, and correct; a friendly name belongs in
 /// a user-editable alias map, not in the identity that panels are keyed on.
+///
+/// Correct for a bench instrument, and WRONG for anything holding a DHCP lease.
+/// A cast device's `resource` is its address, so a lease move mints a second
+/// slug and the console tree ends up with a live tab and a dead twin. Measured
+/// 2026-09-10 (PLAN-859.01): thirteen cast consoles, ten `write_topic`s, three
+/// pairs —
+///
+/// * `Video_Cast/Garage_TV` at `Chromecast_44-44-44-152` and `…-160`
+/// * `Speaker/Basement_speaker` at `Google_Home_Mini_44-44-44-160` and `…-165`
+/// * `Speaker_Group/WHOLE_SHABANG` at `Google_Cast_Group_44-44-44-164` and `…-165`
+///
+/// `44.44.44.160` is claimed by a television AND a loudspeaker, so at least one
+/// of those two consoles points at the wrong box. Probing that night: `.152` did
+/// not answer at all; `.160` (`20:df:b9:9e:cd:4b`) and `.164`
+/// (`54:60:09:d1:52:ee`) answered with 8008/8009/8443 open; `.165`
+/// (`30:c9:ab:9e:b6:e5`) answered ARP with every cast port shut.
+///
+/// The stable key exists and is already carried: `Discovery:ChromeCast` puts the
+/// mDNS `id` into `serial` (`sighting.serial(&cast_id)`), and
+/// `Chromecast/src/discovery.rs` already dedupes endpoints on it. It is not used
+/// here because `serial` is NOT universally an identity — this bench has eight
+/// 34401As all reporting `"0"` — so keying on it needs a per-family rule, not a
+/// swap. Whoever writes that rule must also retire the dead twins: this function
+/// only names a folder, and nothing prunes a slug that stopped being minted.
 fn device_slug(model: &str, resource: &str) -> String {
     let tail = resource.replace("TCPIP::", "").replace("::INSTR", "");
     let tail = Regex::new(r"[^A-Za-z0-9]+")
