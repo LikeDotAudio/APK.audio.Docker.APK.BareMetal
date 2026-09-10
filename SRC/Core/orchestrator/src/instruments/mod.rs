@@ -896,6 +896,8 @@ fn repeat_unit(
 /// how many identical channel strips they carry.
 fn build_group_panels(
     root: &Path,
+    // Written, where `root` is read — see `build_into`.
+    into: &Path,
     itype: &str,
     spec: &Value,
     tab: &str,
@@ -984,7 +986,7 @@ fn build_group_panels(
                 repeat_unit(root, itype, group, &members, station_id, &root_key, caps);
             let Some(document) = document else { continue };
 
-            let out_directory = out_root(root).join(tab).join(gname).join(&slug);
+            let out_directory = out_root(into).join(tab).join(gname).join(&slug);
             if out_directory.is_dir() {
                 let _ = std::fs::remove_dir_all(&out_directory);
             }
@@ -1076,6 +1078,17 @@ pub fn devices_from_stamps(root: &Path) -> Vec<Device> {
 /// delete it. A run against a checkout with no console tree is a mistake, not
 /// an instruction to empty one.
 pub fn rebuild_from_stamps(root: &Path) -> Result<(usize, usize), String> {
+    rebuild_from_stamps_into(root, root)
+}
+
+/// The same rebuild, writing somewhere else — `--rebuild-consoles-into <dir>`.
+///
+/// The stamps and the templates are read from `root`, which is the real
+/// checkout; every folder written and every folder PRUNED is under `into`. A
+/// rebuild whose only possible output was the tracked tree could not be
+/// measured without being believed first, and the empty-walk refusal below
+/// catches the total wipe and nothing smaller. PLAN-788.01.
+pub fn rebuild_from_stamps_into(root: &Path, into: &Path) -> Result<(usize, usize), String> {
     let devices = devices_from_stamps(root);
     if devices.is_empty() {
         return Err(format!(
@@ -1090,7 +1103,7 @@ pub fn rebuild_from_stamps(root: &Path) -> Result<(usize, usize), String> {
         "[instrument-gui] apkaudio-orchestrator v{} — rebuilding {recovered} device console(s) from {STAMP} stamps — no broker",
         env!("CARGO_PKG_VERSION")
     );
-    let (panels, built) = build(root, &devices);
+    let (panels, built) = build_into(root, into, &devices);
 
     // SAY IT WHEN A REBUILD LOST A DEVICE, because losing one is silent
     // otherwise and its consequence is a deletion. A stamped device whose
@@ -1106,7 +1119,7 @@ pub fn rebuild_from_stamps(root: &Path) -> Result<(usize, usize), String> {
     // `build` merges the bench roster, so `built` legitimately exceeds
     // `recovered` and a count comparison would report nothing. What matters is
     // which stamps stopped existing.
-    let survivors: BTreeSet<String> = devices_from_stamps(root)
+    let survivors: BTreeSet<String> = devices_from_stamps(into)
         .into_iter()
         .map(|d| d.resource)
         .collect();
@@ -1184,6 +1197,20 @@ fn prune(root: &Path, tree: &str, wanted: &BTreeSet<String>) {
 
 
 pub fn build(root: &Path, devices: &[Device]) -> (usize, usize) {
+    build_into(root, root, devices)
+}
+
+/// The same build, writing somewhere else.
+///
+/// `root` is READ — the templates, the manifests, the roster, the stamps.
+/// `into` is WRITTEN — the frame trees and the prune. They are the same
+/// directory in production and the whole point of the split is that they need
+/// not be: `--rebuild-consoles` had exactly one possible output, the checkout
+/// it was compiled out of, so the one command every console plan names under
+/// "how it is known to be done" could not be run by anybody unwilling to bet
+/// the tracked tree on it. `prune` DELETES. A rebuild that can be pointed at a
+/// scratch directory can be diffed before it is believed. PLAN-788.01.
+pub fn build_into(root: &Path, into: &Path, devices: &[Device]) -> (usize, usize) {
     // Build for the BENCH, not for the scan — see merge_roster. Only the VISA
     // half: the roster is a record of instruments, keyed by VISA resource, and
     // a discovered Cast speaker or Apple TV has no place in it. They still get
@@ -1246,7 +1273,7 @@ pub fn build(root: &Path, devices: &[Device]) -> (usize, usize) {
 
         let mut any = false;
         for (tree, rel) in &targets {
-            let out_directory = tree_root(root, tree).join(rel);
+            let out_directory = tree_root(into, tree).join(rel);
             // Rewrite rather than merge: a stale panel from a previous template
             // is worse than a missing one, and the folder is generated data.
             if out_directory.is_dir() {
@@ -1288,7 +1315,8 @@ pub fn build(root: &Path, devices: &[Device]) -> (usize, usize) {
             continue;
         }
         let tab = spec.get("tab").and_then(|t| t.as_str()).unwrap_or("");
-        let (gw, gb, gwanted) = build_group_panels(root, dtype, spec, tab, group_devices, &caps);
+        let (gw, gb, gwanted) =
+            build_group_panels(root, into, dtype, spec, tab, group_devices, &caps);
         written += gw;
         built += gb;
         // A group view gathers a BENCH — which modules share a mainframe, which
@@ -1312,7 +1340,7 @@ pub fn build(root: &Path, devices: &[Device]) -> (usize, usize) {
         println!("[instrument-gui] nothing discovered yet — keeping the panels already on disk");
     } else {
         for (tree, paths) in &wanted {
-            prune(root, tree, paths);
+            prune(into, tree, paths);
         }
     }
     (written, built)

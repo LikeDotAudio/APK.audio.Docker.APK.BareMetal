@@ -84,6 +84,11 @@ use axum::http::Method;
 /// filed under a stack.
 pub(crate) const CONTAINER_SPLIT: &str = "APK:DOCKERS";
 
+/// And the half of a stack that holds its sources. Every stack was cut into
+/// `SRC/` and `Docker/` on 2026-09-10; this is the half every tree below lives
+/// in. PLAN-788.01.
+pub(crate) const STACK_SOURCE: &str = "SRC";
+
 /// The tree that says a candidate is the repository: the front end this process
 /// serves, not a folder this crate happens to sit inside.
 const REPOSITORY_MARKER: &str = "APK:FrontEnd/Gui_Frames";
@@ -121,6 +126,22 @@ pub(crate) fn tree_in_root(root: &Path, tree: &str) -> Option<PathBuf> {
     // A TREE MAY BE A STACK ITSELF -- `APK:BareMetal` is not filed inside a
     // stack, it IS one -- so `/BareMetal` mounted a path no checkout has.
     stacks.insert(0, root.join(CONTAINER_SPLIT));
+    // AND THEN THE SPLIT INSIDE THE STACK. On 2026-09-10 every stack was cut
+    // into `<stack>/SRC/` and `<stack>/Docker/`, so the front end this walk is
+    // looking for moved from `APK:DOCKERS/APK:audio:WebPortal/APK:FrontEnd` to
+    // `APK:DOCKERS/APK:audio:WebPortal/SRC/APK:FrontEnd` and every candidate
+    // below stopped being a directory. `compiled_repository_root` then answered
+    // `None` for a checkout that is plainly here, which is a silent fall back
+    // onto the working directory in the binary and an outright refusal in the
+    // seven tests that read the real tree. Tried AFTER the stack itself so the
+    // image layout and a pre-split checkout still answer first.
+    stacks = stacks
+        .into_iter()
+        .flat_map(|stack| {
+            let src = stack.join(STACK_SOURCE);
+            [stack, src]
+        })
+        .collect();
     stacks.iter().map(|stack| joined(stack)).find(|candidate| candidate.is_dir())
 }
 
@@ -262,8 +283,19 @@ async fn main() {
     // `.generated-by-apkaudio` stamps beside the panels. PLAN-566.01.
     //
     // Before the broker is selected, deliberately: this run opens no socket.
-    if args.rebuild_consoles {
-        match instruments::rebuild_from_stamps(&root) {
+    //
+    // AND IT MAY BE POINTED SOMEWHERE ELSE. `--rebuild-consoles-into <dir>`
+    // reads this checkout and writes that one, so the rebuild can be diffed
+    // before it is believed — `prune` deletes, and until PLAN-788.01 the only
+    // directory this command could write was the tracked tree it was being run
+    // to measure.
+    if args.rebuild_consoles || args.rebuild_consoles_into.is_some() {
+        let into = args.rebuild_consoles_into.clone().unwrap_or_else(|| root.clone());
+        if into != root {
+            println!("📁 [CONSOLES] writing into {} — the checkout at {} is only read",
+                     into.display(), root.display());
+        }
+        match instruments::rebuild_from_stamps_into(&root, &into) {
             Ok((panels, built)) => {
                 println!("✅ [CONSOLES] rebuilt {built} device console(s), {panels} panel(s)");
             }

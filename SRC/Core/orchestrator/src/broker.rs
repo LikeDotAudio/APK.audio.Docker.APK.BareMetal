@@ -209,6 +209,15 @@ pub fn node_directory(root: &Path) -> PathBuf {
         root.join("APK:BareMetal"),
         root.join("APK_BareMetal"),
         root.join(crate::CONTAINER_SPLIT).join("APK:BareMetal"),
+        // AND THE HALF OF THE STACK THE CRATES ARE IN. Every stack was cut into
+        // `SRC/` and `Docker/` on 2026-09-10 and the module crates went with the
+        // sources, so the candidate above kept its name and lost the crates —
+        // which is exactly the case the header says loses to one that has them.
+        // Tried after it, so a pre-split checkout still answers first. There is
+        // no underscore-spelled twin of this line on purpose: a bench still
+        // holding the old NAME predates the split and cannot hold this SHAPE.
+        // PLAN-788.01.
+        root.join(crate::CONTAINER_SPLIT).join("APK:BareMetal").join(crate::STACK_SOURCE),
         root.join(crate::CONTAINER_SPLIT).join("APK_BareMetal"),
     ]
     .into_iter()
@@ -773,9 +782,15 @@ mod ini_reading_tests {
         std::fs::write(node.join("Protocol-mqtt/config.ini"), "[mqtt]\n").unwrap();
         assert_eq!(node_directory(&directory), node);
 
-        // The same tree one stack across, which is where a checkout keeps it.
+        // The same tree one stack across AND one level down, which is where a
+        // checkout keeps it since the stacks were cut into `SRC/` and `Docker/`.
+        // The fixture builds the shape the expectation names: it used to write
+        // the crate at the pre-split level and then assert the post-split
+        // answer, so it asked `node_directory` for a directory that holds no
+        // crates -- which is the one thing this test exists to refuse.
+        // PLAN-788.01.
         let split = scratch("node-dir-split");
-        let across = split.join("APK:DOCKERS/APK:BareMetal/Protocol-mqtt");
+        let across = split.join("APK:DOCKERS/APK:BareMetal/SRC/Protocol-mqtt");
         std::fs::create_dir_all(&across).unwrap();
         std::fs::write(across.join("config.ini"), "[mqtt]\n").unwrap();
         assert_eq!(node_directory(&split), split.join("APK:DOCKERS/APK:BareMetal/SRC"));

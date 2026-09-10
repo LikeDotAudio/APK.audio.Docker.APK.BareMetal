@@ -172,6 +172,26 @@ pub struct Args {
         help = "Rebuild Gui_Frames/7_Device_Consoles from the on-disk device stamps and exit — no broker."
     )]
     pub rebuild_consoles: bool,
+
+    /// Rebuild as above, but WRITE INTO THIS DIRECTORY instead of the checkout
+    /// this binary was compiled out of. Implies `--rebuild-consoles`.
+    ///
+    /// The stamps, the templates and the roster are still read from the real
+    /// tree; only the frame trees written — and the folders `prune` DELETES —
+    /// move. Until this existed the rebuild had exactly one possible output, so
+    /// the command every console plan names under "how it is known to be done"
+    /// could only be run by somebody willing to bet the tracked tree on the
+    /// answer, and the tree it would have written was the evidence for whether
+    /// to write it. Point this at a scratch copy and diff. PLAN-788.01.
+    ///
+    /// It is not a dry run of the READS: a rebuild still merges the bench
+    /// roster and still says which stamped devices did not survive.
+    #[arg(
+        long,
+        value_name = "DIR",
+        help = "Rebuild the console tree into DIR instead of the checkout, so the result can be diffed — implies --rebuild-consoles."
+    )]
+    pub rebuild_consoles_into: Option<std::path::PathBuf>,
 }
 
 /// Parse, and remember WHETHER THE OPERATOR SAID so.
@@ -263,5 +283,30 @@ mod public_first_flag_tests {
 
         let snapshot = Args::parse_from(["apkaudio-orchestrator", "--write-api-snapshot"]);
         assert!(!snapshot.rebuild_consoles, "--write-api-snapshot must not rebuild consoles");
+    }
+
+    /// And the rebuild can be pointed somewhere that is not the checkout.
+    ///
+    /// The flag carries a directory rather than being a bare `--dry-run`,
+    /// because the answer wanted is a TREE to diff and not a count: whether the
+    /// 55 folders recovered by the pre-repair generator round-trip under the
+    /// repaired template walk is a question only a written tree answers.
+    /// PLAN-788.01.
+    #[test]
+    fn the_console_rebuild_can_be_pointed_at_a_directory_that_is_not_the_checkout() {
+        let plain = Args::parse_from(["apkaudio-orchestrator"]);
+        assert!(plain.rebuild_consoles_into.is_none(), "a plain run writes no console tree anywhere");
+
+        let scratch = Args::parse_from([
+            "apkaudio-orchestrator", "--rebuild-consoles-into", "/tmp/apkaudio-console-scratch",
+        ]);
+        assert_eq!(
+            scratch.rebuild_consoles_into.as_deref(),
+            Some(std::path::Path::new("/tmp/apkaudio-console-scratch")),
+        );
+        assert!(
+            !scratch.write_api_snapshot,
+            "naming an output directory must not turn on the other generator",
+        );
     }
 }
