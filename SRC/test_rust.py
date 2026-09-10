@@ -16,20 +16,23 @@ fails cheapest first.
     test_rust.py --instrument T  one instrument class's SCPI schema
     test_rust.py --all           every standalone mode. Slow, opt-in
 
-Must not: be mistaken for the repository gate. `./.apk.scripts/check.sh` writes
-the boolean CI reads out of `APK:OS/system/validated.json`, and the one lane of
-it that calls this file — `baremetal-targets` — runs `--verify` and nothing
-else. Passing the whole of this file proves the suites below ran on this node
-and nothing more — which is exactly what you want to know before spending ten
-minutes in `docker build`, and is why this exists beside `build_container.py`.
+Must not: be mistaken for the repository gate. THERE IS NO REPOSITORY GATE. The
+lane runner that used to re-run these suites was deleted on 2026-09-10 and
+nothing replaced it: no CI job runs this file, no hook runs it, and the report
+it once wrote — `APK:DOCKERS/APK:audio:WebPortal/SRC/APK:OS/system/validated.json`,
+moved out of a top-level `APK:OS/` on 2026-09-03 — is now a dated artefact of
+the last run there will ever be, read by nothing. Passing the whole of this file
+proves the suites below ran on this node, and that is the ONLY place they are
+proved: an operator running it is the enforcement. Which is exactly what you
+want to know before spending ten minutes in `docker build`, and is why this
+exists beside `build_container.py`.
 
-Which gate covers which mode, so that "run by nothing" is never guessed at:
-`--verify` is `check.sh baremetal-targets`. `--cargo` and `--cargo-test` are
-covered STRICTLY MORE STRONGLY, per workspace, by three other lanes —
-`apkaudio-core` for `Core/`, `comprotocols` for the protocol workspace (both
-feature sets, not just `--all-features`), `komand-build` for komand — so no
-lane takes them from here, and that is a decision (PLAN-472.01) rather than an
-omission. `--all` and `--protocol`/`--instrument` stay operator modes.
+That makes the modes below operator modes, all of them, rather than the two
+tiers this header used to describe. `--verify` is the cheap structural pass and
+`--cargo` / `--cargo-test` the expensive ones; nothing outside this file decides
+which of them runs, so "run by nothing" is not a thing to guess at any more — it
+is the standing condition, and the reason to run the whole gate before a build
+rather than trusting that something upstream already did.
 
 Must not: keep a list of crates. `standalone_test.py` held one, `091bcc9f`
 renamed all 23 crates underneath it, and every protocol target then answered
