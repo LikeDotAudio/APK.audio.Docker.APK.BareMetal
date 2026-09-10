@@ -248,13 +248,6 @@
       "manufacturer": null
     },
     {
-      "resource": "",
-      "type": "Spectrum",
-      "model": "unknown",
-      "dev": 0,
-      "host": ""
-    },
-    {
       "resource": "TCPIP::44.44.44.160::INSTR",
       "type": "Generator",
       "model": "33210A",

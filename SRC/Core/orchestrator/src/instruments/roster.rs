@@ -468,6 +468,28 @@ pub(super) fn merge_roster(root: &Path, found: &[Device]) -> Vec<Device> {
             println!("[instrument-gui] roster row without resource/type/model — skipped");
             continue;
         };
+        // AN EMPTY RESOURCE IS ITS OWN FAULT, and it used to be invisible.
+        // A missing `resource` key is caught above; `"resource": ""` is not --
+        // it is a `&str`, so it passed, and `bench.json` carried
+        // `{"resource": "", "type": "Spectrum", "model": "unknown", "host": ""}`
+        // for long enough to grow a console: a tab for a spectrum analyser, at
+        // no address, with a Write topic nothing can be listening on because
+        // there is no instrument for an agent to bind. It is not an
+        // `addressable: false` row either -- that says "the record knows where
+        // this is and knows you cannot reach it", and this says nothing at all.
+        // `bench.json`'s own header rules it out: *the instruments this bench
+        // HAS*. PLAN-879.01.
+        //
+        // SKIPPED RATHER THAN REPAIRED, like every other bad row here: the
+        // roster is curated, and inventing an address for a row is how a
+        // console gets bound to the wrong box. The line says what to do.
+        if resource.is_empty() {
+            println!("[instrument-gui] roster row {dtype}/{model} names no resource at all — \
+                      skipped. A row with no address reaches nothing and its console's Write \
+                      topic has no listener; give it a VISA resource in bench.json or delete \
+                      the row. `addressable: false` is for a row whose address IS known.");
+            continue;
+        }
         listed.insert(resource.to_string());
         // Declared UNREACHABLE by the record — PLAN-2080.01, and see
         // `write_state`. Only `false` counts: a missing column and a `true` both

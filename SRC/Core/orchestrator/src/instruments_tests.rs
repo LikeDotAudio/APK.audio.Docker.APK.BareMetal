@@ -621,6 +621,53 @@ fn the_roster_keeps_a_bench_that_a_scan_missed() {
 }
 
 #[test]
+fn a_roster_row_with_no_address_is_refused_rather_than_carried() {
+    // THE ROW THAT GREW A CONSOLE. `bench.json` carried
+    // `{"resource": "", "type": "Spectrum", "model": "unknown", "host": ""}`
+    // and every check was blind to it: the resource gate matches VISA-shaped
+    // strings and an empty string is not one, and the inventory rule is "a row
+    // WITH an address declares a network". It built a tab for a spectrum
+    // analyser, model unknown, at no address, whose Write topic nothing could
+    // be listening on -- there is no instrument for an agent to bind.
+    // PLAN-879.01.
+    let temporary = std::env::temp_dir()
+        .join(format!("oa-roster-empty-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&temporary);
+    std::fs::create_dir_all(temporary.join("APK:BareMetal/Protocol-mqtt")).unwrap();
+    std::fs::write(temporary.join("APK:BareMetal/Protocol-mqtt/config.ini"), "[mqtt]\n").unwrap();
+    std::fs::create_dir_all(temporary.join("APK:BareMetal/Core/Database")).unwrap();
+    std::fs::write(
+        roster_path(&temporary),
+        serde_json::to_string_pretty(&json!({
+            "schemaVersion": 1,
+            "devices": [
+                {"resource": "TCPIP::1.1.1.1::gpib7,4::INSTR", "type": "DMM",
+                 "model": "34401A", "dev": 0},
+                // No address, no host. Not the same thing as `addressable:
+                // false`, which says the address is known and unreachable.
+                {"resource": "", "type": "Spectrum", "model": "unknown",
+                 "dev": 0, "host": ""},
+            ]
+        })).unwrap(),
+    ).unwrap();
+
+    let merged = merge_roster(&temporary, &[]);
+
+    assert_eq!(merged.len(), 1, "the addressless row must not become a device");
+    assert!(merged.iter().all(|d| !d.resource.is_empty()));
+    assert!(merged.iter().all(|d| d.model != "unknown"),
+            "a console was about to be built for an instrument at no address");
+
+    // AND THE MEASURING ROW BESIDE IT IS UNTOUCHED. A gate that drops the bad
+    // row by dropping the pass is not a gate, it is an outage.
+    let kept = &merged[0];
+    assert_eq!(kept.model, "34401A");
+    assert!(kept.write_topic.ends_with("/Dev0/Write"));
+
+    let _ = std::fs::remove_dir_all(&temporary);
+}
+
+#[test]
 fn the_route_table_becomes_the_networks_this_host_is_on() {
     // A fixture `/proc/net/route`, byte-for-byte as the kernel prints it on a
     // little-endian host: the address fields are network byte order read back
