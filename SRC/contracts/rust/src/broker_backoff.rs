@@ -78,6 +78,17 @@ pub const REFUSAL_CEILING: Duration = Duration::from_secs(60);
 /// producing none.
 pub const REFUSAL_SPEAK_EVERY: Duration = Duration::from_secs(60);
 
+/// How often a persisting TRANSIENT failure is allowed to speak.
+///
+/// The same minute the refusal axis gets, and reached a different way. A
+/// refusal's own wait grows to `REFUSAL_CEILING` (60 s), so `wait >=
+/// REFUSAL_SPEAK_EVERY` IS "about once a minute" up there. The transient
+/// ceiling is 5 s, so that test can never be true on this curve — it is why
+/// the transient axis said nothing at all rather than saying it slowly. The
+/// waits are accumulated instead, and the line comes when a minute of them has
+/// gone by, wherever on the curve that happens to be. PLAN-1118.01.
+pub const TRANSIENT_SPEAK_EVERY: Duration = Duration::from_secs(60);
+
 /// The paced retry state for ONE connection.
 ///
 /// Deliberately not `Copy` and deliberately owned by the loop that drives the
@@ -90,6 +101,15 @@ pub struct Backoff {
     /// Failures suppressed since the last time this backoff spoke. Reported in
     /// the next line it prints, so a quiet log still carries the true count.
     suppressed: u64,
+    /// Paced waiting accumulated on the TRANSIENT curve since it last spoke.
+    ///
+    /// A clock, kept without one. This module takes no `Instant` on purpose —
+    /// it is pure, so a test can drive a six-hour outage in a microsecond — and
+    /// the waits it hands out are the only measure of elapsed time it is
+    /// entitled to. They are also the right one: what matters is how long the
+    /// caller has been quiet, and the caller is quiet for exactly as long as
+    /// this module told it to be. PLAN-1118.01.
+    transient_since_spoke: Duration,
 }
 
 impl Default for Backoff {
@@ -100,7 +120,12 @@ impl Default for Backoff {
 
 impl Backoff {
     pub fn new() -> Self {
-        Self { consecutive_refusals: 0, consecutive_transients: 0, suppressed: 0 }
+        Self {
+            consecutive_refusals: 0,
+            consecutive_transients: 0,
+            suppressed: 0,
+            transient_since_spoke: Duration::ZERO,
+        }
     }
 
     /// A packet moved. The connection works, so every curve resets.
@@ -113,6 +138,7 @@ impl Backoff {
         self.consecutive_refusals = 0;
         self.consecutive_transients = 0;
         self.suppressed = 0;
+        self.transient_since_spoke = Duration::ZERO;
     }
 
     /// A connect attempt failed. Returns how long to wait before letting the
@@ -135,19 +161,47 @@ impl Backoff {
                 Retry {
                     wait,
                     should_speak: true,
+                    suppressed,
                     message: Some(refusal_message(self.consecutive_refusals, suppressed, wait)),
                 }
             } else {
                 self.suppressed = self.suppressed.saturating_add(1);
-                Retry { wait, should_speak: false, message: None }
+                Retry { wait, should_speak: false, suppressed: 0, message: None }
             }
         } else {
             self.consecutive_refusals = 0;
             self.consecutive_transients = self.consecutive_transients.saturating_add(1);
             let wait = exponential(TRANSIENT_FIRST, TRANSIENT_CEILING, self.consecutive_transients);
-            // A broker being down is ordinary and is not this module's news to
-            // report; the agent's own logging already says it is not connected.
-            Retry { wait, should_speak: false, message: None }
+            self.transient_since_spoke = self.transient_since_spoke.saturating_add(wait);
+            // SPEAK ON A SCHEDULE HERE TOO. This arm used to return
+            // `should_speak: false` unconditionally, with the reason that "a
+            // broker being down is ordinary and the agent's own logging already
+            // says it is not connected". That was true of the MQTT drain loops
+            // that were the only callers when it was written, and false of
+            // every async agent added since: they say what the reason IS and
+            // then let this module decide when to repeat it, and on this axis
+            // the decision was permanently no. So a peer that keeps ending
+            // sessions the same way, a MIDI port list that stays empty, and a
+            // `recv_from` that keeps failing each printed one line and then
+            // nothing, for ever — and a bench quietly broken for six hours read
+            // exactly like a bench that had been fine for six hours.
+            //
+            // `message` STAYS `None`, and that is not an oversight. The only
+            // sentence this module owns names `.rig/broker.env` and two MQTT
+            // credential variables, which is a lie in a UDP listener and in a
+            // port enumerator. The caller has the true reason; what it lacked
+            // was permission to repeat it, and `suppressed` to say how many it
+            // stands for. PLAN-1118.01.
+            let speak = self.consecutive_transients == 1
+                || self.transient_since_spoke >= TRANSIENT_SPEAK_EVERY;
+            if speak {
+                self.transient_since_spoke = Duration::ZERO;
+                let suppressed = std::mem::take(&mut self.suppressed);
+                Retry { wait, should_speak: true, suppressed, message: None }
+            } else {
+                self.suppressed = self.suppressed.saturating_add(1);
+                Retry { wait, should_speak: false, suppressed: 0, message: None }
+            }
         }
     }
 
@@ -173,12 +227,24 @@ pub struct Retry {
     /// schedule was `message.is_some()`, i.e. every such caller read a field
     /// for a meaning it does not carry.
     ///
-    /// False on the transient curve, always: a broker or a peer being down is
-    /// ordinary and is not this module's news to report.
+    /// True on BOTH curves now. It used to be false on the transient one
+    /// always, which meant a transient condition that never changed was
+    /// reported exactly once and then never again — see the transient arm of
+    /// [`Backoff::on_failure`]. PLAN-1118.01.
     pub should_speak: bool,
-    /// Print this, if present. Absent means the failure was throttled, not
-    /// that it did not happen. Only ever present when
-    /// [`should_speak`](Self::should_speak) is true.
+    /// How many identical failures this report stands for, beyond itself.
+    ///
+    /// Zero when this failure was throttled (there is no line to carry a
+    /// count), and zero on a line that follows another line. Non-zero only on
+    /// the line that ends a quiet stretch, where it is the whole point: a
+    /// caller printing one sentence a minute is otherwise indistinguishable
+    /// from a caller failing once a minute. [`suppressed_note`](Self::suppressed_note)
+    /// renders it. PLAN-1118.01.
+    pub suppressed: u64,
+    /// Print this, if present. Absent means the failure was throttled, OR that
+    /// the failure is on the transient curve, where this module has no
+    /// truthful sentence to offer — not that it did not happen. Only ever
+    /// present when [`should_speak`](Self::should_speak) is true.
     pub message: Option<String>,
 }
 
@@ -205,6 +271,20 @@ impl Retry {
             *last_reason = Some(reason.to_string());
         }
         self.should_speak || changed
+    }
+
+    /// The suppressed count as a clause to hang off a caller's own sentence, or
+    /// `""` when there is nothing to report.
+    ///
+    /// Here rather than at each call site so the three agents that use the
+    /// transient curve cannot word the same fact three ways — the reason
+    /// [`is_news`](Self::is_news) is here too. PLAN-1118.01.
+    pub fn suppressed_note(&self) -> String {
+        if self.suppressed == 0 {
+            String::new()
+        } else {
+            format!(" ({} identical since the last line)", self.suppressed)
+        }
     }
 }
 
@@ -476,12 +556,75 @@ mod tests {
         assert_eq!(quiet.should_speak, quiet.message.is_some());
     }
 
+    /// THE PLAN'S CLOSE CONDITION. A transient that persists across a minute of
+    /// the paced curve gets a second line, and it says how many it stands for.
+    ///
+    /// This test used to be `a_transient_failure_never_claims_the_floor` and
+    /// asserted `!should_speak` twenty times in a row — the behaviour
+    /// PLAN-1118.01 exists to overturn. One line and then silence for ever is
+    /// how a bench broken for six hours reads exactly like a bench that has
+    /// been fine for six hours.
     #[test]
-    fn a_transient_failure_never_claims_the_floor() {
+    fn a_transient_that_persists_across_a_minute_speaks_again_and_says_how_many() {
         let mut backoff = Backoff::new();
-        for _ in 0..20 {
-            assert!(!backoff.on_failure(false).should_speak);
+
+        let first = backoff.on_failure(false);
+        assert!(first.should_speak, "the first transient is the one that speaks");
+        assert_eq!(first.suppressed, 0, "nothing has been swallowed yet");
+
+        // Walk the curve until it speaks again, accumulating what it told the
+        // caller to wait — the same clock the module itself keeps.
+        let mut waited = Duration::ZERO;
+        let mut quiet = 0u64;
+        let second = loop {
+            let retry = backoff.on_failure(false);
+            waited = waited.saturating_add(retry.wait);
+            if retry.should_speak {
+                break retry;
+            }
+            quiet += 1;
+            assert_eq!(retry.suppressed, 0, "a throttled failure carries no line to count on");
+            assert!(waited < Duration::from_secs(120), "it never spoke again: {waited:?}");
+        };
+
+        assert!(waited >= TRANSIENT_SPEAK_EVERY,
+                "it spoke early — after only {waited:?} of paced waiting");
+        assert_eq!(second.suppressed, quiet,
+                   "the second line does not stand for the failures it swallowed");
+        assert!(second.suppressed > 0);
+        assert_eq!(second.suppressed_note(),
+                   format!(" ({quiet} identical since the last line)"));
+
+        // And the third stretch starts over rather than inheriting the count.
+        let third = backoff.on_failure(false);
+        assert!(!third.should_speak, "the quiet stretch restarts after a line");
+        assert_eq!(third.suppressed, 0);
+    }
+
+    /// The transient axis still offers no SENTENCE, only a schedule.
+    ///
+    /// `message` names `.rig/broker.env` and two MQTT credential variables,
+    /// which is a lie in a UDP listener and in a MIDI port enumerator. The
+    /// caller owns the reason; this module owns when it may be repeated.
+    #[test]
+    fn a_transient_failure_is_given_a_schedule_and_never_a_broker_sentence() {
+        let mut backoff = Backoff::new();
+        for _ in 0..40 {
+            assert!(backoff.on_failure(false).message.is_none());
         }
+    }
+
+    /// A success in the middle of an outage clears the quiet stretch too, so
+    /// the next failure is a first failure and speaks.
+    #[test]
+    fn a_success_restarts_the_transient_quiet_stretch() {
+        let mut backoff = Backoff::new();
+        for _ in 0..6 {
+            backoff.on_failure(false);
+        }
+        backoff.on_success();
+        assert!(backoff.on_failure(false).should_speak,
+                "after a success the next transient is a new fault and says so");
     }
 
     #[test]

@@ -673,10 +673,17 @@ mod tests {
         }
     }
 
-    /// THE PLAN'S SECOND CLOSE CONDITION. Twenty consecutive receive failures
-    /// must not be twenty turns in no time and twenty lines in the log.
+    /// Twenty consecutive receive failures must not be twenty turns in no time
+    /// and twenty lines in the log — and must not be ONE line either.
+    ///
+    /// This asserted exactly one line until PLAN-1118.01, which is the defect
+    /// that plan is about: a `recv_from` that keeps failing printed once and
+    /// then nothing, for ever, while `suppressed` counted up and was never
+    /// emitted because the only thing that flushed it was a CHANGE of reason
+    /// that never came. `broker_backoff` now speaks on the transient curve on a
+    /// schedule as well, so the count gets out — nothing in this file changed.
     #[tokio::test(start_paused = true)]
-    async fn a_repeated_receive_error_is_paced_on_the_curve_and_printed_once() {
+    async fn a_repeated_receive_error_is_paced_and_says_what_the_quiet_stretch_hid() {
         let agent = OscAgent::new("127.0.0.1".to_string(), 0);
         let (listener, sender) = Listener::new();
         let turns = Rc::new(Cell::new(0usize));
@@ -705,15 +712,27 @@ mod tests {
             "twenty failures took {elapsed:?} -- the loop is spinning, not pacing"
         );
 
-        let spoken = listener
+        let spoken: Vec<(String, u64)> = listener
             .reports()
             .into_iter()
-            .filter(|r| matches!(r, Report::ReceiveFailed { .. }))
-            .count();
+            .filter_map(|r| match r {
+                Report::ReceiveFailed { reason, suppressed, .. } => Some((reason, suppressed)),
+                _ => None,
+            })
+            .collect();
+
+        // The first failure, then one more when a minute of paced waiting has
+        // gone by: 500ms + 1s + 2s + 4s then the 5s ceiling eleven times is
+        // 62.5s, so the sixteenth call is the one that speaks and it stands for
+        // the fourteen between. The last four are swallowed and the loop ends
+        // before another minute is up.
         assert_eq!(
-            spoken, 1,
-            "twenty IDENTICAL failures produced {spoken} lines; the throttle is the whole point"
+            spoken.len(), 2,
+            "twenty identical failures produced {} lines; one is silence, twenty is a flood",
+            spoken.len()
         );
+        assert_eq!(spoken[0].1, 0, "the first failure suppressed nothing");
+        assert_eq!(spoken[1].1, 14, "the second line does not say what it stands for");
     }
 
     /// A failure that CHANGES is news, and it carries what the quiet stretch hid.
