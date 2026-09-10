@@ -371,6 +371,56 @@ def _scan_for_binary(binary_path):
     return ProcScan(available=True, running=running, opaque=opaque)
 
 
+# HOW LONG TO WAIT BEFORE RE-TAKING AN OPAQUE SET.
+#
+# A SINGLE /proc WALK CANNOT TELL A TRANSIENT FROM A RESIDENT — PLAN-756.01.
+# Measured on this bench 2026-09-07: `opaque=[969359, 3403157]`. The second is
+# the live orchestrator, which is the whole point of the refusal. The first was
+# ALREADY GONE by the time it was looked up — no `/proc/969359` seconds later —
+# and thirteen agent sessions run against this one checkout, so a sibling's
+# build or a sibling's rig-up fits. The launcher was therefore refusing every
+# launch here and printing a dead pid as something to go and identify, with the
+# advice `sudo readlink /proc/<pid>/exe`, which for a transient answers nothing.
+#
+# Half a second because it is long enough for a build step's child to have
+# exited and short enough that it is not felt in front of a launch that is about
+# to spend minutes in cargo. It is paid ONLY when the first scan came back
+# opaque, which on a clean bench is never.
+OPAQUE_SETTLE_S = 0.5
+
+
+def _settle_opaque(binary_path, first_opaque):
+    """Re-take an opaque set after a pause. `(still, vanished, second)`.
+
+    THIS NEVER WIDENS WHAT MAY BE SIGNALLED, which is the property that makes it
+    safe to do at all. An opaque pid is still never signalled; intersecting two
+    scans can only make the opaque set SMALLER, so the worst case is a process
+    that started between the two walks and is missed this launch — and it will
+    be a resident by the next one, which is exactly what a transient is not.
+
+    `_could_be()` is untouched, deliberately. Its over-report is what stops a
+    second checkout's orchestrator being killed on a shared `comm`; narrowing it
+    to fix a transient would re-open the under-match of 2026-08-30.
+    """
+    time.sleep(OPAQUE_SETTLE_S)
+    second = _scan_for_binary(binary_path)
+    if not second.available:
+        # /proc stopped being readable between the two walks. Nothing has been
+        # learned, so nothing is dropped: the first answer stands.
+        return list(first_opaque), [], second
+    live = set(second.opaque)
+    still, vanished = [], []
+    for pid in first_opaque:
+        if pid in live:
+            still.append(pid)
+        elif not os.path.isdir(os.path.join("/proc", str(pid))):
+            vanished.append(pid)
+        # Else it is still on this host and is no longer opaque — the kernel
+        # answered this time. `second` has already sorted it into `running` or
+        # into neither, and `second` is what the caller goes on to use.
+    return still, vanished, second
+
+
 def clear_stale(binary_path, service, log):
     """Clears leftover processes running `binary_path`. True when it is safe to launch.
 
@@ -397,20 +447,46 @@ def clear_stale(binary_path, service, log):
         return False
 
     if scan.opaque:
-        log("STALE_CLEAR_BLIND", {
-            "service": service,
-            "binary": os.path.realpath(binary_path),
-            "pids": scan.opaque,
-            "message": "the kernel refused /proc/<pid>/exe for a process that "
-                       "matches this binary's name and runs as this user — it "
-                       "is non-dumpable, which is what granting it "
-                       "cap_net_raw does. It is NOT signalled, because that "
-                       "name is shared with any other checkout's copy. "
-                       "Identify it with:  sudo readlink /proc/<pid>/exe  "
-                       "then kill it, or re-run with --force-launch to launch "
-                       "anyway and accept the port conflict.",
-        })
-        return False
+        # THE REFUSAL IS RE-TAKEN BEFORE IT IS REPORTED — PLAN-756.01. See
+        # `_settle_opaque`: a pid that was opaque once and is gone half a second
+        # later was never something an operator could go and identify.
+        still, vanished, second = _settle_opaque(binary_path, scan.opaque)
+        if second.available:
+            scan = second._replace(opaque=still)
+        if vanished:
+            # Reported, not silent. A transient that answers to this binary's
+            # `comm` as this user is worth knowing about even though it no
+            # longer blocks anything — and it is the thing the refusal below
+            # used to list beside a live pid, under advice that could not work.
+            log("STALE_CLEAR_TRANSIENT", {
+                "service": service,
+                "binary": os.path.realpath(binary_path),
+                "pids": vanished,
+                "message": "these pids matched this binary's name and user on "
+                           "the first /proc walk and had exited by the second "
+                           f"({OPAQUE_SETTLE_S}s later). They are NOT holding "
+                           "anything and there is nothing to identify — "
+                           "/proc/<pid> is already gone. Thirteen sessions "
+                           "share this checkout; a sibling's build or rig-up "
+                           "looks exactly like this.",
+            })
+        if still:
+            log("STALE_CLEAR_BLIND", {
+                "service": service,
+                "binary": os.path.realpath(binary_path),
+                "pids": still,
+                "vanished": vanished,
+                "message": "the kernel refused /proc/<pid>/exe for a process that "
+                           "matches this binary's name and runs as this user — it "
+                           "is non-dumpable, which is what granting it "
+                           "cap_net_raw does. It is NOT signalled, because that "
+                           "name is shared with any other checkout's copy. "
+                           "Every pid listed was still up when this was printed. "
+                           "Identify it with:  sudo readlink /proc/<pid>/exe  "
+                           "then kill it, or re-run with --force-launch to launch "
+                           "anyway and accept the port conflict.",
+            })
+            return False
 
     if not scan.running:
         # Nothing matched. The ordinary first launch.

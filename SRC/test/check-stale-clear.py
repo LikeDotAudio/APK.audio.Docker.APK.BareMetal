@@ -28,6 +28,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 from pathlib import Path
 
 # `rust.py` became `Baremetal:Manager/cargo_workspace.py` on 2026-09-04. The
@@ -72,6 +73,25 @@ def spawn(binary, dumpable, relative=False):
     if p.stdout.readline().strip() != "up":
         raise SystemExit(f"child under {binary} never came up")
     return p
+
+
+def kill_after(proc, delay):
+    """SIGKILL and REAP `proc` after `delay` seconds, from a background thread.
+
+    Reaping matters as much as killing: a zombie still has a `/proc/<pid>`
+    directory, so an unreaped child would look resident to the very check this
+    is here to exercise.
+    """
+    def go():
+        try:
+            proc.send_signal(signal.SIGKILL)
+            proc.wait()
+        except OSError:
+            pass
+    timer = threading.Timer(delay, go)
+    timer.daemon = True
+    timer.start()
+    return timer
 
 
 def readable(pid):
@@ -177,6 +197,59 @@ try:
               for e, d in logged), str(logged))
     check("and does not also claim a clear",
           not any(e == "STALE_CLEARED" for e, d in logged), str(logged))
+
+    # --- A TRANSIENT: opaque on the first walk, GONE by the report ----------
+    #
+    # PLAN-756.01. Measured on this bench 2026-09-07: `opaque=[969359,
+    # 3403157]`. The second is the live orchestrator and is the point of the
+    # refusal; the first had no `/proc` entry at all seconds later. Thirteen
+    # sessions share this checkout, so a sibling's build or rig-up answers to
+    # `comm` as this user for a moment and is then gone. The launcher refused
+    # every launch on that, permanently, and printed a dead pid under the advice
+    # `sudo readlink /proc/<pid>/exe`, which for a transient answers nothing.
+    #
+    # THE FIXTURE IS THE REAL MECHANISM, not a stubbed clock: a genuine
+    # non-dumpable child, SIGKILLed and reaped from a timer during the settle
+    # window `clear_stale` now pauses for. 0.1s against `OPAQUE_SETTLE_S` leaves
+    # the first walk far in front of the kill and the second walk far behind it.
+    #
+    # `theirs` and not `ours`, so this case is the transient ALONE — `blind` is
+    # still up under `ours`, and the point here is that a transient by itself no
+    # longer refuses anything. The bystander is not spawned until further down.
+    ghost = spawn(theirs, dumpable=False)
+    ghost_pid = ghost.pid
+    kill_after(ghost, 0.1)
+    logged.clear()
+    check("a pid that exits during the check does not refuse the launch by itself",
+          rust.clear_stale(theirs, "apkaudio-komand", log) is True,
+          str(logged))
+    check("and it does not reach the log as a live candidate",
+          not any(e == "STALE_CLEAR_BLIND" for e, d in logged), str(logged))
+    check("and it is reported as the transient it was, by pid",
+          any(e == "STALE_CLEAR_TRANSIENT" and ghost_pid in d.get("pids", [])
+              for e, d in logged), str(logged))
+    check("and the pid it named really is gone",
+          not os.path.isdir(f"/proc/{ghost_pid}"))
+
+    # --- and a transient BESIDE a resident: the bench's actual case ----------
+    #
+    # This is `opaque=[969359, 3403157]` reproduced. The refusal is still taken,
+    # because the live one is still there and is still unidentifiable — nothing
+    # here widens what may be signalled — but the pid list an operator is told to
+    # go and look up now contains only pids that were up when it was printed.
+    ghost2 = spawn(ours, dumpable=False)
+    ghost2_pid = ghost2.pid
+    kill_after(ghost2, 0.1)
+    logged.clear()
+    check("a resident refused pid still refuses, with a transient beside it",
+          rust.clear_stale(ours, "apkaudio-orchestrator", log) is False, str(logged))
+    blind_entry = next((d for e, d in logged if e == "STALE_CLEAR_BLIND"), None)
+    check("and the refusal names ONLY the pid that is still up",
+          blind_entry is not None and blind_entry.get("pids") == [blind.pid],
+          f"{blind_entry} — expected pids=[{blind.pid}], not the dead {ghost2_pid}")
+    check("and the transient is labelled rather than listed beside it",
+          blind_entry is not None and ghost2_pid in blind_entry.get("vanished", []),
+          str(blind_entry))
 
     # --- THE CALLER, which is the only place a refusal can be honoured -------
     #
