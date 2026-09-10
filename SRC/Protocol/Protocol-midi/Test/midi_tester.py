@@ -10,19 +10,67 @@ import os
 import time
 import argparse
 
-# Locate APK:DOCKERS/APK:BareMetal/ (which holds the Core package with the compiled oaRustCore)
-# relative to this file rather than an absolute path. This file is
-# APK:DOCKERS/APK:BareMetal/SRC/Protocol/Protocol-midi/Test/, so APK:DOCKERS/APK:BareMetal/ is three
-# parents up. PLAN-910.03 owns the rest of this comment -- the count is right today and the
-# `except ImportError: pass` below would not say so if it stopped being.
+# THE NODE ROOT IS FOUND, NOT COUNTED, for the reason `Protocol-RS232/SERIAL.py`
+# spells out above its own `_node_root()`: this crate has moved three times, a
+# hard-coded parent count was wrong after two of them, and it SAID NOTHING
+# either time -- `sys.path.insert` of a directory that is not there does not
+# raise, it just adds a path nothing is under.
+#
+# THE COUNT WAS WRONG WHEN THIS WAS WRITTEN, and in the direction that hides it.
+# The comment here said `APK:DOCKERS/APK:BareMetal/` was three parents up and
+# held `Core/`. Three parents up is `APK:DOCKERS/APK:BareMetal/SRC/`, which is a
+# different directory that ALSO holds a `Core/` -- so the insert was right and
+# the sentence explaining it was wrong, which is the worst version of this
+# defect: the next person to move this file recounts against the sentence.
+# PLAN-910.03; PLAN-861.02 swept the dead `backend/` level out of it and left
+# the arithmetic as it found it.
+#
+# The markers are `Cargo.toml` beside `contracts/` -- the workspace root and the
+# shared-types crate, the two things a group folder never carries -- so this
+# finds `SRC/` at whatever depth this crate sits tomorrow. Bounded at five
+# levels so a copy of this file dropped outside the node fails as a missing
+# engine rather than climbing to `/`.
 from pathlib import Path as _Path
-sys.path.insert(0, str(_Path(__file__).resolve().parents[3]))
-try:
-    from Core import oaRustCore
-    # Or specifically
-    import oamidiengine_rs
-except ImportError:
-    pass # Will handle gracefully below
+
+
+def _node_root(start):
+    directory = start
+    for _ in range(5):
+        parent = directory.parent
+        if parent == directory:
+            break
+        directory = parent
+        if (directory / "Cargo.toml").is_file() and (directory / "contracts").is_dir():
+            return directory
+    # Not found: the pre-2026-09-10 meaning, so a node this cannot recognise
+    # fails exactly the way it always did rather than in some new place.
+    return start.parents[3]
+
+
+_NODE_ROOT = _node_root(_Path(__file__).resolve())
+sys.path.insert(0, str(_NODE_ROOT))
+
+# WHY THIS PRINTS INSTEAD OF PASSING. `except ImportError: pass  # Will handle
+# gracefully below` is what turned a wrong path into a quiet no-op: the two
+# imports are separate facts and one `pass` covered both, so a missing engine
+# and a missing `Core` were the same silence. They are reported separately now,
+# on STDERR -- every consumer of this script reads stdout, and the outcome, the
+# listing and the exit code are all unchanged by a note on the other stream.
+#
+# `Core.oaRustCore` IS EXPECTED TO MISS ON A SOURCE CHECKOUT and that is not a
+# fault: it is the compiled extension the APK:BareMetal image builds, nothing in
+# this file uses it, and `main()` needs only `oamidiengine_rs`. It is imported
+# for the same reason it always was -- to fail here, where the path can be
+# named, rather than somewhere with less to say.
+for _module, _importer in (
+    ("Core.oaRustCore", lambda: __import__("Core.oaRustCore", fromlist=["oaRustCore"])),
+    ("oamidiengine_rs", lambda: __import__("oamidiengine_rs")),
+):
+    try:
+        _importer()
+    except ImportError as _err:
+        print(f"\u2139 [MIDI] {_module} is not importable from {_NODE_ROOT}: {_err}",
+              file=sys.stderr)
 
 # Inline comment: Logic for main
 def main():
