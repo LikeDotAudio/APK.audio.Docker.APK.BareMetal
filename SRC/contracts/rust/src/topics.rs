@@ -491,6 +491,51 @@ pub fn protocols_wildcard() -> String {
     format!("{ROOT}/System/Protocols/#")
 }
 
+/// The leaf that separates a device's ADDRESS from the verb pressed on it:
+/// `.../Device/{category}/{device}/Control/{verb}`.
+///
+/// THIS STRING WAS AGREED BY FOUR LITERALS AND HELD BY NOTHING. Fourteen device
+/// consoles publish onto that shape; `Discovery:ChromeCast/src/control.rs` and
+/// `Discovery:AppleTV/src/control.rs` each arrived at `["Control", verb]`
+/// independently, and `instruments/panel_template.rs::bind_control` writes
+/// `{base}/Control/{verb}` a third time. `protocols()` builds the ROOT and takes
+/// a free `&[&str]` tail, so the contract had no opinion at all about the part
+/// every one of them depends on. PLAN-914.01.
+pub const DEVICE_CONTROL_LEAF: &str = "Control";
+
+/// A press on one device's own agent:
+/// `System/Protocols/{proto}/Device/{category}/{device}/Control/{verb}`.
+///
+/// Built on `protocols()` rather than beside it, so the root stays declared in
+/// one place and a segment carrying `/`, `+` or `#` is a `TopicError` HERE —
+/// at the moment the topic is composed — rather than a publish into a level
+/// nobody subscribed to. That is the whole gain over the free tail: a category
+/// with a slash in it used to build a longer topic and fail silently.
+pub fn device_control(
+    proto: &str,
+    category: &str,
+    device: &str,
+    verb: &str,
+) -> Result<String, TopicError> {
+    protocols(proto, &["Device", category, device, DEVICE_CONTROL_LEAF, verb])
+}
+
+/// What an agent subscribes to for ONE device: every verb, and nothing else.
+///
+/// `#` and not `+`, because a verb is the last segment today and a deeper one
+/// tomorrow should still reach the agent that owns the device rather than
+/// falling into the silent `_ => {}` arm PLAN-857.01 is about.
+pub fn device_control_wildcard(
+    proto: &str,
+    category: &str,
+    device: &str,
+) -> Result<String, TopicError> {
+    Ok(format!(
+        "{}/#",
+        protocols(proto, &["Device", category, device, DEVICE_CONTROL_LEAF])?
+    ))
+}
+
 /// A scan's narration leaf: `System/Protocols/{proto}/Scan/Log`.
 ///
 /// Its own builder, and its own family, for its retain class alone. `Scan/State`
@@ -1054,4 +1099,60 @@ fn normalize_part(raw: &str) -> String {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod device_control_tests {
+    use super::*;
+
+    /// The shape fourteen consoles and two agents already depend on, now
+    /// composed in one place instead of spelled in four. PLAN-914.01.
+    #[test]
+    fn a_press_addresses_one_device_own_agent() {
+        assert_eq!(
+            device_control("chromecast", "Video_Cast", "Living_Room", "Volume").unwrap(),
+            "APK.audio/System/Protocols/chromecast/Device/Video_Cast/Living_Room/Control/Volume"
+        );
+        assert_eq!(
+            device_control("appletv", "Video", "Apple_TV_HD__4th_gen__44-44-44-150", "Play").unwrap(),
+            "APK.audio/System/Protocols/appletv/Device/Video/Apple_TV_HD__4th_gen__44-44-44-150/Control/Play"
+        );
+    }
+
+    /// THE GAIN OVER THE FREE TAIL. `protocols()` takes `&[&str]` and validates
+    /// each segment, but nothing made the caller pass four of them in this
+    /// order — a category carrying a separator used to build a longer topic and
+    /// fail by being subscribed to by nobody. It is a `TopicError` now, at the
+    /// moment the topic is composed.
+    #[test]
+    fn a_segment_carrying_a_separator_is_refused_rather_than_published() {
+        for bad in ["Video/Cast", "Video+Cast", "Video#Cast", ""] {
+            assert!(device_control("chromecast", bad, "Living_Room", "Volume").is_err(),
+                    "category {bad:?} was allowed through");
+            assert!(device_control("chromecast", "Video_Cast", bad, "Volume").is_err(),
+                    "device {bad:?} was allowed through");
+            assert!(device_control("chromecast", "Video_Cast", "Living_Room", bad).is_err(),
+                    "verb {bad:?} was allowed through");
+        }
+    }
+
+    /// One device, every verb — and `#` rather than `+`, so a deeper verb
+    /// tomorrow still reaches the agent that owns the device.
+    #[test]
+    fn the_wildcard_covers_one_device_and_stops_there() {
+        let sub = device_control_wildcard("chromecast", "Video_Cast", "Living_Room").unwrap();
+        assert_eq!(sub, "APK.audio/System/Protocols/chromecast/Device/Video_Cast/Living_Room/Control/#");
+        let press = device_control("chromecast", "Video_Cast", "Living_Room", "Mute").unwrap();
+        assert!(press.starts_with(sub.trim_end_matches('#')),
+                "the wildcard does not cover the topic the builder writes");
+    }
+
+    /// The leaf is the string the two vendor crates match on and the console
+    /// generator writes. It is asserted rather than assumed, because changing it
+    /// here without changing them is exactly the drift this constant exists to
+    /// stop.
+    #[test]
+    fn the_leaf_is_the_word_the_agents_match_on() {
+        assert_eq!(DEVICE_CONTROL_LEAF, "Control");
+    }
 }

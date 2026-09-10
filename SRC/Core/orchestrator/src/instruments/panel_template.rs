@@ -278,7 +278,14 @@ pub(crate) fn bind_control(node: &mut Value, base: &str) -> usize {
     match node {
         Value::Object(map) => {
             if let Some(Value::String(verb)) = map.get("device_control") {
-                let topic = format!("{base}/Control/{verb}");
+                // THE LEAF IS THE CONTRACT'S, not a literal. `base` is the
+                // device prefix the caller already resolved, so the whole
+                // address cannot be composed here — but the one word the two
+                // vendor agents match on can come from the same place they
+                // read it from, which is what stops the third spelling drifting
+                // from the other two. PLAN-914.01.
+                let leaf = apkaudio_contracts::topics::DEVICE_CONTROL_LEAF;
+                let topic = format!("{base}/{leaf}/{verb}");
                 map.insert("topic".to_string(), Value::String(topic));
                 bound += 1;
             }

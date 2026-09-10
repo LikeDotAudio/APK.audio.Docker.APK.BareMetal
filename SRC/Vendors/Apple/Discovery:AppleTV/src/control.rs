@@ -83,7 +83,14 @@ pub fn run_control_agent(mqtt_host: &str, mqtt_port: u16) {
                     b.entry(device).or_default().address = first;
                 }
             }
-            ["Control", verb] => {
+            // THE LEAF COMES FROM THE CONTRACT, not from a literal here. This
+            // arm and its twin in the other vendor crate arrived at `"Control"`
+            // independently, and `panel_template::bind_control` writes the same
+            // word a third time — a grammar fourteen consoles depend on, agreed
+            // by four spellings and held by nothing. `topics::DEVICE_CONTROL_LEAF`
+            // is that word, and `topics::device_control` composes the whole
+            // address. PLAN-914.01.
+            [leaf, verb] if *leaf == apkaudio_contracts::topics::DEVICE_CONTROL_LEAF => {
                 let value = Value::parse(&payload);
                 handle_control(&client, &device, verb, &value, publish.retain, &book);
             }
