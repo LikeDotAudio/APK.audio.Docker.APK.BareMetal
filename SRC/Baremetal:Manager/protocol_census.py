@@ -40,9 +40,14 @@ Non-obvious constraints:
     takes the spelling from the config.ini SECTION as of 2026-09-05. Tokens
     are grouped case-folded and every spelling kept, to catch it coming back.
 
-  · A MODULE IS AT ONE OF TWO DEPTHS. Most sit under the node and
-    `Vendors/<vendor>/` holds the rest. One level found 20 of 22 and called
-    `chromecast` -- 150 topics, the busiest here -- a folderless stranger.
+  · A MODULE IS AT A DEPTH, NOT IN A NAMED TREE. `broker.rs::module_dirs`
+    descends through group folders to `MAX_MODULE_DEPTH` and this file reads
+    that constant, and `KIND_PREFIXES` beside it, OUT OF THAT FILE. Naming the
+    trees instead went wrong twice: one level found 20 of 22 and called
+    `chromecast` -- 150 topics, the busiest here -- a folderless stranger, and
+    then two named levels found 11 of 29 when the crates moved into `Protocol/`,
+    `AUDIO/` and `CLOCK/`, reporting six of the eighteen it had lost as
+    strangers on the bus. PLAN-951.01.
 
   · DEVICE TOPICS ARE NOT A FIXED DEPTH. `appletv` publishes
     `Device/<id>/<field>` and `chromecast` publishes
@@ -58,6 +63,7 @@ Non-obvious constraints:
 from __future__ import annotations
 
 import json
+import re
 import sys
 import os
 import time
@@ -131,9 +137,74 @@ KIND_PREFIXES = {
 # here once; see the contract above for why they are not evidence.
 PUBLISHER_TOPICS = ("config", "status", "host")
 
-# Where the vendor crates are. `broker.rs::VENDOR_TREE` holds the same string,
-# and the two are read against each other on every bench.
-VENDOR_TREE = "Vendors"
+# THE WALK RULES ARE READ OUT OF `broker.rs`, NOT COPIED INTO THIS FILE.
+#
+# `Vendors` used to be named here, and the walk was `the node root, plus the one
+# folder called Vendors`. `broker.rs::module_dirs` stopped being that on
+# 2026-09-07 -- it became a descent through GROUP folders to `MAX_MODULE_DEPTH`
+# -- and this file did not move with it, so the 15 crates under `Protocol/`, the
+# 3 under `AUDIO/` and the 1 under `CLOCK/` became invisible here. Not reported
+# missing: INVISIBLE. A directory whose modules went one level down reads
+# exactly like a directory that never had any, which is the silence PLAN-403.01
+# was carved from and PLAN-951.01 found a second time. Measured 2026-09-10:
+# `--summary` said 11 modules and the tree held 29, and six of the eighteen
+# turned up on the other side of the document as `on-the-bus-not-in-the-tree`.
+#
+# A named tree is what broke, so there is no named tree any more, and the depth
+# and the taxonomy are read from the Rust at run time rather than kept a third
+# time here.
+BROKER_RS = os.path.join("Core", "orchestrator", "src", "broker.rs")
+
+# Never descended into. None of these can be a module folder -- a module needs a
+# kind prefix and a `config.ini` -- and none can contain one, so skipping them
+# cannot change the answer, only the time it takes to reach it.
+NEVER_A_GROUP = ("target", "node_modules", "__pycache__")
+
+
+def broker_rs_paths(root: str = ""):
+    """Where `broker.rs` might be, nearest first.
+
+    Beside this file in a checkout; under the tree being scanned otherwise. The
+    census is run from both.
+    """
+    here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    yield os.path.join(here, BROKER_RS)
+    if root:
+        yield os.path.join(root, BROKER_RS)
+
+
+def module_walk_rules(root: str = ""):
+    """`broker.rs`'s two walk constants, read from the Rust.
+
+    HARD-FAILS ON A SHAPE THAT NO LONGER PARSES rather than defaulting. A
+    default here would be this file quietly walking by its own rules again,
+    which is the whole defect: the two instruments are read against each other,
+    so a difference between them has to be loud or it is worthless.
+
+    Returns `from: None` when no `broker.rs` can be found at all -- an image
+    that ships no Rust sources -- and the walk is then UNBOUNDED. That errs
+    towards a superset on purpose: a folder this file reports and the
+    orchestrator does not is a visible disagreement, and a folder it silently
+    drops is the thing nobody sees.
+    """
+    for path in broker_rs_paths(root):
+        if not os.path.isfile(path):
+            continue
+        with open(path, encoding="utf-8") as handle:
+            text = handle.read()
+        depth = re.search(r"const\s+MAX_MODULE_DEPTH\s*:\s*usize\s*=\s*(\d+)\s*;", text)
+        block = re.search(r"const\s+KIND_PREFIXES\s*:\s*\[&str;\s*\d+\]\s*=\s*\[([^\]]*)\]", text)
+        names = re.findall(r'"([^"]+)"', block.group(1)) if block else []
+        if not depth or not names:
+            raise SystemExit(
+                "protocol_census: %s no longer declares the walk rules in the shape "
+                "this file reads -- expected `const MAX_MODULE_DEPTH: usize = N;` and "
+                "`const KIND_PREFIXES: [&str; N] = [..];`. Fix the reader rather than "
+                "copying the values back into the census: two walks that disagree "
+                "silently is the defect both files exist to prevent." % path)
+        return {"from": path, "maxModuleDepth": int(depth.group(1)), "kindPrefixes": names}
+    return {"from": None, "maxModuleDepth": None,
+            "kindPrefixes": sorted(set(KIND_PREFIXES))}
 
 # How long to hold the subscription open. Retained messages are delivered at
 # once on SUBACK, so this is a settle time and not a sample window; it is long
@@ -255,7 +326,8 @@ def read_tree():
         searched.append(root)
         if not os.path.isdir(root):
             continue
-        found, strays = scan_root(root)
+        rules = module_walk_rules(root)
+        found, strays = scan_root(root, rules)
         if found:
             chosen, modules, unclassified = root, found, strays
             break
@@ -264,8 +336,31 @@ def read_tree():
         return {"path": None, "readable": False, "searched": searched,
                 "error": "no directory holding `<Kind><sep><token>/config.ini` modules"}, []
 
+    # `modules` is every crate this walk found; `modulesPublishable` is the
+    # subset with a `config.ini`, which is what `broker.rs::module_dirs` counts
+    # and therefore the number the two instruments must agree on. The difference
+    # is the kind-prefixed folders that have fallen out of the publish set --
+    # reported here on purpose, and invisible to the orchestrator by definition.
+    publishable = sum(1 for m in modules if m["declared"]["configPath"])
     source = {"path": chosen, "readable": True, "modules": len(modules),
-              "searched": searched, "kindPrefixes": sorted(set(KIND_PREFIXES))}
+              "modulesPublishable": publishable,
+              "searched": searched, "kindPrefixes": sorted(set(KIND_PREFIXES)),
+              # Where the walk came from, so a reader of the document can tell a
+              # census that followed `broker.rs` from one that could not find it.
+              "walkRules": rules}
+    # THE PREFIX SETS ARE READ AGAINST EACH OTHER, which is the claim both files'
+    # headers make about each other in as many words. A prefix in one and not the
+    # other is a module one of them can see and the other reports as missing, so
+    # the difference is written into the document rather than left to be noticed.
+    if rules.get("from"):
+        mine = set(KIND_PREFIXES)
+        theirs = {name.lower() for name in rules["kindPrefixes"]}
+        if mine != theirs:
+            source["kindPrefixDrift"] = {
+                "onlyInCensus": sorted(mine - theirs),
+                "onlyInBrokerRs": sorted(theirs - mine),
+                "brokerRs": rules["from"],
+            }
     if unclassified:
         # Surfaced rather than counted: a crate carrying a config under a
         # prefix the taxonomy does not name is either a new kind that belongs
@@ -275,31 +370,57 @@ def read_tree():
     return source, modules
 
 
-def scan_root(root: str):
-    """Every module `root` carries, at BOTH depths, and the crates it misses.
+def scan_root(root: str, rules: dict = None):
+    """Every module `root` carries, at every depth `broker.rs` walks.
 
-    The node holds most of them directly and `Vendors/<vendor>/` holds the rest.
-    Walking one level saw 20 of 22 and reported the two it could not see as
-    strangers on the bus -- `chromecast` among them, with 150 retained topics.
-    `broker.rs::module_dirs` walks the same two depths in the same order.
+    A DEPTH, NOT A LIST OF NAMED TREES -- the rule `broker.rs::module_dirs`
+    holds, taken from that file at run time by `module_walk_rules` rather than
+    written out again here. A directory with a recognised kind prefix AND a
+    `config.ini` is a module; every other directory is a GROUP and is descended
+    into until the depth limit. Sorted at every level, modules ahead of the
+    groups beside them, so this file and the orchestrator list the same crates
+    in the same order.
+
+    It walked exactly two named depths -- the node root and `Vendors/<v>/` --
+    until PLAN-951.01. That was true of `module_dirs` when it was written and
+    stopped being true on 2026-09-07, and the sentence claiming they agreed
+    outlived the agreement by three days.
     """
+    if rules is None:
+        rules = module_walk_rules(root)
+    limit = rules.get("maxModuleDepth")
     modules, unclassified = [], []
-    directories = [root]
-    vendors = os.path.join(root, VENDOR_TREE)
-    if os.path.isdir(vendors):
-        directories += [os.path.join(vendors, v) for v in sorted(os.listdir(vendors))
-                        if os.path.isdir(os.path.join(vendors, v))]
-    for directory in directories:
-        scan_directory(directory, modules, unclassified)
+
+    def descend(directory: str, depth: int):
+        groups = scan_directory(directory, modules, unclassified)
+        if limit is not None and depth + 1 >= limit:
+            return
+        for group in groups:
+            descend(group, depth + 1)
+
+    descend(root, 0)
     return modules, unclassified
 
 
 def scan_directory(root: str, modules: list, unclassified: list):
-    """The modules directly under `root`, appended to the two lists given."""
+    """The modules directly under `root`, appended to the two lists given.
+
+    Returns the GROUPS beside them, in sorted order, for the caller to descend
+    into: everything that is not a module, which is the same partition
+    `broker.rs::module_dirs` makes. A kind-prefixed folder with no `config.ini`
+    is both -- reported here as a module that fell out of the publish set, and
+    handed back as a group, because that is what `is_module` calls it.
+    """
+    groups = []
     for name in sorted(os.listdir(root)):
         folder = os.path.join(root, name)
         if not os.path.isdir(folder):
             continue
+        if not (name.startswith(".") or name in NEVER_A_GROUP):
+            ini = os.path.join(folder, "config.ini")
+            kind_of, _, _ = split_folder(name)
+            if not (kind_of is not None and os.path.isfile(ini)):
+                groups.append(folder)
         ini_path = os.path.join(folder, "config.ini")
         kind, folder_token, prefix = split_folder(name)
 
@@ -376,6 +497,7 @@ def scan_directory(root: str, modules: list, unclassified: list):
                 "keys": keys,
             },
         })
+    return groups
 
 
 # -- source 2: the bus ---------------------------------------------------------
@@ -886,8 +1008,15 @@ def main() -> int:
         print(json.dumps(document, indent=2))
         return 0
 
-    print("tree %s · bus %s (%s topics) · %s" % (
-        document["sources"]["tree"].get("path") or "UNREADABLE",
+    tree = document["sources"]["tree"]
+    print("tree %s · %s module(s), %s with a config.ini · walk rules from %s" % (
+        tree.get("path") or "UNREADABLE",
+        tree.get("modules", "?"),
+        tree.get("modulesPublishable", "?"),
+        (tree.get("walkRules") or {}).get("from") or "NOWHERE — broker.rs not found, walk unbounded"))
+    if tree.get("kindPrefixDrift"):
+        print("  ⚠ kind prefixes differ from broker.rs: %s" % tree["kindPrefixDrift"])
+    print("bus %s (%s topics) · %s" % (
         document["sources"]["bus"]["broker"],
         document["sources"]["bus"]["topics"],
         "reachable" if document["sources"]["bus"].get("reachable") else

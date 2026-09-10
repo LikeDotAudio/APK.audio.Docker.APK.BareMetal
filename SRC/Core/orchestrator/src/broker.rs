@@ -319,12 +319,21 @@ pub fn module_dirs(root: &Path) -> Vec<PathBuf> {
 
 /// The kind prefixes a module folder may carry, and the taxonomy is CLOSED.
 ///
-/// The same set `protocol_census.KIND_PREFIXES` holds. The two instruments are
-/// read against each other on every bench, so a prefix in one and not the other
-/// is a module that one of them can see and the other reports as missing — which
-/// is exactly how `Discover:printers` came to publish 18 topics from a folder
-/// the census said did not exist. A new kind is an edit in both files, or it is
-/// a folder that should not look like one.
+/// THE ONE COPY. `protocol_census.module_walk_rules()` READS THIS LINE and
+/// `MAX_MODULE_DEPTH` above it out of this file at run time rather than holding
+/// a second copy, and hard-fails if either stops parsing — so this declaration
+/// and that walk cannot drift apart the way they did between 2026-09-07 and
+/// 2026-09-10, when the census saw 11 of 29 crates and reported six of the
+/// missing eighteen as strangers on the bus (PLAN-951.01). The census keeps its
+/// own prefix -> kind MAPPING, which this list does not carry, and writes the
+/// difference into its document when the two sets stop matching.
+///
+/// The two instruments are read against each other on every bench, so a prefix
+/// in one and not the other is a module that one of them can see and the other
+/// reports as missing — which is exactly how `Discover:printers` came to publish
+/// 18 topics from a folder the census said did not exist. A new kind added here
+/// reaches the census on its next run; a new kind that needs a KIND rather than
+/// just a prefix is still an edit in both files.
 const KIND_PREFIXES: [&str; 6] = ["Protocol", "Discovery", "Audio", "CLOCK", "apkaudio", "oaCom"];
 
 /// The protocol a module folder is for, or `None` if it is not a module at all.
