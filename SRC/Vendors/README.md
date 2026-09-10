@@ -6,8 +6,10 @@ actually behaves, before that knowledge is a product.
 **How many things live here is not written down in this file, and must not be.**
 The opening sentence said "three" when there were eight and "eight" when a ninth
 had arrived; a hand-counted inventory is stale the moment somebody runs `mkdir`.
-`check.sh vendors-exit` holds the count now. What these folders have in common,
-and when one stops belonging, is the rest of this file.
+`check.sh vendors-exit` held the count, and it was deleted with the rest of
+`.apk.scripts/` on 2026-09-10; `ls` holds it now, and the exit signals below are
+checked by running the commands they name. What these folders have in common, and
+when one stops belonging, is the rest of this file.
 
 ## Entry condition
 
@@ -41,9 +43,15 @@ A crate that leaves goes to a family folder at the node root — `Protocol/`,
 `AUDIO/`, `CLOCK/` or a `Discovery:` sibling — and it leaves because something
 took hold of it, which is the table above, not because it gained a `members` row.
 
-## The lane that enforces this
+## The lane that enforced this, and no longer exists
 
-`check.sh vendors-exit` reads the lane table in `check.sh`, intersects every
+**`check.sh` and everything under `.apk.scripts/` were deleted on purpose on
+2026-09-10, `check_vendors_exit.py` among them.** Nothing in this section runs any
+more, and it is kept because it is the record of what the count meant and why the
+baseline was seeded where it was. Read it as history; read *The second signal is
+enforced as written* below for how a signal is checked today, which is by hand.
+
+`check.sh vendors-exit` read the lane table in `check.sh`, intersected every
 lane's trigger paths with the children of this folder, and **fails when a child
 that no lane named starts being named by one**. Nothing here is judged on
 maturity, line count or test count: the rule is about who is holding on to the
@@ -90,16 +98,16 @@ that were absent from this table entirely while being workspace members.
 
 | Folder | Crate | Member? | Lane naming it | Verdict |
 |---|---|---|---|---|
-| `Apple/Discovery:AppleTV` | `apkaudio-appletv` | **yes** | none | **Stays.** A five-file Rust crate with a `Cargo.toml` and a `config.ini`. It *is* the shipping AppleTV crate, and it is compiled by `comprotocols` as a workspace member. No lane's trigger path names it — but **something does import it**: `Core/orchestrator/Cargo.toml:28` path-depends on it and `workers/discovery.rs:93,98` launches both its agents, which is the second exit signal, not the first. Measured 2026-09-09 under `PLAN-1041.01`; the verdict is `PLAN-1123.01`'s, not this row's. |
-| `Google/Chromecast` | `apkaudio-google-cast` | **no** — own `[workspace]` | none | **Stays.** The larger of the two by some way (3,144 Rust lines and 31 `#[test]`s on 2026-09-09 — `cargo test` is the current number, this one is not), and still no member row and no caller: research by the rule above. `PLAN-661.01` settled which of the two Chromecast crates owns Cast control; see *Two Chromecast implementations* below. |
-| `Google/Discovery:ChromeCast` | `apkaudio-chromecast` | **yes** | none | **Stays here for now, and it is the one row this table cannot settle.** It has a caller — the orchestrator spawns it — which is the second exit signal, so it owes a move to a `Discovery:` sibling at the node root. Nothing about the move is decided here. |
+| `Apple/Discovery:AppleTV` | `apkaudio-appletv` | **yes** | none | **Owes a move.** A five-file Rust crate with a `Cargo.toml` and a `config.ini`. It *is* the shipping AppleTV crate. No lane's trigger path named it — but the orchestrator path-depends on it and `workers/discovery.rs` launches both its agents, which is the second exit signal, not the first. Measured 2026-09-09 under `PLAN-1041.01`, ruled 2026-09-10 under `PLAN-1123.01`. |
+| `Google/Chromecast` | `apkaudio-google-cast` | **no** — own `[workspace]` | none | **Stays.** The larger of the two by some way (3,144 Rust lines and 31 `#[test]`s on 2026-09-09 — `cargo test` is the current number, this one is not), and still no member row and **no importer** — `cargo metadata` at the orchestrator's root does not name it — so it is research by the rule above, and it is half the evidence that the rule is right. `PLAN-661.01` settled which of the two Chromecast crates owns Cast control; see *Two Chromecast implementations* below. |
+| `Google/Discovery:ChromeCast` | `apkaudio-chromecast` | **yes** | none | **Owes a move.** It has a caller — the orchestrator path-depends on it and spawns it — which is the second exit signal, so it owes a move to a `Discovery:` sibling at the node root. The destination is still not decided here; that it owes the move is, as of `PLAN-1123.01`. |
 | `kiCad/` | — not a crate | n/a | none, **now** | **Stays.** `Research/Node rendering - ki cad/` is what is left after `spice_engine` moved out on 2026-09-05, and it is research by the rule: `.cir` netlists, saved `.htm` pages and a scratch `generate_matrix.js`. Nothing names it. |
-| `NDI/` | `apkaudio-ndi` | **no** — own `[workspace]` and own `Cargo.lock` | none | **Stays.** A ten-file Rust crate — `discovery.rs`, `access.rs`, `validate.rs` — built alone. Newest arrival. |
+| `NDI/` | `apkaudio-ndi` | **no** — own `[workspace]` and own `Cargo.lock` | none | **Stays.** A ten-file Rust crate — `discovery.rs`, `access.rs`, `validate.rs` — built alone, and nothing imports it. The other half of that evidence: enforcing the second signal as written leaves this folder with crates in it, rather than emptying it. |
 | `Netbox/apkaudio-netbox` | `apkaudio-netbox` | **yes** | **`netbox`** | **Owes a move.** A lane names `src/api.rs` directly, which is the first exit signal, unambiguously. |
 | `Netgear/apkaudio-netgear` | `apkaudio-netgear` | **yes** | **`netgear`, `switch-assumed`** | **Owes a move.** Two lanes, one of them naming three source files by path. |
 | `PI/` | — not a crate | n/a | none | **Stays.** Not in this table until 2026-09-05 — it arrived while the count above said eight, which is the drift this file no longer tries to track by hand. |
-| `Sony/Discovery:PlayStation` | `apkaudio-playstation` | **yes** | none | **Verdict withdrawn.** Member, compiled by `comprotocols`, and no lane trigger path — but `Core/orchestrator/Cargo.toml:48` path-depends on it and `self_test.rs:104` calls into it, so "no importer" was false when it was written. `PLAN-1123.01`. |
-| `TRENDnet/apkaudio-trendnet` | `apkaudio-trendnet` | **yes** | none | **Verdict withdrawn.** Same shape as PlayStation, including the same error: `Core/orchestrator/Cargo.toml:52` path-depends on it and `self_test.rs:113` calls into it. `check_trendnet_bus.py` exists and is an *exempted* unwired probe, so no lane *names* this folder — but a lane naming it was never the only signal. `PLAN-1123.01`. |
+| `Sony/Discovery:PlayStation` | `apkaudio-playstation` | **yes** | none | **Owes a move.** Member, compiled by `comprotocols`, and no lane trigger path — but the orchestrator path-depends on it and `self_test.rs` calls into it, so "no importer" was false when it was written. Ruled on the second signal, `PLAN-1123.01`. |
+| `TRENDnet/apkaudio-trendnet` | `apkaudio-trendnet` | **yes** | none | **Owes a move.** Same shape as PlayStation, including the same error: the orchestrator path-depends on it and `self_test.rs` calls into it. No lane ever *named* this folder — but a lane naming it was never the only signal. Ruled on the second signal, `PLAN-1123.01`. |
 
 **`Netbox` and `Netgear` make `check.sh vendors-exit` RED, and it was red before
 this table was rewritten.** The baseline is `{"owing": {}, "total": 0}` and the
@@ -114,25 +122,49 @@ that lane compiles and tests six of them on every run. The first exit signal —
 *"a `check.sh` lane runs it"* — is therefore enforced as *"a lane names its path"*,
 which is a strictly narrower question. `PLAN-1042.01` holds the gap.
 
-**And the second exit signal is enforced by nothing at all.** *"Another crate imports
-it → Move it"* is a row in the table above and there is no lane behind it.
-`Core/orchestrator/Cargo.toml` declares **30** `path` dependencies; **6** of them
-reach into this folder, and they are the only 6 of the 30 that do not name a
-node-root family folder:
+### The second signal is enforced as written, and six folders owe a move
 
-    apkaudio-chromecast    :24    Vendors/Google/Discovery:ChromeCast
-    apkaudio-appletv       :28    Vendors/Apple/Discovery:AppleTV
-    apkaudio-netbox        :46    Vendors/Netbox/apkaudio-netbox
-    apkaudio-netgear       :47    Vendors/Netgear/apkaudio-netgear
-    apkaudio-playstation   :48    Vendors/Sony/Discovery:PlayStation
-    apkaudio-trendnet      :52    Vendors/TRENDnet/apkaudio-trendnet
+`PLAN-1123.01` ruled it: *"Another crate imports it → Move it"* means what it
+says. It was offered a narrowing — call an orchestrator `path` row something
+weaker than holding on to a folder — and the narrowing does not survive its own
+consequence. Enforcing the signal as written does **not** empty this folder of
+crates: `apkaudio-google-cast` and `apkaudio-ndi` stay, and they are exactly the
+two Rust crates here that nothing imports. That is the rule agreeing with itself,
+which is the strongest evidence available that the rule is the right one. The six
+that go are the six something is holding.
 
-All six are called from `Core/orchestrator/src/self_test.rs`'s `REGISTRY`, and
-AppleTV and ChromeCast are additionally launched from `workers/discovery.rs`.
-This is **not** the membership question `PLAN-1042.01` holds — an import is a
-`path` row and a `use`, not a `members` row — and three rows of the verdict table
-above asserted "nothing imports it" against a manifest that does. Corrected in
-place 2026-09-09; the verdict those rows can no longer carry is `PLAN-1123.01`.
+**Read the importers with `cargo metadata`, and run it once per workspace root.**
+Not a grep of a manifest, and never a line number. The first attempt at this
+measurement returned *zero* importers and was wrong, for a reason worth writing
+down: `Core/orchestrator` is **its own workspace**, so `cargo metadata` run at
+`APK:BareMetal/SRC` reports thirty packages and none of these six edges. The
+answer comes from the orchestrator's own root:
+
+    cd "APK:DOCKERS/APK:BareMetal/SRC/Core/orchestrator"
+    cargo metadata --no-deps --format-version 1 --offline \
+      | python3 -c 'import json,sys; [print(d["name"], d["path"].split("/Vendors/")[1]) \
+          for p in json.load(sys.stdin)["packages"] for d in p["dependencies"] \
+          if d.get("path") and "/Vendors/" in d["path"]]'
+
+which on 2026-09-10 prints these six and nothing else:
+
+    apkaudio-appletv       Apple/Discovery:AppleTV
+    apkaudio-chromecast    Google/Discovery:ChromeCast
+    apkaudio-netbox        Netbox/apkaudio-netbox
+    apkaudio-netgear       Netgear/apkaudio-netgear
+    apkaudio-playstation   Sony/Discovery:PlayStation
+    apkaudio-trendnet      TRENDnet/apkaudio-trendnet
+
+A `path` row alone would be a weak claim; all six are also *called*.
+`Core/orchestrator/src/self_test.rs`'s `REGISTRY` names all six, and
+`workers/discovery.rs` additionally launches AppleTV and ChromeCast.
+
+**Nothing enforces this automatically, and saying so is the point.** The signal is
+checked by running the command above and comparing it to the verdict table — by a
+person, on purpose. It is **not** the membership question `PLAN-1042.01` holds: an
+import is a `path` row and a `use`, not a `members` row. Three rows of the verdict
+table above once asserted "nothing imports it" against a manifest that does; they
+were corrected in place on 2026-09-09 and carry the verdict from 2026-09-10.
 
 `Bimstore.com/` was here and is gone. It held zero files and git had never
 tracked it, so there was nothing to lose from history: an empty directory is not
@@ -144,8 +176,9 @@ condition having no enforcement. `check.sh vendors-exit` is that enforcement, an
 on 2026-09-05 it could truthfully say everything left was research. **It cannot
 say that today**: two lanes have since been written against `Netbox` and
 `Netgear`, so the debt register the baseline was cleared to zero is at two again.
-The lane counts; this table only explains — and when the two disagree, run the
-lane, because the table is the half a person maintains by hand.
+The lane counted; this table only explains — and with the lane gone there is no
+second opinion, so the table is checked by running the two measurements the exit
+signals name and comparing them to these rows.
 
 ## Two Chromecast implementations, on two different topic roots
 

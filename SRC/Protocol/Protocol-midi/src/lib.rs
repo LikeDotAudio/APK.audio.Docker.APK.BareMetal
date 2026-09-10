@@ -46,12 +46,9 @@ impl MidiPorts {
 /// `Err` IS NOT "NOTHING IS PLUGGED IN". It is the MIDI subsystem itself being
 /// unavailable — no ALSA sequencer, no CoreMIDI — which is a configuration
 /// fault that will not fix itself, and the supervisor paces it on a completely
-/// different curve from an empty port list. `scan::scan_inputs` erased exactly
-/// that distinction until PLAN-1101.01 and now keeps it too — but it is still
-/// not reused here, and the reverse is also true: this opens BOTH clients and
-/// fails if either does, because the supervisor attaches to both sides and
-/// cannot run half attached. `scan` opens one at a time for callers that want
-/// one side. That module's header has the long form.
+/// different curve from an empty port list. `scan::scan_inputs` erases exactly
+/// that distinction (it returns `vec![]` for both), which is why it is not
+/// reused here.
 pub fn enumerate_ports() -> Result<MidiPorts, String> {
     let midi_in = MidiInput::new("APK.audio MIDI Input List").map_err(|e| e.to_string())?;
     let midi_out = midir::MidiOutput::new("APK.audio MIDI Output List").map_err(|e| e.to_string())?;
@@ -407,15 +404,7 @@ pub mod engine;
 pub mod mapper;
 
 pub mod scan;
-
-// `listen` WAS HERE AND IT IS GONE — PLAN-1101.01. `listen_to_port` opened a
-// third one-shot enumeration, found a port by substring, connected once and
-// returned; `grep -rn listen_to_port --include=*.rs` found only its own
-// definition, so nothing had ever met it. It carried the exact defect
-// PLAN-1017.01 closed in `MidiAgent` — a `MidiInput::new` failure and an empty
-// port list both leaving as `None` — and dead code carrying a closed defect is
-// a trap for whoever revives it. What it was reaching for is `MidiAgent`, which
-// supervises the attachment instead of taking one snapshot of it.
+pub mod listen;
 pub mod mqtt_publish;
 pub mod mqtt_listen;
 
