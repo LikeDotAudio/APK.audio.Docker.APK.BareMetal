@@ -599,8 +599,9 @@ pub async fn start_mqtt_client(config: Config, repo: Arc<KomandRepository>) -> R
                                     // otherwise have to name a frequency, and the
                                     // instrument would go there.
                                     Some(crate::time_of_day::Arm::Off) => {
-                                        if clocks.disarm(&p.topic) {
-                                            eprintln!("   🕰️  [KOMAND TIME] {} has stopped telling the time", p.topic);
+                                        let dropped = clocks.disarm_same_input(&p.topic, &msg);
+                                        if !dropped.is_empty() {
+                                            report_disarm(&p.topic, &dropped);
                                             crate::clock_ledger::publish_armed_ledger(&client, &clocks).await;
                                         }
                                         continue;
@@ -612,8 +613,16 @@ pub async fn start_mqtt_client(config: Config, repo: Arc<KomandRepository>) -> R
                                     // mode somebody gets stuck in. That write then
                                     // goes on to be sent, which is the point of it.
                                     None => {
-                                        if clocks.disarm(&p.topic) {
-                                            eprintln!("   🕰️  [KOMAND TIME] {} has stopped telling the time", p.topic);
+                                        // NOT `disarm(&p.topic)`. The press lands on the
+                                        // presets' own topic and the arm is on the tick
+                                        // boxes' — three widgets, one knob, three topics
+                                        // (PLAN-955.02). Keyed by the topic, this dropped
+                                        // an arm that was never there and left the clock
+                                        // writing over the number the operator had just
+                                        // asked for, once a second, for ever.
+                                        let dropped = clocks.disarm_same_input(&p.topic, &msg);
+                                        if !dropped.is_empty() {
+                                            report_disarm(&p.topic, &dropped);
                                             crate::clock_ledger::publish_armed_ledger(&client, &clocks).await;
                                         }
                                     }
@@ -640,6 +649,26 @@ pub async fn start_mqtt_client(config: Config, repo: Arc<KomandRepository>) -> R
                 error!("MQTT Connection error: {:?}", e);
                 tokio::time::sleep(Duration::from_secs(1)).await;
             }
+        }
+    }
+}
+
+/// Say what a disarm actually dropped, one line per topic.
+///
+/// The topic the write landed on is not necessarily the topic that was armed —
+/// three widgets over one knob is the ordinary case on a generator panel — so
+/// the line has to name both, or a bench log reads as though a control the
+/// operator never touched stopped on its own. PLAN-955.02.
+fn report_disarm(pressed: &str, dropped: &[String]) {
+    for topic in dropped {
+        if topic == pressed {
+            eprintln!("   🕰️  [KOMAND TIME] {topic} has stopped telling the time");
+        } else {
+            eprintln!(
+                "   🕰️  [KOMAND TIME] {topic} has stopped telling the time — the write that \
+                 stopped it arrived on {pressed}, a sibling widget driving the same instrument \
+                 input (PLAN-955.02)"
+            );
         }
     }
 }
