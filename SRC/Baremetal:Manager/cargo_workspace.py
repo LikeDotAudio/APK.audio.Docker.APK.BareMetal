@@ -170,7 +170,19 @@ _TARGET_DIRECTORY_CACHE = {}
 
 
 def cargo_target_dir(crate_dir):
-    """Returns cargo's configured target directory for crate_dir, or None."""
+    """Returns cargo's configured target directory for crate_dir, or None.
+
+    Asking cargo is also how `CARGO_TARGET_DIR` is honoured: cargo gives that
+    variable precedence over `build.target-dir` and `cargo metadata` reports the
+    winner, so there is deliberately no environment read here. PLAN-1056.01.
+
+    WHEN THE ASK FAILS THIS RETURNS None RATHER THAN GUESSING, and that is the
+    stated posture for this site: locate_binary owns the fallback ladder, and it
+    has two rungs (crate-local, then RUST_CORE_DIR) that only make sense once,
+    in one place. A None here means "cargo could not be asked", not "cargo has
+    nothing" -- locate_binary still ends in None if no rung holds a file, so a
+    caller never mistakes an unanswerable ask for a missing build.
+    """
     if crate_dir not in _TARGET_DIRECTORY_CACHE:
         try:
             result = subprocess.run(
