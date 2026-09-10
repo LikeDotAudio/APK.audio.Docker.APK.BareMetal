@@ -51,6 +51,7 @@ FAILURE here, named, not a silent pass. So registration is one half now, and
 forgetting it is loud.
 """
 
+import importlib.util
 import os
 import re
 import sys
@@ -77,6 +78,27 @@ def _checkout_root(start):
         if parent == directory:
             return None
         directory = parent
+
+
+def _sibling(name, attribute):
+    """One attribute out of a sibling script whose filename is not an identifier.
+
+    `check-mirror-parity.py` carries hyphens, so it cannot be `import`ed by
+    name. It is loaded by path instead of being copied: its `parse_text` is the
+    one reader in this repository that knows what a column declaration looks
+    like in a CREATE TABLE, and a second copy here would be the drift both
+    scripts exist to catch.
+    """
+    path = os.path.join(HERE, name)
+    spec = importlib.util.spec_from_file_location(name.replace("-", "_")[:-3], path)
+    if spec is None or spec.loader is None:              # pragma: no cover
+        sys.exit(f"check-schema-union: cannot load {path}")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return getattr(module, attribute)
+
+
+parse_columns = _sibling("check-mirror-parity.py", "parse_text")
 
 
 REPO_ROOT = _checkout_root(HERE)
@@ -295,6 +317,45 @@ def parse_copies(dockerfile):
             _COPY_JSON.findall(dockerfile) + _COPY_BARE.findall(dockerfile)}
 
 
+# `INSERT INTO <table> ( ... )` -- the table, then its column list. Anchored on
+# the column list that FOLLOWS THE TABLE NAME, so the `VALUES (...)` group two
+# tokens later is not mistaken for one.
+_INSERT_COLUMNS = re.compile(
+    r"INSERT\s+INTO\s+[`\"]?(\w+)[`\"]?\s*\(([^)]*)\)", re.I)
+# Rust wraps a long SQL literal with a trailing backslash, so the captured
+# string carries `\` + newline + indentation in the middle of the column list.
+_CONTINUED = re.compile(r"\\\s*\n\s*")
+
+
+def required_columns(text, lang):
+    """{table: {column}} for every `INSERT INTO t (a, b, c)` this code executes.
+
+    THE INSERT FORM ONLY, AND THAT IS A DECISION RATHER THAN A FIRST STEP.
+    An INSERT column list is unambiguous: every name in it is a column of that
+    one table, spelled out, in one place. A SELECT list is not -- `SELECT *`
+    names nothing, `SELECT COUNT(*) AS n` names a result and not a column, and a
+    join puts two tables' columns in one list with no way to tell from the text
+    which came from where. An assertion that cannot be made honestly is declared
+    UNMADE here rather than guessed at: `--list` prints what is covered, and a
+    reader who wants a SELECT checked writes the INSERT-shaped truth down or
+    accepts that this gate is silent about it. PLAN-1001.03.
+
+    It is also where the damage is. The capture WRITES through these lists on
+    every flush; a renamed column here is an exception thrown per batch against
+    a database that will never satisfy it.
+    """
+    found = {}
+    for literal in _LITERAL[lang].findall(strip_comments(text, lang)):
+        if not _SQL_VERB.search(literal):
+            continue
+        for table, columns in _INSERT_COLUMNS.findall(_CONTINUED.sub(" ", literal)):
+            names = {c.strip().strip('`"') for c in columns.split(",")}
+            names = {c for c in names if re.fullmatch(r"\w+", c or "")}
+            if names:
+                found.setdefault(table, set()).update(names)
+    return found
+
+
 def required_tables(text, lang):
     """The tables a dependant's own SQL names. Qualified names are engine
     catalogs — `information_schema.TABLES` is not this database's to create."""
@@ -309,8 +370,10 @@ def required_tables(text, lang):
 # The audit itself: pure, over text that is already read.
 # ---------------------------------------------------------------------------
 
-def audit(php, dockerfile, schema_texts, dependant_tables, clients=(), ordered=()):
+def audit(php, dockerfile, schema_texts, dependant_tables, clients=(), ordered=(),
+          dependant_columns=None):
     """schema_texts: {in-image path: sql}. dependant_tables: {name: {table}}.
+    dependant_columns: {name: {table: {column}}} — the INSERT lists.
     clients / ordered: what `dependants()` read off the compose files.
     Returns a list of failures — empty means the union holds."""
     problems = []
@@ -370,6 +433,28 @@ def audit(php, dockerfile, schema_texts, dependant_tables, clients=(), ordered=(
             problems.append(
                 f"{name} queries `{missing}`, which is promised but created by no "
                 f"schema file")
+
+    # ONE NOTCH DOWN FROM THE TABLE. Everything above proves the TABLE a reader
+    # names exists; `SELECT held_us FROM bus_now` and `SELECT nonsense FROM
+    # bus_now` are the same statement to it. A column dropped or renamed in the
+    # schema file therefore reached production as an exception thrown by a live
+    # query, against a database that would never satisfy it, with every gate in
+    # this repository green -- `check-mirror-parity.py` compares columns BETWEEN
+    # the three vendor mirrors, so a column removed from all three at once is
+    # drift-free and invisible. PLAN-1001.03.
+    declared = {}
+    for sql in schema_texts.values():
+        for table, columns in parse_columns(sql)["tables"].items():
+            declared.setdefault(table, set()).update(columns)
+    for name, by_table in sorted((dependant_columns or {}).items()):
+        for table, columns in sorted(by_table.items()):
+            if table not in declared:
+                continue          # the table half above already said so, once
+            for missing in sorted(columns - declared[table]):
+                problems.append(
+                    f"{name} writes `{table}.{missing}`, which no schema file "
+                    f"declares on `{table}` — the INSERT would throw on every "
+                    f"flush against a database that can never gain the column")
     return problems
 
 
@@ -399,22 +484,32 @@ def read_composes():
 
 
 def read_tables(clients):
-    """{label: tables it names} for every client image with a source tree."""
-    tables = {}
+    """({label: tables it names}, {label: {table: {column}}}) per client image.
+
+    Both halves off one walk: the files are the same files, and reading them
+    twice to answer two questions about the same string literals is a second
+    pass bought for nothing.
+    """
+    tables, columns = {}, {}
     for image in sorted(clients):
         dep = SOURCE_ROOTS.get(image)
         if dep is None:
             continue                      # audit() names it; nothing to read
-        found = set()
+        found, wrote = set(), {}
         for root in dep["roots"]:
             for dirpath, _dirs, files in os.walk(os.path.join(REPO_ROOT, root)):
                 for name in files:
-                    if name.endswith(dep["suffix"]):
-                        with open(os.path.join(dirpath, name),
-                                  encoding="utf-8", errors="replace") as fh:
-                            found |= required_tables(fh.read(), dep["lang"])
+                    if not name.endswith(dep["suffix"]):
+                        continue
+                    with open(os.path.join(dirpath, name),
+                              encoding="utf-8", errors="replace") as fh:
+                        text = fh.read()
+                    found |= required_tables(text, dep["lang"])
+                    for table, cols in required_columns(text, dep["lang"]).items():
+                        wrote.setdefault(table, set()).update(cols)
         tables[dep["name"]] = found
-    return tables
+        columns[dep["name"]] = wrote
+    return tables, columns
 
 
 def gather():
@@ -431,7 +526,8 @@ def gather():
             schema_texts[path] = read(src)
 
     clients, ordered = dependants(read_composes())
-    return php, dockerfile, schema_texts, read_tables(clients), clients, ordered
+    tables, columns = read_tables(clients)
+    return php, dockerfile, schema_texts, tables, clients, ordered, columns
 
 
 # A service that reaches the database and maps to no source tree. Appended to a
@@ -446,11 +542,13 @@ _INTRUDER = """
 """
 
 
-def self_test(php, dockerfile, schema_texts, tables, composes, clients, ordered):
-    """A gate that cannot go red is not one. Three mutations, in memory, none of
+def self_test(php, dockerfile, schema_texts, tables, composes, clients, ordered,
+              columns=None):
+    """A gate that cannot go red is not one. Four mutations, in memory, none of
     them touching the tree: add a fourth stack that reaches the database and maps
-    to nothing, delete a table from the schema file that promises it, and delete
-    a promise a dependant depends on. All three must be caught."""
+    to nothing, delete a table from the schema file that promises it, delete a
+    promise a dependant depends on, and rename a column a dependant INSERTs into.
+    All four must be caught."""
     failures = []
 
     # THE MUTATION THIS FILE WAS REWRITTEN FOR. Under the old hand-written
@@ -499,16 +597,49 @@ def self_test(php, dockerfile, schema_texts, tables, composes, clients, ordered)
                        clients, ordered):
             failures.append(f"dropping `{wanted[0]}` from $SCHEMAS was not caught")
 
+    # RENAME A COLUMN THE CAPTURE WRITES THROUGH. The mutation PLAN-1001.03
+    # names: it is invisible to `check-mirror-parity.py` (which compares the
+    # three mirrors to each other, and one rename in the mariadb file is drift
+    # it WOULD catch -- but a rename in all three at once is not), and it was
+    # invisible here until the column half existed.
+    renamed = None
+    for name, by_table in sorted((columns or {}).items()):
+        for table, cols in sorted(by_table.items()):
+            for path, sql in schema_texts.items():
+                on_file = parse_columns(sql)["tables"].get(table) or []
+                shared = sorted(set(on_file) & cols)
+                if shared:
+                    renamed = (name, table, shared[0], path, sql)
+                    break
+            if renamed:
+                break
+        if renamed:
+            break
+    if renamed is None:
+        failures.append("no dependant INSERTs into a column any schema file "
+                        "declares, so the column half cannot be tested")
+    else:
+        name, table, column, path, sql = renamed
+        cut = re.sub(r"(^\s*[`\"]?)" + column + r"([`\"]?\s+\S)",
+                     r"\1zzz_gone\2", sql, count=1, flags=re.M)
+        if cut == sql:
+            failures.append(f"self-test could not rename `{table}.{column}` in {path}")
+        elif not audit(php, dockerfile, dict(schema_texts, **{path: cut}), tables,
+                       clients, ordered, columns):
+            failures.append(f"renaming `{table}.{column}` in {path} — which "
+                            f"{name} INSERTs into — was not caught")
+
     for line in failures:
         print("  ✗ self-test: " + line)
     if not failures:
         print(f"  self-test: caught an unmapped fourth stack, a deleted "
-              f"`{victim}` and a dropped `{wanted[0]}` — this gate can still go red.")
+              f"`{victim}`, a dropped `{wanted[0]}` and a renamed "
+              f"`{renamed[1]}.{renamed[2]}` — this gate can still go red.")
     return not failures
 
 
 def main():
-    php, dockerfile, schema_texts, tables, clients, ordered = gather()
+    php, dockerfile, schema_texts, tables, clients, ordered, columns = gather()
 
     if "--list" in sys.argv:
         for label, path, expect in parse_schemas(php):
@@ -523,13 +654,22 @@ def main():
         for name, wanted in sorted(tables.items()):
             print(f"  {name}")
             print(f"    queries {' '.join(sorted(wanted)) or '(nothing)'}")
+            for table, cols in sorted(columns.get(name, {}).items()):
+                print(f"    writes  {table}({', '.join(sorted(cols))})")
+        # WHAT IS NOT ASSERTED, PRINTED WHERE WHAT IS ASSERTED IS. The column
+        # half covers INSERT lists and nothing else: a SELECT list can be `*`,
+        # an alias, or two tables' columns in one line with nothing in the text
+        # to say which came from where. Declared unmade rather than guessed.
+        print("  columns are checked for INSERT lists only — SELECT lists, "
+              "`SELECT *` and computed aliases are NOT asserted")
         return 0
 
     if "--self-test" in sys.argv and not self_test(
-            php, dockerfile, schema_texts, tables, read_composes(), clients, ordered):
+            php, dockerfile, schema_texts, tables, read_composes(), clients,
+            ordered, columns):
         return 1
 
-    problems = audit(php, dockerfile, schema_texts, tables, clients, ordered)
+    problems = audit(php, dockerfile, schema_texts, tables, clients, ordered, columns)
     for line in problems:
         print("  ✗ " + line)
     if problems:
@@ -538,9 +678,10 @@ def main():
         return 1
 
     covered = sum(len(t) for t in tables.values())
+    written = sum(len(c) for by_table in columns.values() for c in by_table.values())
     print(f"  schema union holds: {len(parse_schemas(php))} schemas, "
           f"{len(clients)} dependant image(s) derived from the compose files, "
-          f"{covered} table references covered.")
+          f"{covered} table references and {written} INSERT column(s) covered.")
     return 0
 
 

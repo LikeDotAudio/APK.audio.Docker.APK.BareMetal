@@ -69,6 +69,11 @@ _COLUMN = re.compile(r'^\s*[`\["]?(\w+)[`\]"]?\s+\S')
 
 
 def parse(path):
+    """`parse_text` for a file on disk. See below for what it returns."""
+    return parse_text(open(path, encoding="utf-8").read())
+
+
+def parse_text(text):
     """-> {'tables': {table: [columns]}, 'views': [...], 'indexes': [...]}
 
     A hand-rolled reader rather than a SQL parser on purpose: these three files
@@ -76,8 +81,15 @@ def parse(path):
     more than it saves. It is deliberately strict -- an unparseable CREATE TABLE
     shows up as a table with no columns, which fails parity loudly instead of
     passing quietly.
+
+    TEXT AND NOT A PATH, because `check-schema-union.py` imports this function
+    to answer "does the column this reader SELECTs exist" and its whole design
+    is that every parsing function takes text, so its self-test can hand one a
+    mutated copy and prove the assertion still fires. `parse` above is the same
+    reader with the file opened for it, and it is what this script's own main
+    calls. One parser, two callers -- a second column reader over the same three
+    files is exactly the drift both scripts exist to catch. PLAN-1001.03.
     """
-    text = open(path, encoding="utf-8").read()
     # Strip line comments so a commented-out column is not counted.
     text = re.sub(r"--[^\n]*", "", text)
 
