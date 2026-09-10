@@ -37,7 +37,7 @@ _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 # Most-recent name first. Every entry is a name the manager has actually held,
 # and the list is not mirrored anywhere any more: it used to say it mirrored
-# BACKEND_MANAGER_CANDIDATES in APK:DOCKERS/Manager:container_manager.py, and
+# BACKEND_MANAGER_CANDIDATES in APK:DOCKERS/Manager:docktor.py, and
 # that symbol -- with the 2,850-line Tkinter manager it belonged to -- is gone.
 # A comment naming a second list is a claim somebody has to maintain; this one
 # outlived its subject silently. There is one list, and it is this one.

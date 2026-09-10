@@ -3,9 +3,9 @@ subject:
   - APK:DOCKERS/Server:Netbox/Docker/docker-compose.yml
   - APK:DOCKERS/Server:Netbox/SRC/netbox_probe.py
   - APK:DOCKERS/Server:Netbox/SRC/upstream.json
-  - APK:DOCKERS/Docker:Management/SRC/docker scripts/apps.sh
-  - APK:DOCKERS/Docker:Management/SRC/docker scripts/api.sh
-  - APK:DOCKERS/Docker:Management/SRC/docker scripts/endpoints.sh
+  - APK:DOCKERS/DockTor/SRC/docker scripts/apps.sh
+  - APK:DOCKERS/DockTor/SRC/docker scripts/api.sh
+  - APK:DOCKERS/DockTor/SRC/docker scripts/endpoints.sh
   - APK:DOCKERS/APK:BareMetal/SRC/Core/orchestrator/src/broker.rs
   - APK:DOCKERS/APK:BareMetal/SRC/Core/orchestrator/src/mqtt.rs
   - APK:DOCKERS/APK:BareMetal/SRC/Core/orchestrator/src/self_test.rs

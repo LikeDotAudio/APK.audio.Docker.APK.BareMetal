@@ -39,7 +39,7 @@
           "interface": {
             "type": "_ValueBox",
             "id": "Docker_Compose_Stack_iface",
-            "lbl": "docker compose, see container_manager.py integration"
+            "lbl": "docker compose, see docktor.py integration"
           },
           "topic": {
             "type": "_ValueBox",

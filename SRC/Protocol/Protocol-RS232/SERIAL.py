@@ -1066,7 +1066,7 @@ class PortStore:
 #
 # The other four callers -- `Monitor Probes/SpaceNavigator`, `Monitor Probes/
 # Linux Desktop Monitor`, `test/check-broker-candidates.py` and
-# `Docker:Management/SRC/manager/report.py` -- all name `Baremetal:Manager/`
+# `DockTor/SRC/manager/report.py` -- all name `Baremetal:Manager/`
 # explicitly. This one was the outlier, and now it is not.
 #
 # It is a NAMED FUNCTION rather than three lines inline so that a test can

@@ -38,7 +38,7 @@
     "capture-point sidecars and system panels; `declared` and `pending` in",
     "APK:OS/server.py and `unasked` in discovery_sweep.py; `fault` in",
     "build_capture_drawing.py, which stamps it on a rejected row; `up` and `down`",
-    "in Docker:Management/docker scripts/endpoints.sh, which asks the same question",
+    "in DockTor/docker scripts/endpoints.sh, which asks the same question",
     "of an address; and `live`/`stale`/`quiet` in the schematic monitor, which asks",
     "a different one -- has THIS SHELL heard it -- and gets the same three colours",
     "because the answer means the same thing to whoever is looking at it.",

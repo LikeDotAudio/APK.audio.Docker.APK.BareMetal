@@ -98,7 +98,7 @@ check("configured, then loopback, then public — in that order",
 
 # --- public_first: the third opt-in, and it can only REORDER ------------------
 # The ordering this whole file exists to prevent, offered back to one caller --
-# the Container Manager, whose audience is a page that cannot reach this bench
+# DockTor, whose audience is a page that cannot reach this bench
 # (report.py states the case). So the assertions here are not "public is last"
 # but "public cannot APPEAR": a flag that reorders a list it cannot add to is
 # safe in a way a flag that does both would not be, and that is the property

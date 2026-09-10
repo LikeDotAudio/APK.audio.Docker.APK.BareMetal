@@ -23,7 +23,7 @@ can order the loopback behind a public broker while this one does not, and
 Non-obvious constraints:
   · `public_first=True` REORDERS a list it cannot add to. It applies only where
     both opt-ins have already admitted public entries, so the one caller that
-    wants it — the Container Manager, whose report must reach a page hosted off
+    wants it — DockTor, whose report must reach a page hosted off
     this bench — cannot use it to introduce a broker the two gates refused.
   · `include_loopback=False` is for a caller INSIDE A CONTAINER, where
     127.0.0.1 is the container and not the bench. It is honoured only when
@@ -78,7 +78,7 @@ def candidates(configured=None, allow_public=False, include_loopback=True,
 
     `public_first=True` PREPENDS them instead — the ordering this file was
     written to prevent, offered back to the one caller that wants it: the
-    Container Manager, whose report is meant to reach a page hosted off this
+    DockTor, whose report is meant to reach a page hosted off this
     bench whether or not a broker is up on it. `report.py` states that case at
     its call site, and `grep -rn public_first` is the whole list of chains that
     publish to a stranger's broker before their own.
