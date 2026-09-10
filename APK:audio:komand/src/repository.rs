@@ -135,18 +135,18 @@ pub struct KomandRepository {
 
 impl KomandRepository {
     pub fn new(root_path: &str) -> Self {
-        let mut repo = KomandRepository {
+        let mut repository = KomandRepository {
             models: HashMap::new(),
             families: HashMap::new(),
             root: PathBuf::from(root_path),
         };
         eprintln!("   🔍 [KOMAND REPO] Scanning KOMAND repository at: {}", root_path);
-        repo.scan_directory(Path::new(root_path));
+        repository.scan_directory(Path::new(root_path));
 
-        let total: usize = repo.models.values().map(|c| c.len()).sum();
+        let total: usize = repository.models.values().map(|c| c.len()).sum();
         eprintln!("   ✅ [KOMAND REPO] Loaded {} models and {} total command definitions.",
-                  repo.models.len(), total);
-        repo
+                  repository.models.len(), total);
+        repository
     }
 
     fn scan_directory(&mut self, path: &Path) {
@@ -414,7 +414,7 @@ mod tests {
     /// and the hash order is N fresh draws.
     const BOOTS: usize = 64;
 
-    fn cmd(scpi: &str) -> Command {
+    fn command(scpi: &str) -> Command {
         Command { scpi: scpi.to_string(), scpi_fast: None, verb: "set", returns: None }
     }
 
@@ -426,7 +426,7 @@ mod tests {
     /// DMM with different SCPI, so only the family rule can settle it.
     /// `SMB100A` declares nothing — it is the thin table every case asks from.
     fn bench() -> KomandRepository {
-        let mut repo = KomandRepository {
+        let mut repository = KomandRepository {
             models: HashMap::new(),
             families: HashMap::new(),
             root: PathBuf::from("/nonexistent"),
@@ -446,13 +446,13 @@ mod tests {
                 ("Nab_Reading", "READ?"),
             ]),
         ] {
-            repo.families.insert(model.to_string(), family.to_string());
-            let bucket = repo.models.entry(model.to_string()).or_default();
+            repository.families.insert(model.to_string(), family.to_string());
+            let bucket = repository.models.entry(model.to_string()).or_default();
             for (name, scpi) in commands {
-                bucket.insert(name.to_string(), cmd(scpi));
+                bucket.insert(name.to_string(), command(scpi));
             }
         }
-        repo
+        repository
     }
 
     /// What the fallback used to be, kept here and nowhere else.
@@ -462,8 +462,8 @@ mod tests {
     /// file so the fix can be measured AGAINST something rather than asserted
     /// about — a determinism claim with no counterfactual behind it is the
     /// shape this repository is most often bitten by.
-    fn first_in_hash_order<'a>(repo: &'a KomandRepository, command_name: &str) -> Option<&'a str> {
-        repo.models
+    fn first_in_hash_order<'a>(repository: &'a KomandRepository, command_name: &str) -> Option<&'a str> {
+        repository.models
             .iter()
             .find(|(_, cmds)| cmds.contains_key(command_name))
             .map(|(m, _)| m.as_str())
@@ -474,10 +474,10 @@ mod tests {
         let mut sorted_answers = std::collections::BTreeSet::new();
         let mut hash_answers = std::collections::BTreeSet::new();
         for _ in 0..BOOTS {
-            let repo = bench();
-            hash_answers.insert(first_in_hash_order(&repo, "Set_Output").unwrap().to_string());
+            let repository = bench();
+            hash_answers.insert(first_in_hash_order(&repository, "Set_Output").unwrap().to_string());
             sorted_answers.insert(
-                repo.donor("SMB100A", "Set_Output").map(|(m, _)| m.to_string()),
+                repository.donor("SMB100A", "Set_Output").map(|(m, _)| m.to_string()),
             );
         }
         // The counterfactual, reported rather than asserted: the old rule is
@@ -495,8 +495,8 @@ mod tests {
     #[test]
     fn a_generator_never_borrows_from_a_dmm() {
         for _ in 0..BOOTS {
-            let repo = bench();
-            let (model, command) = repo.donor("SMB100A", "Nab_Reading").expect("a Generator declares it");
+            let repository = bench();
+            let (model, command) = repository.donor("SMB100A", "Nab_Reading").expect("a Generator declares it");
             assert_eq!(model, "33220A", "a Generator's reading came from a DMM");
             assert_eq!(command.scpi, "MEASure:VOLTage?");
         }
@@ -505,9 +505,9 @@ mod tests {
     #[test]
     fn donors_that_disagree_are_refused_rather_than_ordered() {
         for _ in 0..BOOTS {
-            let repo = bench();
+            let repository = bench();
             assert!(
-                repo.donor("SMB100A", "Set_Frequency").is_none(),
+                repository.donor("SMB100A", "Set_Frequency").is_none(),
                 "two spellings of one command were ranked instead of refused",
             );
         }
@@ -515,7 +515,7 @@ mod tests {
 
     #[test]
     fn a_command_no_model_declares_is_still_none() {
-        let repo = bench();
-        assert!(repo.donor("SMB100A", "Set_Nothing_At_All").is_none());
+        let repository = bench();
+        assert!(repository.donor("SMB100A", "Set_Nothing_At_All").is_none());
     }
 }
