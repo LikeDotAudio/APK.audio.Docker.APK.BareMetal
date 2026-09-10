@@ -371,10 +371,11 @@ impl MidiAgent {
         // SIZED TO THE ENUMERATION, filled at the enumerated index. Pushing in
         // attach order was the defect: it closed the gap a filtered port left,
         // and `send` then delivered `Dev{n}` to the n-th SURVIVOR.
+        let slots = self.output_slots(&ports.outputs);
         let mut out_connections: Vec<Option<midir::MidiOutputConnection>> =
-            ports.outputs.iter().map(|_| None).collect();
+            slots.iter().map(|_| None).collect();
         for (i, name) in ports.outputs.iter().enumerate() {
-            if !self.wanted(name) {
+            if !slots[i] {
                 continue;
             }
 
