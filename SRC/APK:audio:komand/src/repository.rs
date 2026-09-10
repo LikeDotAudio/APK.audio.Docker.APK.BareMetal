@@ -111,6 +111,25 @@ struct ModelTable {
     nab: HashMap<String, Entry>,
 }
 
+/// Why a command name did not resolve to a template.
+///
+/// TWO FAULTS, NOT ONE. "No table anywhere declares this name" is a table that
+/// was never written, and it is fixed by writing one. "Several models declare it
+/// and spell it differently" is a table that exists twice, and it is fixed by
+/// declaring the command in the ASKING model's own table so no borrowing is
+/// needed. `donor` has always known which it was — rule 3 prints the entire
+/// finding to stderr — and it used to answer `None` to both, so the panel was
+/// told "refused" without being told which cure it needed. PLAN-1114.01.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LookupRefusal {
+    /// No command table in the repository declares this name, for any model.
+    Undeclared,
+    /// Models declare it and disagree on the SCPI, so `donor` refused to rank
+    /// them — rule 3. `donors` and `spellings` are index-aligned: donor `i`
+    /// writes spelling `i`.
+    Ambiguous { donors: Vec<String>, spellings: Vec<String> },
+}
+
 pub struct KomandRepository {
     // Model Name -> (Command Name -> Command)
     pub models: HashMap<String, HashMap<String, Command>>,
@@ -235,14 +254,22 @@ impl KomandRepository {
 
     #[allow(dead_code)]
     pub fn get_scpi(&self, model_name: &str, command_name: &str) -> Option<String> {
-        self.get_scpi_form(model_name, command_name, false)
+        self.get_scpi_form(model_name, command_name, false).ok()
     }
 
     /// `prefer_fast` picks the short-form spelling where the table carries one.
     /// Same command, same instrument, fewer bytes on a 1980s GPIB link.
+    ///
+    /// ANSWERS WHY, NOT JUST NO. This used to be an `Option`, and the two ways
+    /// it could be `None` — nobody declares the command anywhere, and several
+    /// models declare it and disagree — have different cures. `donor` knew
+    /// which it was, printed the whole finding to stderr and then threw it away;
+    /// the caller had to walk `models` a second time to guess it back, which
+    /// was only ever correct because `get` happened to have exactly two ways to
+    /// fail. PLAN-1114.01.
     pub fn get_scpi_form(&self, model_name: &str, command_name: &str,
-                         prefer_fast: bool) -> Option<String> {
-        self.get(model_name, command_name)
+                         prefer_fast: bool) -> Result<String, LookupRefusal> {
+        self.try_get(model_name, command_name)
             .map(|c| c.template(prefer_fast).to_string())
     }
 
@@ -301,8 +328,14 @@ impl KomandRepository {
     }
 
     pub fn get(&self, model_name: &str, command_name: &str) -> Option<&Command> {
+        self.try_get(model_name, command_name).ok()
+    }
+
+    /// The same lookup, carrying the refusal — see `get_scpi_form`.
+    pub fn try_get(&self, model_name: &str, command_name: &str)
+                   -> Result<&Command, LookupRefusal> {
         if let Some(cmd) = self.models.get(model_name).and_then(|c| c.get(command_name)) {
-            return Some(cmd);
+            return Ok(cmd);
         }
         self.donor(model_name, command_name).map(|(_, c)| c)
     }
@@ -351,14 +384,15 @@ impl KomandRepository {
     /// spell one command identically put the same bytes on the wire whichever
     /// is picked, so bytes alone cannot witness the ordering — the name can,
     /// and `tests::the_donor_is_the_same_model_on_every_boot` asserts on it.
-    fn donor(&self, model_name: &str, command_name: &str) -> Option<(&str, &Command)> {
+    fn donor(&self, model_name: &str, command_name: &str)
+             -> Result<(&str, &Command), LookupRefusal> {
         let mut donors: Vec<(&str, &Command)> = self
             .models
             .iter()
             .filter_map(|(m, cmds)| cmds.get(command_name).map(|c| (m.as_str(), c)))
             .collect();
         if donors.is_empty() {
-            return None;
+            return Err(LookupRefusal::Undeclared);
         }
         donors.sort_by_key(|(m, _)| *m);
 
@@ -392,12 +426,27 @@ impl KomandRepository {
                 command_name, model_name, first_model, first.scpi,
                 disagreeing.join(", "), command_name, model_name
             );
-            return None;
+            // THE SAME FINDING, HANDED BACK RATHER THAN ONLY PRINTED. Everything
+            // above this line went to the agent's stderr, where the bench
+            // engineer holding the panel cannot read it. Every donor is named —
+            // the one whose spelling would have been taken first included, since
+            // "33220A and Porta_one disagree" is the sentence that sends someone
+            // to the two tables — with each model's own spelling beside it.
+            let mut named: Vec<(String, String)> = donors
+                .iter()
+                .map(|(m, c)| ((*m).to_string(), c.scpi.clone()))
+                .collect();
+            named.sort();
+            named.dedup_by(|a, b| a.0 == b.0);
+            return Err(LookupRefusal::Ambiguous {
+                donors: named.iter().map(|(m, _)| m.clone()).collect(),
+                spellings: named.into_iter().map(|(_, scpi)| scpi).collect(),
+            });
         }
 
         eprintln!("   ⚠️ [KOMAND REPO] '{}' not found for model '{}' — falling back to {}'s",
                   command_name, model_name, first_model);
-        Some((first_model, first))
+        Ok((first_model, first))
     }
 }
 
@@ -477,7 +526,7 @@ mod tests {
             let repository = bench();
             hash_answers.insert(first_in_hash_order(&repository, "Set_Output").unwrap().to_string());
             sorted_answers.insert(
-                repository.donor("SMB100A", "Set_Output").map(|(m, _)| m.to_string()),
+                repository.donor("SMB100A", "Set_Output").ok().map(|(m, _)| m.to_string()),
             );
         }
         // The counterfactual, reported rather than asserted: the old rule is
@@ -506,16 +555,28 @@ mod tests {
     fn donors_that_disagree_are_refused_rather_than_ordered() {
         for _ in 0..BOOTS {
             let repository = bench();
-            assert!(
-                repository.donor("SMB100A", "Set_Frequency").is_none(),
+            let refused = repository.donor("SMB100A", "Set_Frequency").expect_err(
                 "two spellings of one command were ranked instead of refused",
             );
+            // AND THE REFUSAL CARRIES THE FINDING, on every boot. The donors
+            // are hash-ordered before the rule sorts them, so a detail assembled
+            // from an unsorted walk would name them in a different order each
+            // time — which is exactly what `BOOTS` is here to catch.
+            let LookupRefusal::Ambiguous { donors, spellings } = refused else {
+                panic!("a disagreement was reported as nobody declaring it");
+            };
+            assert_eq!(donors, vec!["33220A".to_string(), "Porta_one".to_string()]);
+            assert_eq!(spellings, vec!["FREQuency <hz_value>".to_string(),
+                                       ":GFREquency <hz_value>".to_string()]);
         }
     }
 
     #[test]
     fn a_command_no_model_declares_is_still_none() {
         let repository = bench();
-        assert!(repository.donor("SMB100A", "Set_Nothing_At_All").is_none());
+        assert_eq!(
+            repository.donor("SMB100A", "Set_Nothing_At_All").unwrap_err(),
+            LookupRefusal::Undeclared,
+        );
     }
 }

@@ -28,15 +28,15 @@ pub async fn handle(client: &AsyncClient, config: &Config, msg: &IncomingMessage
     let target_model = super::target_model(msg, komand);
     let target_model = target_model.as_str();
     let template = match repo.get_scpi_form(target_model, &komand.command, config.prefer_short_scpi) {
-        Some(t) => t,
-        None => {
+        Ok(t) => t,
+        Err(why) => {
             // Said out loud in the browser too: a button that silently does
             // nothing is indistinguishable from one that worked. DO was the
             // only verb doing this, and it wrote its own sentence — now it
             // shares verbs::refuse with the other three, which also gets it
             // the missing/ambiguous distinction it never made.
             super::refuse(client, config, "DO", &komand.command, target_model,
-                          super::classify_lookup_miss(repo, &komand.command), Some(msg.source_topic.as_str())).await;
+                          why.into(), Some(msg.source_topic.as_str())).await;
             return;
         }
     };

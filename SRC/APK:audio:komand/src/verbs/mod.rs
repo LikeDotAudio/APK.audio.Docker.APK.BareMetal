@@ -111,27 +111,30 @@ pub enum Refusal<'a> {
     /// Some model declares it, and `repository::donor` refused to borrow it
     /// because the donors that carry it do not write the same SCPI (rule 3 of
     /// `donor`, added by PLAN-811.01). 44 (family, command) pairs are here.
-    Ambiguous,
+    /// The donors and their spellings ride along, because "they disagree" with
+    /// nothing named is a sentence a bench engineer cannot act on.
+    Ambiguous { donors: Vec<String>, spellings: Vec<String> },
     /// The template resolved, and `fill_placeholders` could not fill these.
     Unfilled(&'a [String]),
 }
 
-/// Which of the two lookup refusals a `None` from `get_scpi_form` actually was.
+/// The repository's refusal, as the panel's refusal — they are the same fact.
 ///
-/// `get_scpi_form` answers `Option`, so the caller cannot see the difference —
-/// and the difference is the whole cure. `repository::get` has exactly two ways
-/// to answer `None`: no model declares the name at all, or `donor` found models
-/// that do and refused to rank their disagreement. So a name that IS declared
-/// somewhere and still did not resolve was refused for disagreement, and that
-/// is decidable from `models` alone, without widening `get_scpi_form`.
-pub fn classify_lookup_miss(
-    repo: &crate::repository::KomandRepository,
-    command: &str,
-) -> Refusal<'static> {
-    if repo.models.values().any(|table| table.contains_key(command)) {
-        Refusal::Ambiguous
-    } else {
-        Refusal::Undeclared
+/// This replaced a caller-side classifier that walked `repo.models` a SECOND
+/// time to re-derive an answer `donor` had already computed and discarded one
+/// call earlier. It is not named here: its absence is the close condition of
+/// the plan that removed it, and a note explaining a deleted symbol must not
+/// become the last mention that keeps failing the grep. That reconstruction was correct only while `get` had exactly
+/// two ways to answer `None`: a coupling to another module's internal invariant,
+/// asserted in a comment and held by nothing. It also could not carry the
+/// detail, because it never had it. PLAN-1114.01.
+impl From<crate::repository::LookupRefusal> for Refusal<'static> {
+    fn from(why: crate::repository::LookupRefusal) -> Self {
+        match why {
+            crate::repository::LookupRefusal::Undeclared => Refusal::Undeclared,
+            crate::repository::LookupRefusal::Ambiguous { donors, spellings } =>
+                Refusal::Ambiguous { donors, spellings },
+        }
     }
 }
 
@@ -150,10 +153,19 @@ pub fn refusal_line(verb: &str, command: &str, target_model: &str, why: &Refusal
             "{verb} {command} refused — no command table in the repository declares it, \
              so nothing was sent. Declare '{command}' in {model}'s table."
         ),
-        Refusal::Ambiguous => format!(
+        Refusal::Ambiguous { donors, spellings } => format!(
             "{verb} {command} refused — {model} does not declare it and the models that do \
-             disagree on the SCPI, so it cannot be borrowed and nothing was sent. \
-             Declare '{command}' in {model}'s own table."
+             disagree on the SCPI, so it cannot be borrowed and nothing was sent: {}. \
+             Declare '{command}' in {model}'s own table.",
+            // Each donor beside the bytes it would have sent. That pairing is
+            // the finding: two models named alone say "look somewhere", two
+            // spellings shown say which of the two tables is wrong.
+            donors
+                .iter()
+                .zip(spellings.iter())
+                .map(|(m, scpi)| format!("{m} says {scpi:?}"))
+                .collect::<Vec<_>>()
+                .join(", "),
         ),
         Refusal::Unfilled(missing) => format!(
             "{verb} {command} refused — {} still unfilled: {}. The payload and its sibling \
@@ -230,15 +242,18 @@ pub async fn dispatch_readback(
     // unanswerable statement kills an entire chained reply, so combining them
     // would let one bad node take the other's values down with it.
     for name in komand.readback.split(',').map(str::trim).filter(|n| !n.is_empty()) {
-        let Some(template) = repo.get_scpi_form(target_model, name, config.prefer_short_scpi) else {
+        let template = match repo.get_scpi_form(target_model, name, config.prefer_short_scpi) {
+            Ok(t) => t,
+            Err(why) => {
             // Said on the bus, not only on stderr — see `refuse`. A readback
             // that cannot resolve is the quietest failure of the lot: the write
             // went out, so the operator saw the control move, and the readout
             // beside it sits at its authored default for ever with nothing
             // anywhere saying why.
             refuse(client, config, "READBACK", name, target_model,
-                   classify_lookup_miss(repo, name), control_topic).await;
+                   why.into(), control_topic).await;
             continue;
+            }
         };
         // Instance constants only: a query takes no widget value.
         let scpi = apply_params(&template, komand);
@@ -701,7 +716,7 @@ mod refusal_tests {
             ("Generator", "SMB100A", serde_json::json!({ "model": "SMB100A" })),
         ]);
         let repository = bench.repository();
-        assert!(repository.get_scpi_form("SMB100A", "Set_Frequency", false).is_none(),
+        assert!(repository.get_scpi_form("SMB100A", "Set_Frequency", false).is_err(),
                 "the fixture no longer reproduces the disagreement this test is about");
 
         let press = message("set", "Set_Frequency", "SMB100A", serde_json::json!({"value": 1000}));
@@ -711,6 +726,14 @@ mod refusal_tests {
         assert!(message.contains("disagree on the SCPI"),
                 "an ambiguous command was reported as simply missing: {message}");
         assert!(message.contains("SMB100A"), "the refusal does not name the asking model: {message}");
+        // WHICH models, and WHAT each of them writes. "They disagree" sends a
+        // bench engineer to 540 tables; the two names and the two spellings send
+        // them to the two lines that differ. This is the half the panel never
+        // saw, because it was on the agent's stderr. PLAN-1114.01.
+        for named in ["33220A", "Porta_one", "FREQuency <hz_value>", ":GFREquency <hz_value>"] {
+            assert!(message.contains(named),
+                    "the refusal does not name {named}, so the disagreement cannot be acted on: {message}");
+        }
     }
 
     /// The third refusal: the template resolved and the arguments did not arrive.
@@ -817,7 +840,10 @@ mod refusal_tests {
     fn the_three_refusals_each_name_their_own_cure() {
         let missing = vec!["amp".to_string(), "offset".to_string()];
         let undeclared = refusal_line("SET", "Set_Gain", "N9340B", &Refusal::Undeclared);
-        let ambiguous = refusal_line("SET", "Set_Gain", "N9340B", &Refusal::Ambiguous);
+        let ambiguous = refusal_line("SET", "Set_Gain", "N9340B", &Refusal::Ambiguous {
+            donors: vec!["33220A".to_string(), "Porta_one".to_string()],
+            spellings: vec!["FREQuency <hz_value>".to_string(), ":GFREquency <hz_value>".to_string()],
+        });
         let unfilled = refusal_line("RIG", "Rig_Sine", "33220A", &Refusal::Unfilled(&missing));
 
         assert!(undeclared.contains("no command table in the repository declares it"));

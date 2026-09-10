@@ -34,7 +34,7 @@ pub async fn handle(client: &AsyncClient, config: &Config, msg: &IncomingMessage
     let target_model = super::target_model(msg, komand);
     let target_model = target_model.as_str();
     let template = match repo.get_scpi_form(target_model, &komand.command, config.prefer_short_scpi) {
-        Some(t) => t,
+        Ok(t) => t,
         // A boolean SET may name a command that exists only as an _ON/_OFF pair.
         //
         // Not every instrument spells a toggle as one parameterised command. The
@@ -47,12 +47,17 @@ pub async fn handle(client: &AsyncClient, config: &Config, msg: &IncomingMessage
         // Strictly a fallback: it runs only after the exact name misses, so no
         // command that resolves today can be re-routed by it, and it only fires
         // when the payload is genuinely boolean. Anything else still errors.
-        None => {
+        Err(why) => {
             let resolved = converters::as_bool(&converted_val)
                 .or_else(|| raw_val.and_then(converters::as_bool))
                 .and_then(|on| {
                     let paired = format!("{}_{}", komand.command, if on { "ON" } else { "OFF" });
+                    // The pair's own refusal is DISCARDED on purpose: the fault
+                    // reported below is the one the panel published, under the
+                    // name it published, and `Set_Power_Gain_ON` being undeclared
+                    // is not a finding about `Set_Power_Gain`.
                     repo.get_scpi_form(target_model, &paired, config.prefer_short_scpi)
+                        .ok()
                         .map(|t| (paired, t))
                 });
             match resolved {
@@ -67,7 +72,7 @@ pub async fn handle(client: &AsyncClient, config: &Config, msg: &IncomingMessage
                     // resolved, so the refusal is reported under the name the
                     // panel actually published.
                     super::refuse(client, config, "SET", &komand.command, target_model,
-                                  super::classify_lookup_miss(repo, &komand.command), Some(msg.source_topic.as_str())).await;
+                                  why.into(), Some(msg.source_topic.as_str())).await;
                     return;
                 }
             }

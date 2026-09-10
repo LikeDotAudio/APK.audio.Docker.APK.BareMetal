@@ -30,11 +30,11 @@ pub async fn handle(client: &AsyncClient, config: &Config, msg: &IncomingMessage
     let target_model = super::target_model(msg, komand);
     let target_model = target_model.as_str();
     let template = match repo.get_scpi_form(target_model, &komand.command, config.prefer_short_scpi) {
-        Some(t) => t,
-        None => {
+        Ok(t) => t,
+        Err(why) => {
             // On the bus, not only on stderr — see verbs::refuse.
             super::refuse(client, config, "RIG", &komand.command, target_model,
-                          super::classify_lookup_miss(repo, &komand.command), Some(msg.source_topic.as_str())).await;
+                          why.into(), Some(msg.source_topic.as_str())).await;
             return;
         }
     };
