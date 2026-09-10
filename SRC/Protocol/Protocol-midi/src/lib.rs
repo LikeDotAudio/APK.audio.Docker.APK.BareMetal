@@ -174,10 +174,16 @@ impl MidiAgent {
                 Err(why) => {
                     let retry = backoff.on_failure(true);
                     let reason = format!("the MIDI subsystem could not be opened — {why}");
-                    if retry.message.is_some() || last_reason.as_deref() != Some(reason.as_str()) {
+                    // The throttle rule is `Retry::is_news`, not a comparison
+                    // retyped here: speak when the refusal curve's own throttle
+                    // comes round, and always when the reason has changed. It
+                    // advances the latch itself. This site used to read
+                    // the `Retry::message` field for the schedule -- a MIDI
+                    // watcher consulting a sentence about MQTT credentials to
+                    // learn when it may print. PLAN-3303.01.
+                    if retry.is_news(&reason, &mut last_reason) {
                         eprintln!("🎹❌ [MIDI AGENT] {reason} — asking again in {:?}", retry.wait);
                     }
-                    last_reason = Some(reason);
                     retry.wait
                 }
                 Ok(ports) => {
@@ -204,6 +210,20 @@ impl MidiAgent {
                                 // `attached` is deliberately NOT advanced, so
                                 // the next pass tries the same set again.
                                 let reason = format!("attaching to the changed port set failed: {why}");
+                                // THE ONE LATCH IN THIS FILE THAT IS STILL
+                                // HAND-ROLLED, AND WHY. `Retry::is_news` needs
+                                // a `Retry`, and there is none here: the
+                                // failure this reports is not recorded on the
+                                // backoff until the `attach_failed` branch
+                                // below, and calling `on_failure` early to
+                                // manufacture one would advance the curve twice
+                                // for one pass. A `Retry`-free sibling in
+                                // `broker_backoff` would serve this single
+                                // caller and would still leave the throttle
+                                // half of the rule to be written at the call
+                                // site, so it is not obviously less code in one
+                                // place. Left as a plain change-latch on
+                                // purpose. PLAN-3303.01.
                                 if last_reason.as_deref() != Some(reason.as_str()) {
                                     eprintln!("🎹⚠️ [MIDI AGENT] {reason}");
                                 }
@@ -214,17 +234,23 @@ impl MidiAgent {
                     }
 
                     if attach_failed || ports.is_empty() {
+                        // The failure is recorded BEFORE the line rather than
+                        // after it, so the empty-port latch has a `Retry` to
+                        // ask and can use `is_news` like the two sites above.
+                        // Same call, same curve, same count -- `on_failure` is
+                        // still reached exactly once per pass through here.
+                        // PLAN-3303.01.
+                        let retry = backoff.on_failure(false);
                         if ports.is_empty() {
                             let reason = "no MIDI ports available".to_string();
-                            if last_reason.as_deref() != Some(reason.as_str()) {
+                            if retry.is_news(&reason, &mut last_reason) {
                                 println!(
                                     "🎹❌ [MIDI AGENT] {reason} — still watching, so a port \
                                      plugged in from here is picked up"
                                 );
                             }
-                            last_reason = Some(reason);
                         }
-                        backoff.on_failure(false).wait
+                        retry.wait
                     } else {
                         backoff.on_success();
                         apkaudio_contracts::broker_backoff::TRANSIENT_CEILING

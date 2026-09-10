@@ -213,16 +213,21 @@ impl OscAgent {
                     // Speak on the backoff's own throttle, and always on the
                     // first occurrence of a NEW reason: a condition that has
                     // just changed is news even in the curve's quiet stretch.
-                    if retry.message.is_some() || last_reason.as_deref() != Some(reason.as_str()) {
+                    // That rule is `Retry::is_news`, which also advances the
+                    // latch, so this loop cannot report a change and then
+                    // forget to record it. It was written out here -- reading
+                    // the `Retry::message` field for a schedule, i.e. reading a
+                    // sentence about `.rig/broker.env` to learn when a UDP bind
+                    // may complain. PLAN-3303.01.
+                    if retry.is_news(&reason, &mut last_reason) {
                         report(Report::BindFailed {
                             address: address.clone(),
                             axis,
-                            reason: reason.clone(),
+                            reason,
                             wait: retry.wait,
                         });
                     }
-                    last_reason = Some(reason);
-                    tokio::time::sleep(retry.wait).await;
+                    apkaudio_contracts::broker_backoff::wait_out(&retry, tokio::time::sleep).await;
                 }
             }
         }
@@ -288,17 +293,22 @@ impl OscAgent {
                     // it is what anyone grepping a bench log will have.
                     let reason = format!("{error:?}");
                     let retry = backoff.on_failure(false);
-                    if last_reason.as_deref() != Some(reason.as_str()) {
+                    // Same rule as the bind loop above, and the same function.
+                    // `should_speak` is false for every failure on the
+                    // transient curve, which is the only curve reached here, so
+                    // this reduces to "has the reason changed" exactly as the
+                    // hand-rolled comparison did -- and the `else` still counts
+                    // what was not said. PLAN-3303.01.
+                    if retry.is_news(&reason, &mut last_reason) {
                         report(Report::ReceiveFailed {
-                            reason: reason.clone(),
+                            reason,
                             suppressed: std::mem::take(&mut suppressed),
                             wait: retry.wait,
                         });
                     } else {
                         suppressed = suppressed.saturating_add(1);
                     }
-                    last_reason = Some(reason);
-                    tokio::time::sleep(retry.wait).await;
+                    apkaudio_contracts::broker_backoff::wait_out(&retry, tokio::time::sleep).await;
                 }
             }
         }
