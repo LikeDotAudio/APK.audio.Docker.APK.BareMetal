@@ -23,6 +23,98 @@
 //! gate is gone. `spawn_all` returns as soon as the three tasks are scheduled.
 
 use std::net::IpAddr;
+use std::time::Instant;
+
+/// One bridge's republication results, COUNTED RATHER THAN PRINTED.
+///
+/// `rumqttc::Client::publish` returns `Result<(), ClientError>` and fails when
+/// the outgoing request channel is full or closed -- which is exactly what a
+/// broker that has gone away produces. Every republication site below used to
+/// spell it `let _ = …publish(…)`, with a `📡 ⮜ topic = payload` line printed
+/// on the row ABOVE, so the bench log claimed the event was published whether
+/// or not it reached the request queue. That is an output with no load on it:
+/// the same defect shape as the discarded `start()` PLAN-1018.01 removed from
+/// the top of this file. PLAN-1120.01.
+///
+/// A DROPPED CONTROL EVENT IS NOT WORTH STOPPING A BRIDGE FOR, AND IT IS NOT
+/// WORTH A LINE EACH. These loops run at fader rate; a per-event error line is
+/// the log flood `broker_backoff` exists to prevent -- 15,187 identical lines
+/// in two megabytes, which is the same thing as producing none. So this counts,
+/// and speaks on two events only: the moment a healthy bridge starts failing or
+/// a failing one recovers (a CHANGE is news), and once per
+/// [`REFUSAL_SPEAK_EVERY`] while it stays broken. The schedule is that
+/// constant and not a second number written here.
+///
+/// [`REFUSAL_SPEAK_EVERY`]: apkaudio_contracts::broker_backoff::REFUSAL_SPEAK_EVERY
+struct PublishTally {
+    /// What the bridge calls itself in a log line -- `OSC`, `MIDI`, `AES70`.
+    label: &'static str,
+    /// Failures in the current unbroken run of them. Reset by a success.
+    failing: u64,
+    /// Failures since the last line this tally printed, so a quiet log still
+    /// carries the true count when it finally speaks.
+    suppressed: u64,
+    /// When it last printed. `None` means it has not printed in this run.
+    spoke_at: Option<Instant>,
+}
+
+impl PublishTally {
+    fn new(label: &'static str) -> Self {
+        Self { label, failing: 0, suppressed: 0, spoke_at: None }
+    }
+
+    /// Record one publish result. Returns whether it reached the queue, so the
+    /// caller can print its `📡 ⮜` line for a republication that HAPPENED and
+    /// not for one it merely attempted.
+    fn record<E: std::fmt::Display>(&mut self, topic: &str, result: Result<(), E>) -> bool {
+        self.record_at(topic, result, Instant::now())
+    }
+
+    /// `record`, with the clock supplied. The tests drive the throttle through
+    /// this: an `Instant` cannot be advanced, and a schedule nothing can move
+    /// is a schedule nothing can test.
+    fn record_at<E: std::fmt::Display>(
+        &mut self, topic: &str, result: Result<(), E>, now: Instant,
+    ) -> bool {
+        match result {
+            Ok(()) => {
+                if self.failing > 0 {
+                    // THE RECOVERY IS NEWS TOO. A bridge that was told it was
+                    // dropping events and never told it had stopped has to be
+                    // polled to find out, and the last word in the log about a
+                    // working bridge would be a complaint.
+                    println!("   📡 [{} MQTT] ✅ publishing again — {} event(s) were dropped",
+                             self.label, self.failing);
+                    self.failing = 0;
+                    self.suppressed = 0;
+                    self.spoke_at = None;
+                }
+                true
+            }
+            Err(why) => {
+                self.failing += 1;
+                let due = self.spoke_at.map_or(true, |at| {
+                    now.duration_since(at)
+                        >= apkaudio_contracts::broker_backoff::REFUSAL_SPEAK_EVERY
+                });
+                if due {
+                    let also = if self.suppressed > 0 {
+                        format!(" (+{} more since the last line)", self.suppressed)
+                    } else {
+                        String::new()
+                    };
+                    eprintln!("   📡 [{} MQTT] ❌ {topic} not published — {why}{also}",
+                              self.label);
+                    self.suppressed = 0;
+                    self.spoke_at = Some(now);
+                } else {
+                    self.suppressed += 1;
+                }
+                false
+            }
+        }
+    }
+}
 
 /// Start the OSC, MIDI and AES70 bridges, each on its own task.
 ///
@@ -79,6 +171,10 @@ pub(crate) fn spawn_all(root: &std::path::Path, mqtt_host: String, mqtt_port: u1
             );
         });
 
+        // ONE TALLY PER BRIDGE, owned by the loop that publishes -- two bridges
+        // sharing one would report the OSC bridge's outage against the AES70
+        // bridge's topic, which is the same reason `Backoff` is not shared.
+        let mut osc_failures = PublishTally::new("OSC");
         while let Some(osc_event) = osc_rx.recv().await {
             // THE ORCHESTRATOR TRIMS, NOT THE CRATE, and that is the seam. An
             // OSC address arrives with the leading slash OSC puts on the wire --
@@ -107,8 +203,14 @@ pub(crate) fn spawn_all(root: &std::path::Path, mqtt_host: String, mqtt_port: u1
             let address = osc_event.address.strip_prefix('/').unwrap_or(&osc_event.address);
             let topic = format!("APK.audio/Protocol/GuiOsc/{}", address);
             let payload = osc_event.value.to_string();
-            println!("   📡 [OSC MQTT] ⮜ {} = {}", topic, payload);
-            let _ = osc_mqtt.publish(topic.clone(), rumqttc::QoS::AtLeastOnce, false, payload.into_bytes());
+            // THE LINE FOLLOWS THE PUBLISH, and that ordering is the fix. It
+            // used to be printed above the discarded result, so a broker that
+            // had gone away produced a log full of republications that never
+            // left this process.
+            let sent = osc_mqtt.publish(topic.clone(), rumqttc::QoS::AtLeastOnce, false, payload.as_bytes());
+            if osc_failures.record(&topic, sent) {
+                println!("   📡 [OSC MQTT] ⮜ {} = {}", topic, payload);
+            }
 
         }
     });
@@ -128,7 +230,23 @@ pub(crate) fn spawn_all(root: &std::path::Path, mqtt_host: String, mqtt_port: u1
         }
         let (mqtt_client, mut mqtt_connection) = rumqttc::Client::new(mqttoptions, 10);
         
-        let _ = mqtt_client.subscribe("APK.audio/System/Protocols/midi/Device/Output/#", rumqttc::QoS::AtLeastOnce);
+        // A ONE-SHOT WHOSE FAILURE IS PERMANENT -- the same class as the bind
+        // PLAN-1018.01 fixed, and NOT the same class as a dropped event, so it
+        // is not counted and not throttled: it is said once, loudly, because it
+        // is only ever true once. It ran as `let _ = …subscribe(…)`, and a
+        // refusal here left the MIDI OUTPUT half of this bridge receiving
+        // nothing for the life of the process, with no line anywhere.
+        //
+        // IT DOES NOT RETURN. The input half of this same task -- MIDI in,
+        // republished to the bus below -- does not depend on the subscription,
+        // and killing a working half to punish a broken one would turn one
+        // silent failure into two. The line says which half is gone.
+        const MIDI_OUT: &str = "APK.audio/System/Protocols/midi/Device/Output/#";
+        if let Err(why) = mqtt_client.subscribe(MIDI_OUT, rumqttc::QoS::AtLeastOnce) {
+            eprintln!("🎹❌ [MIDI AGENT] could not subscribe to {MIDI_OUT} -- {why}");
+            eprintln!("🎹❌ [MIDI AGENT] MIDI OUTPUT is dead for the life of this process; \
+                       input is unaffected and still republishes.");
+        }
         
         let midi_agent_clone = midi_agent.clone();
         std::thread::spawn(move || {
@@ -236,6 +354,7 @@ pub(crate) fn spawn_all(root: &std::path::Path, mqtt_host: String, mqtt_port: u1
                 .await;
         });
         
+        let mut midi_failures = PublishTally::new("MIDI");
         while let Some(midi_event) = midi_rx.recv().await {
             if let Some(port_idx) = midi_event.value.get("port_index").and_then(|v| v.as_u64()) {
                 let channel = midi_event.value.get("channel").and_then(|v| v.as_u64()).unwrap_or(0) + 1;
@@ -252,10 +371,12 @@ pub(crate) fn spawn_all(root: &std::path::Path, mqtt_host: String, mqtt_port: u1
                     _ => (format!("Channel{}/Raw/{}", channel, command), data1),
                 };
 
-                println!("   📡 [MIDI MQTT] ⮜ Input on Dev{} -> {} = {}", port_idx, subtopic, payload_val);
                 let topic = format!("APK.audio/System/Protocols/midi/Device/Input/Dev{}/{}", port_idx, subtopic);
                 let payload = payload_val.to_string();
-                let _ = mqtt_client.publish(topic, rumqttc::QoS::AtLeastOnce, false, payload.as_bytes());
+                let sent = mqtt_client.publish(&topic, rumqttc::QoS::AtLeastOnce, false, payload.as_bytes());
+                if midi_failures.record(&topic, sent) {
+                    println!("   📡 [MIDI MQTT] ⮜ Input on Dev{} -> {} = {}", port_idx, subtopic, payload_val);
+                }
             }
         }
     });
@@ -302,12 +423,97 @@ pub(crate) fn spawn_all(root: &std::path::Path, mqtt_host: String, mqtt_port: u1
             );
         });
 
+        let mut aes_failures = PublishTally::new("AES70");
         while let Some(aes70_event) = aes70_rx.recv().await {
             let topic = format!("APK.audio/Protocol/AES70/{}", aes70_event.address);
             let payload = aes70_event.value.to_string();
-            println!("   📡 [AES70 MQTT] ⮜ {} = {}", topic, payload);
-            let _ = aes_mqtt.publish(topic.clone(), rumqttc::QoS::AtLeastOnce, false, payload.into_bytes());
+            let sent = aes_mqtt.publish(topic.clone(), rumqttc::QoS::AtLeastOnce, false, payload.as_bytes());
+            if aes_failures.record(&topic, sent) {
+                println!("   📡 [AES70 MQTT] ⮜ {} = {}", topic, payload);
+            }
 
         }
     });
+}
+
+#[cfg(test)]
+mod publish_tally_tests {
+    use super::PublishTally;
+    use apkaudio_contracts::broker_backoff::REFUSAL_SPEAK_EVERY;
+    use std::time::{Duration, Instant};
+
+    /// A failed publish is not a published event, and the caller must be able
+    /// to tell -- that return value is what moves the `📡 ⮜` line off the
+    /// unconditional path it used to sit on.
+    #[test]
+    fn success_and_failure_are_distinguishable_to_the_caller() {
+        let mut tally = PublishTally::new("TEST");
+        let now = Instant::now();
+        assert!(tally.record_at("t/ok", Ok::<(), String>(()), now));
+        assert!(!tally.record_at("t/bad", Err::<(), String>("queue full".into()), now));
+    }
+
+    /// THE FLOOD THIS EXISTS TO PREVENT. A fader-rate loop against a dead
+    /// broker must produce ONE line, not one per event.
+    #[test]
+    fn a_run_of_failures_speaks_once_and_counts_the_rest() {
+        let mut tally = PublishTally::new("TEST");
+        let now = Instant::now();
+        for _ in 0..10_000 {
+            assert!(!tally.record_at("t", Err::<(), String>("gone".into()), now));
+        }
+        assert_eq!(tally.failing, 10_000, "every failure is counted");
+        assert_eq!(tally.suppressed, 9_999, "and 9,999 of them were not printed");
+        assert!(tally.spoke_at.is_some(), "the first one was");
+    }
+
+    /// Quiet, but not forever: the schedule is `broker_backoff`'s and not a
+    /// second number, so a persisting outage is findable in a long log.
+    #[test]
+    fn it_speaks_again_when_the_schedule_comes_round() {
+        let mut tally = PublishTally::new("TEST");
+        let start = Instant::now();
+        tally.record_at("t", Err::<(), String>("gone".into()), start);
+        let first = tally.spoke_at.expect("the first failure speaks");
+
+        tally.record_at("t", Err::<(), String>("gone".into()),
+                        start + REFUSAL_SPEAK_EVERY - Duration::from_millis(1));
+        assert_eq!(tally.spoke_at, Some(first), "inside the quiet stretch, still quiet");
+        assert_eq!(tally.suppressed, 1);
+
+        tally.record_at("t", Err::<(), String>("gone".into()), start + REFUSAL_SPEAK_EVERY);
+        assert_ne!(tally.spoke_at, Some(first), "the schedule came round");
+        assert_eq!(tally.suppressed, 0, "and the suppressed count went into that line");
+    }
+
+    /// A bridge told it was dropping events and never told it had stopped has
+    /// to be polled to find out. The recovery resets the throttle too, so the
+    /// NEXT outage is news immediately rather than inside somebody else's
+    /// quiet stretch.
+    #[test]
+    fn recovery_is_news_and_rearms_the_throttle() {
+        let mut tally = PublishTally::new("TEST");
+        let now = Instant::now();
+        tally.record_at("t", Err::<(), String>("gone".into()), now);
+        tally.record_at("t", Err::<(), String>("gone".into()), now);
+        assert_eq!(tally.failing, 2);
+
+        assert!(tally.record_at("t", Ok::<(), String>(()), now));
+        assert_eq!(tally.failing, 0);
+        assert_eq!(tally.suppressed, 0);
+        assert_eq!(tally.spoke_at, None, "the next outage speaks at once");
+    }
+
+    /// A healthy bridge says nothing about failures it has not had, and one
+    /// success does not arm anything.
+    #[test]
+    fn a_bridge_that_never_fails_never_speaks() {
+        let mut tally = PublishTally::new("TEST");
+        let now = Instant::now();
+        for _ in 0..1_000 {
+            assert!(tally.record_at("t", Ok::<(), String>(()), now));
+        }
+        assert_eq!(tally.failing, 0);
+        assert_eq!(tally.spoke_at, None);
+    }
 }
