@@ -88,9 +88,26 @@ impl MidiEngine {
     }
 
     fn publish_devices_mqtt(&self, broker_ip: &str, port: u16, base_topic: &str) -> PyResult<()> {
-        let inputs = crate::scan::scan_inputs();
-        let outputs = crate::scan::scan_outputs();
-        crate::mqtt_publish::publish_devices_mqtt(broker_ip, port, base_topic, inputs, outputs)
+        // A MISSING SUBSYSTEM RAISES; AN EMPTY BENCH PUBLISHES — PLAN-1101.01.
+        // `scan_*` used to hand back `vec![]` for both, so a container with no
+        // ALSA sequencer published an empty retained device family that reads
+        // on the bus as "this node has no MIDI hardware plugged in" — which is
+        // a claim about the bench made by a process that could not look.
+        let inputs = crate::scan::scan_inputs()
+            .map_err(|e| PyErr::new::<pyo3::exceptions::PyRuntimeError, _>(
+                format!("the MIDI input subsystem is unavailable, so there is nothing \
+                         to publish about: {e}")))?;
+        let outputs = crate::scan::scan_outputs()
+            .map_err(|e| PyErr::new::<pyo3::exceptions::PyRuntimeError, _>(
+                format!("the MIDI output subsystem is unavailable, so there is nothing \
+                         to publish about: {e}")))?;
+        // `previous` is `None`: this door is a ONE-SHOT. `publish_devices_mqtt`
+        // takes the prior port set so a keyboard that went away can have its
+        // retained topics cleared (PLAN-1100.01), and that is `MidiAgent`'s
+        // business — it supervises the port set and knows what changed. A
+        // single call from Python has no prior pass to compare against and must
+        // not invent one, which would clear topics it never published.
+        crate::mqtt_publish::publish_devices_mqtt(broker_ip, port, base_topic, inputs, outputs, None)
             .map_err(|e| PyErr::new::<pyo3::exceptions::PyRuntimeError, _>(e))
     }
 

@@ -86,14 +86,32 @@ pub fn self_test(depth: Depth) -> Report {
         },
     ));
 
-    // Enumerating ports touches ALSA. It is allowed to find nothing — a bench
-    // with no MIDI on it is not a fault — so this proves the call returns
-    // rather than what it returned.
-    report.record(Check::pass(
-        "the_port_enumeration_returns",
-        Depth::Device,
-        &format!("{} in, {} out", crate::scan::scan_inputs().len(), crate::scan::scan_outputs().len()),
-    ));
+    // Enumerating ports touches ALSA, so it is asked ONLY when the run asked
+    // for the hardware. `Report::record` would file a `Depth::Device` check as
+    // `skipped` at a shallower depth, but the detail string is built before
+    // `record` sees it, so the call happened on every `self` run too — a self
+    // test that opens an ALSA client to produce a line it then throws away.
+    //
+    // AND FINDING NOTHING IS NOT THE SAME AS FINDING NO SUBSYSTEM — PLAN-1101.01.
+    // A bench whose keyboard is in its case is `0 in, 0 out` and is not a fault.
+    // A machine with no ALSA sequencer at all — a container started without
+    // `/dev/snd` is the ordinary way to get one — cannot be asked the question,
+    // and this line reported that as `0 in, 0 out` and passed: the crate saying
+    // "nothing is plugged in" about a socket it cannot see. `scan::describe`
+    // owns the sentence and `scan::subsystem_absent` owns the verdict, so both
+    // are provable without taking ALSA away from the machine running the test.
+    if depth.covers(Depth::Device) {
+        let inputs = crate::scan::scan_inputs();
+        let outputs = crate::scan::scan_outputs();
+        let detail = crate::scan::describe(&inputs, &outputs);
+        report.record(if crate::scan::subsystem_absent(&inputs, &outputs) {
+            Check::fail("the_port_enumeration_returns", Depth::Device, &detail)
+        } else {
+            Check::pass("the_port_enumeration_returns", Depth::Device, &detail)
+        });
+    } else {
+        report.record(Check::pass("the_port_enumeration_returns", Depth::Device, ""));
+    }
 
     report
 }

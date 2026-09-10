@@ -46,9 +46,12 @@ impl MidiPorts {
 /// `Err` IS NOT "NOTHING IS PLUGGED IN". It is the MIDI subsystem itself being
 /// unavailable — no ALSA sequencer, no CoreMIDI — which is a configuration
 /// fault that will not fix itself, and the supervisor paces it on a completely
-/// different curve from an empty port list. `scan::scan_inputs` erases exactly
-/// that distinction (it returns `vec![]` for both), which is why it is not
-/// reused here.
+/// different curve from an empty port list. `scan::scan_inputs` erased exactly
+/// that distinction until PLAN-1101.01 and now keeps it too — but it is still
+/// not reused here, and the reverse is also true: this opens BOTH clients and
+/// fails if either does, because the supervisor attaches to both sides and
+/// cannot run half attached. `scan` opens one at a time for callers that want
+/// one side. That module's header has the long form.
 pub fn enumerate_ports() -> Result<MidiPorts, String> {
     let midi_in = MidiInput::new("APK.audio MIDI Input List").map_err(|e| e.to_string())?;
     let midi_out = midir::MidiOutput::new("APK.audio MIDI Output List").map_err(|e| e.to_string())?;
@@ -86,7 +89,7 @@ impl MidiAgent {
     /// its other shape: there a read loop had four permanent exits, here there
     /// was no loop to exit because the enumeration never repeated.
     pub async fn start(&self, tx: mpsc::Sender<MidiEvent>) {
-        self.start_with(tx, |_| {}).await
+        self.start_with(tx, |_, _| {}).await
     }
 
     /// `start`, plus a callback fired once per CHANGE of the port set.
@@ -96,9 +99,14 @@ impl MidiAgent {
     /// `spawn_blocking` calling `scan_inputs`/`scan_outputs` once at boot — so
     /// the bus's picture of what was plugged in was frozen at boot too. It is
     /// the same fact, so it is now derived from the same pass.
+    ///
+    /// The callback is handed the PREVIOUS port set as well as the new one —
+    /// `None` on the first change of a process. Without it the publisher could
+    /// name only what is there, never what went away, so an unplugged keyboard
+    /// kept its retained topics for ever. PLAN-1100.01.
     pub async fn start_with<C>(&self, tx: mpsc::Sender<MidiEvent>, on_change: C)
     where
-        C: FnMut(&MidiPorts),
+        C: FnMut(Option<&MidiPorts>, &MidiPorts),
     {
         self.supervise(
             tx,
@@ -150,7 +158,7 @@ impl MidiAgent {
     ) where
         E: FnMut() -> Result<MidiPorts, String>,
         A: FnMut(&MidiPorts, &mpsc::Sender<MidiEvent>) -> Result<(usize, usize), String>,
-        C: FnMut(&MidiPorts),
+        C: FnMut(Option<&MidiPorts>, &MidiPorts),
     {
         let mut backoff = apkaudio_contracts::broker_backoff::Backoff::new();
         // What is currently attached. `None` until the first successful attach,
@@ -202,7 +210,13 @@ impl MidiAgent {
                                 // Only after the connections are live, and only
                                 // on a change: this is what keeps the retained
                                 // device family from becoming a poll log.
-                                on_change(&ports);
+                                //
+                                // BOTH SETS, because the publisher's job is not
+                                // only to advertise what is here. `attached` is
+                                // still the previous set at this point — it is
+                                // advanced on the next line — and it is the
+                                // only place the vanished ports still exist.
+                                on_change(attached.as_ref(), &ports);
                                 attached = Some(ports.clone());
                                 last_reason = None;
                             }
@@ -393,7 +407,15 @@ pub mod engine;
 pub mod mapper;
 
 pub mod scan;
-pub mod listen;
+
+// `listen` WAS HERE AND IT IS GONE — PLAN-1101.01. `listen_to_port` opened a
+// third one-shot enumeration, found a port by substring, connected once and
+// returned; `grep -rn listen_to_port --include=*.rs` found only its own
+// definition, so nothing had ever met it. It carried the exact defect
+// PLAN-1017.01 closed in `MidiAgent` — a `MidiInput::new` failure and an empty
+// port list both leaving as `None` — and dead code carrying a closed defect is
+// a trap for whoever revives it. What it was reaching for is `MidiAgent`, which
+// supervises the attachment instead of taking one snapshot of it.
 pub mod mqtt_publish;
 pub mod mqtt_listen;
 
@@ -423,6 +445,8 @@ mod tests {
         next: Cell<usize>,
         attached: RefCell<Vec<MidiPorts>>,
         announced: RefCell<Vec<MidiPorts>>,
+        /// The port set each announcement was told it was REPLACING.
+        preceded_by: RefCell<Vec<Option<MidiPorts>>>,
     }
 
     impl Bench {
@@ -432,6 +456,7 @@ mod tests {
                 next: Cell::new(0),
                 attached: RefCell::new(Vec::new()),
                 announced: RefCell::new(Vec::new()),
+                preceded_by: RefCell::new(Vec::new()),
             })
         }
 
@@ -493,7 +518,10 @@ mod tests {
         };
         let on_change = {
             let bench = bench.clone();
-            move |p: &MidiPorts| bench.announced.borrow_mut().push(p.clone())
+            move |prev: Option<&MidiPorts>, p: &MidiPorts| {
+                bench.announced.borrow_mut().push(p.clone());
+                bench.preceded_by.borrow_mut().push(prev.cloned());
+            }
         };
 
         agent.supervise(tx, enumerate, attach, on_change).await;
