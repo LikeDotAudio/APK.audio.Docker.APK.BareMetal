@@ -113,7 +113,7 @@ PROTOCOL_ROOT = "APK.audio/System/Protocols"
 #
 # CLOSED, and that is a decision rather than an oversight -- the folder prefix
 # is the only thing in the tree that distinguishes a protocol crate from
-# `contracts/`, `Core/`, `Vendors/` or `MQTT Data base/`, all of which sit
+# `contracts/`, `Core/`, `Vendors/` or `Storage:MQTT/`, all of which sit
 # beside them and two of which carry a `config.ini` of their own.
 #
 # AN UNKNOWN PREFIX IS REPORTED, NEVER DROPPED. A directory carrying both a

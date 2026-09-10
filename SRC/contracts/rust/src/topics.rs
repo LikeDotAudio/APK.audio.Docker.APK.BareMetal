@@ -56,7 +56,7 @@ pub const CAPTURE_POINT_RESERVED: [&str; 2] = ["Sweep", "Poke"];
 /// set. TS twin: `topics/grammar.ts` BAREMETAL_TARGETS. Measured, not guessed:
 /// `ESP32` and `PI` are the manifest trees under `APK:BareMetal/`, `HID` and
 /// `MonitorProbes` are the two live probe roots, and `ESP32_Beskar2d2` /
-/// `HAL_Fader` are the two single devices `MQTT Data base/mqtt_agent.py`
+/// `HAL_Fader` are the two single devices `Storage:MQTT/mqtt_agent.py`
 /// addresses directly, with no host segment.
 pub const BAREMETAL_TARGETS: [&str; 6] =
     ["ESP32", "PI", "HID", "MonitorProbes", "ESP32_Beskar2d2", "HAL_Fader"];

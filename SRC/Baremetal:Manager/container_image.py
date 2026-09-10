@@ -212,7 +212,7 @@ def copy_sources(dockerfile: str = DOCKERFILE):
 
     Handles both spellings: the shell form `COPY a b`, and the JSON-array form
     `COPY ["a b", "dst"]` — which is the ONLY form that works when a source
-    contains a space, and this tree has `MQTT Data base` and `Monitor Probes`.
+    contains a space, and this tree has `Monitor Probes` and `Simulation:SPICE`.
     A source is dropped when the instruction carries `--from=`, because that
     path lives in an earlier stage rather than on disk.
     """

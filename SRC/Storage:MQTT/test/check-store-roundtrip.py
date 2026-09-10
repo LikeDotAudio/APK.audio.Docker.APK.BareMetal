@@ -5,7 +5,7 @@
 
 WHAT THIS OWNS
 
-Everything in `MQTT Data base/` that can be proven without a broker: the two
+Everything in `Storage:MQTT/` that can be proven without a broker: the two
 modules import, `MqttDatabaseManager` builds its schema in a scratch database,
 and a logged message lands in the right table. `rig` already proves a broker is
 listening; nothing proved the store that hangs off it, so a schema edit could

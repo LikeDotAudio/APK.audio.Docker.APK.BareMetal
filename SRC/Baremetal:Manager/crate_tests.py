@@ -137,7 +137,7 @@ def test_instrument(inst_type):
     return True
 
 def test_mqtt():
-    """Run standalone test mode for MQTT Data base agent."""
+    """Run standalone test mode for the Storage:MQTT agent."""
     print("\n📡 [TEST MODE] MQTT Agent")
     print("=" * 60)
     agent_script = MQTT_DIRECTORY / "mqtt_agent.py"

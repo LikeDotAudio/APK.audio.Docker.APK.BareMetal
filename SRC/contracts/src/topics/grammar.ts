@@ -106,7 +106,7 @@ export type MidiChannel = (typeof MIDI_CHANNELS)[number]
  * now (`Monitor Probes/SpaceNavigator/spacenavigator_probe.py`, `Monitor
  * Probes/Linux Desktop Monitor/linux_desktop_monitor.py`,
  * `Core/orchestrator/src/sys_monitor.rs:24`); `ESP32_Beskar2d2` and
- * `HAL_Fader` are the two entries in `MQTT Data base/mqtt_agent.py`'s MANAGERS
+ * `HAL_Fader` are the two entries in `Storage:MQTT/mqtt_agent.py`'s MANAGERS
  * table, which publishes `{target}/config` RETAINED on every start.
  *
  * What mints a seventh is a target root in that MANAGERS table or a THIRD

@@ -14,7 +14,7 @@ never either. The probes pass neither, so no environment can put host names,
 hardware inventory or six-axis desk telemetry onto an unauthenticated bus anyone
 may also subscribe to. A local broker being down is not a reason to disclose; it
 is the moment nobody is watching. The ruling is PLAN-06.01 and PLAN-101.01, and
-`MQTT Data base/mqtt_agent.py` states the same posture at its own call site.
+`Storage:MQTT/mqtt_agent.py` states the same posture at its own call site.
 
 Must not: be copied into a caller. A chain holding its own list is a list that
 can order the loopback behind a public broker while this one does not, and
