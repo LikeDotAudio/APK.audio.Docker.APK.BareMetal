@@ -4,11 +4,17 @@
 //! `OscEvent` whose `address` is the OSC address string exactly as it arrived.
 //!
 //! **That address is a wire contract, not a label.** The orchestrator's OSC
-//! bridge (`Core/orchestrator/src/services/bridges.rs`) writes it
-//! straight into an MQTT topic as `APK.audio/Protocol/GuiOsc/{address}`, so
-//! anything this crate puts in `address` a subscriber has to match on. The
-//! tests at the foot of this file pin that string, including the parts of it
-//! that are wrong today.
+//! bridge (`Core/orchestrator/src/services/bridges.rs`) builds an MQTT topic
+//! out of it, so anything this crate puts in `address` a subscriber has to
+//! match on. The tests at the foot of this file pin that string.
+//!
+//! THE LEADING SLASH STAYS HERE AND IS TRIMMED THERE. `address` is what OSC put
+//! on the wire, and a consumer that is not MQTT wants exactly that. The bridge
+//! is what turns it into a topic, so the bridge is what owes MQTT its spelling:
+//! it strips the one leading slash and publishes
+//! `APK.audio/Protocol/GuiOsc/mixer/1/fader`. Until 2026-09-10 it did not, and
+//! every OSC message on this bench reached the bus under a topic carrying an
+//! empty level -- PLAN-232.01 found it, PLAN-1119.01 fixed it.
 //!
 //! ONE lint is allowed crate-wide and it is not this crate's code:
 //! `unsafe_op_in_unsafe_fn` fires inside pyo3's `#[pymethods]` expansion in
@@ -437,18 +443,22 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_address_is_passed_through_verbatim_so_the_bus_topic_carries_an_empty_level() {
+    async fn the_address_is_passed_through_verbatim_and_the_bridge_trims_it_into_a_topic() {
         let events = events_for(message("/mixer/1/fader", vec![OscType::Float(0.5)])).await;
         assert_eq!(events.len(), 1);
         // The address keeps its leading slash, which is what OSC puts on the wire.
         assert_eq!(events[0].address, "/mixer/1/fader");
 
         // And this is what the orchestrator's OSC bridge builds out of it, in
-        // `Core/orchestrator/src/services/bridges.rs`. The doubled
-        // slash is an empty MQTT topic level: legal, matched by `+`, and not
-        // what anyone writing a subscription would guess.
-        let topic = format!("APK.audio/Protocol/GuiOsc/{}", events[0].address);
-        assert_eq!(topic, "APK.audio/Protocol/GuiOsc//mixer/1/fader");
+        // `Core/orchestrator/src/services/bridges.rs`. THIS ASSERTION USED TO
+        // READ `GuiOsc//mixer/1/fader` -- the doubled slash is an empty MQTT
+        // topic level, and it was pinned deliberately by PLAN-232.01 so that a
+        // fix would arrive RED rather than silently. PLAN-1119.01 is that fix:
+        // the bridge strips the one leading slash, and this is now the topic
+        // every OSC message on the bench is published under.
+        let address = events[0].address.strip_prefix('/').unwrap_or(&events[0].address);
+        let topic = format!("APK.audio/Protocol/GuiOsc/{}", address);
+        assert_eq!(topic, "APK.audio/Protocol/GuiOsc/mixer/1/fader");
     }
 
     #[tokio::test]

@@ -80,7 +80,32 @@ pub(crate) fn spawn_all(root: &std::path::Path, mqtt_host: String, mqtt_port: u1
         });
 
         while let Some(osc_event) = osc_rx.recv().await {
-            let topic = format!("APK.audio/Protocol/GuiOsc/{}", osc_event.address);
+            // THE ORCHESTRATOR TRIMS, NOT THE CRATE, and that is the seam. An
+            // OSC address arrives with the leading slash OSC puts on the wire --
+            // `/mixer/1/fader` -- and `apkaudio_osc` carries it verbatim on
+            // purpose, because `OscEvent::address` is a wire contract and every
+            // other consumer of one wants the address OSC actually sent. It is
+            // THIS line that turns an address into a TOPIC, so it is this line
+            // that owes MQTT its spelling: until 2026-09-10 the concatenation
+            // published `APK.audio/Protocol/GuiOsc//mixer/1/fader`, a doubled
+            // separator that MQTT reads as an EMPTY TOPIC LEVEL. Legal, matched
+            // by `+`, and not what anyone writing that subscription by hand
+            // would produce. PLAN-1119.01, found by PLAN-232.01.
+            //
+            // `strip_prefix`, NOT `trim_start_matches`: exactly one slash, so an
+            // address that really does begin `//` keeps the level it meant.
+            //
+            // AND THE ONE THING THIS BUYS THAT IS NOT FREE. The four settings
+            // topics of this same agent live one level up in the same subtree --
+            // `GuiOsc/Host`, `/Port`, `/Enable`, `/Log`, the fields of
+            // `Gui_Frames/5_Protocols/55_OSC/gui_OSC.json`. The doubled slash was
+            // accidentally keeping an incoming OSC `/Enable` off the GUI's own
+            // checkbox topic, and trimming removes that accident. A console that
+            // sends a top-level `/Enable` now writes the field. Named here rather
+            // than left to be met: the fix for it, if it is ever wanted, is a
+            // subtree for addresses and not a slash nobody can read.
+            let address = osc_event.address.strip_prefix('/').unwrap_or(&osc_event.address);
+            let topic = format!("APK.audio/Protocol/GuiOsc/{}", address);
             let payload = osc_event.value.to_string();
             println!("   📡 [OSC MQTT] ⮜ {} = {}", topic, payload);
             let _ = osc_mqtt.publish(topic.clone(), rumqttc::QoS::AtLeastOnce, false, payload.into_bytes());
@@ -179,8 +204,18 @@ pub(crate) fn spawn_all(root: &std::path::Path, mqtt_host: String, mqtt_port: u1
         // poll log.
         tokio::spawn(async move {
             midi_agent
-                .start_with(midi_tx, move |ports: &apkaudio_midi::MidiPorts| {
-                    if ports.is_empty() {
+                .start_with(midi_tx, move |was: Option<&apkaudio_midi::MidiPorts>,
+                                           ports: &apkaudio_midi::MidiPorts| {
+                    // NO EARLY RETURN ON AN EMPTY SET ANY MORE. It used to
+                    // return here because there was nothing to publish -- and
+                    // that is exactly the pass where the whole bench was
+                    // unplugged and every retained topic needed clearing, so
+                    // the one case that most needed saying was the one case
+                    // that said nothing. An empty set with nothing before it is
+                    // still a no-op, because there is genuinely nothing to
+                    // retract. PLAN-1100.01.
+                    let previous = was.map(|p| (p.inputs.clone(), p.outputs.clone()));
+                    if ports.is_empty() && previous.is_none() {
                         return;
                     }
                     // `publish_devices_mqtt` opens a client and sleeps half a
@@ -194,6 +229,7 @@ pub(crate) fn spawn_all(root: &std::path::Path, mqtt_host: String, mqtt_port: u1
                             "APK.audio/System/Protocols/midi/Device",
                             inputs,
                             outputs,
+                            previous,
                         );
                     });
                 })
