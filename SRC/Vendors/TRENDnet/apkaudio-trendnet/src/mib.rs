@@ -68,6 +68,21 @@
 //! A half-duplex gigabit port is invisible on a front panel and silent in the
 //! counters until collisions start, which is what the extra walk buys.
 //!
+//! AND NO SWITCH HAS ANSWERED THAT COLUMN YET -- said here rather than left to
+//! be inferred, because the two paragraphs above this one record what this
+//! switch CANNOT do as measurements, and a reader is entitled to know which of
+//! these statements is which. The three tests behind `duplex` build `Binding`s
+//! by hand and assert that `3` becomes `fullDuplex`: that is this program
+//! agreeing with RFC 3635 by construction, and it is no evidence at all about
+//! a TEG-240WS. Two things stay unmeasured until `trendnet-cli walk` is pointed
+//! at one: whether a web-smart agent implements EtherLike-MIB at all -- it is
+//! allowed not to, which is why the column is `required: false`, and the silent
+//! -optional path makes an absent table look exactly like a table nobody asked
+//! for -- and whether `dot3StatsIndex` really is `ifIndex` on this firmware.
+//! The second is the same class of assumption as `dot1dBasePort == ifIndex`,
+//! which PLAN-644.01 exists to check precisely because nobody has looked.
+//! PLAN-758.01, blocked on the rig.
+//!
 //! IF-MIB'S 32-BIT COUNTERS WRAP, and on a gigabit port they wrap in about
 //! thirty-four seconds of line rate. `ifInOctets` is published as the switch
 //! reported it and NOTHING HERE COMPUTES A RATE from two samples, because the
