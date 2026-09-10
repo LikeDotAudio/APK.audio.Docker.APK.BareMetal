@@ -87,16 +87,20 @@
 //! been closed and swept off disk** — so the block was gone and the deferral
 //! was never repointed. That is what PLAN-661.01 found.
 //!
-//! WHAT THIS CRATE STILL HAS THAT THE OWNER DOES NOT: `LOAD` and `chime`. Those
-//! are the two verbs worth moving, and the port is UNOWNED, not pending:
-//! PLAN-658.01 and PLAN-659.01 both closed without doing it, so PLAN-1043.01
-//! holds it now. `session.rs` is under active measurement and its own header
-//! is the current word on what a LOAD does. The owner already has the
-//! `Quit` this crate lacks, so a receiver a ported `LOAD` opens can be closed.
+//! WHAT THIS CRATE STILL HAS THAT THE OWNER DOES NOT: nothing a console asks
+//! for. `LOAD` and `chime` were the two, and PLAN-1043.01 ported them — the
+//! owner now has `CastSession::load` and
+//! `::chime` on its own hand-rolled Cast V2 path, so a console press for either
+//! is served there. What is still only here is the `rust_cast`-backed
+//! measurement apparatus around them: [`session::BoundedStatus`], the
+//! `accepted_state` reading of a LOAD reply, and [`ChimeVerdict`]. Those are
+//! research, and research is what this crate is for.
 //!
-//! Until one of those lands: do not give this crate a caller, do not resolve
-//! the split by moving a folder, and do not add a verb here that a console
-//! needs. And whenever you write the sibling down, name it by CRATE as well as
+//! [`session`] remains the current word on what a `LOAD` actually does on the
+//! wire — read its header before changing the ported verb, not this paragraph.
+//!
+//! And still: do not give this crate a caller, do not resolve the split by
+//! moving a folder, and do not add a verb here that a console needs. And whenever you write the sibling down, name it by CRATE as well as
 //! by directory — `apkaudio-chromecast`, at `Vendors/Google/Discovery:ChromeCast`
 //! — so the next move of either survives a grep. PLAN-863.01.
 

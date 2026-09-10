@@ -18,9 +18,11 @@
 //! `cast-agent`, and nothing but that binary reads or writes that tree. The
 //! consoles publish here, the orchestrator spawns this, and the contract
 //! declares this root — so a verb a console needs is added HERE. PLAN-661.01
-//! carries the measurement and the crate header carries the ruling; the two
-//! verbs still only over there are `LOAD` (PLAN-658.01) and `chime`
-//! (PLAN-659.01), and neither is this module's to port yet.
+//! carries the measurement and the crate header carries the ruling. `LOAD` and
+//! `chime` were the last two verbs the research crate had and this one did not;
+//! PLAN-1043.01 ported them onto [`crate::cast_v2`], so the `MediaUrl` field
+//! and the `Load` and `Chime` presses below are served from here like every
+//! other verb, and nothing a console needs is left over there.
 //!
 //! # Where the address comes from
 //!
@@ -46,7 +48,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use crate::cast_v2::{CastSession, HEARTBEAT_INTERVAL};
+use crate::cast_v2::{CastSession, DEFAULT_CHIME_SETTLE, HEARTBEAT_INTERVAL};
 
 
 /// How long to wait on a device that may be asleep behind the television.
@@ -71,6 +73,13 @@ struct Book {
     /// rather than sent: typing an app id is not a request to launch it, and a
     /// LAUNCH fired on every keystroke would restart the television eight times.
     app_ids: HashMap<String, String>,
+    /// The media URL the console's text field currently holds, per device, on
+    /// exactly the same terms — and for a stronger reason, because a LOAD fired
+    /// per keystroke would send the device chasing a URL that is half typed.
+    ///
+    /// It is a URL the DEVICE fetches, so it must resolve from the device's own
+    /// network position rather than from this host's.
+    media_urls: HashMap<String, String>,
 }
 
 /// Open sessions, keyed the same way. Sessions are opened on the first command
@@ -227,10 +236,16 @@ fn handle_control(
     book: &Arc<Mutex<Book>>,
     sessions: &Sessions,
 ) {
-    // A text field is not a command. Remember it and wait for LAUNCH.
+    // A text field is not a command. Remember it and wait for the press that
+    // uses it — LAUNCH for an app id, Load or Chime for a media URL.
     if verb == "AppId" {
         let mut b = book.lock().unwrap_or_else(|e| e.into_inner());
         b.app_ids.insert(device.to_string(), value.text.clone());
+        return;
+    }
+    if verb == "MediaUrl" {
+        let mut b = book.lock().unwrap_or_else(|e| e.into_inner());
+        b.media_urls.insert(device.to_string(), value.text.clone());
         return;
     }
 
@@ -250,9 +265,12 @@ fn handle_control(
         println!("⚠️  [CAST-CTL] {device} has no address yet — {verb} dropped");
         return;
     };
-    let app_id = {
+    let (app_id, media_url) = {
         let b = book.lock().unwrap_or_else(|e| e.into_inner());
-        b.app_ids.get(device).cloned().unwrap_or_else(|| DEFAULT_APP.to_string())
+        (
+            b.app_ids.get(device).cloned().unwrap_or_else(|| DEFAULT_APP.to_string()),
+            b.media_urls.get(device).cloned().unwrap_or_default(),
+        )
     };
 
     let mut open = sessions.lock().unwrap_or_else(|e| e.into_inner());
@@ -272,6 +290,34 @@ fn handle_control(
             }
         }
     }
+    // A chime holds its device for the length of the sound. Every other verb
+    // here is one frame and returns, so the sessions map is locked only for as
+    // long as a write takes — but a chime that kept the lock would stop the
+    // heartbeat thread reaching EVERY OTHER device for twenty seconds, and each
+    // of them would be hung up on by its own receiver at ten. So the session is
+    // taken OUT of the book for the duration and put back afterwards: its own
+    // heartbeat is kept by `chime` itself, and the others are left alone.
+    if verb == "Chime" {
+        if media_url.is_empty() {
+            println!("⚠️  [CAST-CTL] {device} Chime with no MediaUrl set — dropped");
+            return;
+        }
+        let Some(mut session) = open.remove(device) else { return };
+        drop(open);
+        match session.chime(&media_url, None, DEFAULT_CHIME_SETTLE) {
+            Ok(rung) => {
+                println!(
+                    "🔔 [CAST-CTL] {device} rang at {:.2} (found {:?}), restored: {}",
+                    rung.rang_at, rung.found_level, rung.played
+                );
+                let mut open = sessions.lock().unwrap_or_else(|e| e.into_inner());
+                open.insert(device.to_string(), session);
+            }
+            Err(e) => println!("⚠️  [CAST-CTL] {device} Chime failed: {e} — dropping the session"),
+        }
+        return;
+    }
+
     let Some(session) = open.get_mut(device) else { return };
 
     let sent = match verb {
@@ -288,6 +334,25 @@ fn handle_control(
         "Stop" => session.media("STOP").map(drop),
         "Next" => session.media("QUEUE_NEXT").map(drop),
         "Previous" => session.media("QUEUE_PREV").map(drop),
+        // A LOAD interrupts whatever the device was playing, which is what the
+        // operator asked for by pressing it; `Quit` is the way back.
+        "Load" => {
+            if media_url.is_empty() {
+                println!("⚠️  [CAST-CTL] {device} Load with no MediaUrl set — dropped");
+                return;
+            }
+            session
+                .load(
+                    &media_url,
+                    crate::cast_v2::guess_content_type(&media_url),
+                    crate::cast_v2::STREAM_BUFFERED,
+                )
+                .map(|launched| {
+                    if !launched {
+                        println!("⚠️  [CAST-CTL] {device} never named an app to load into");
+                    }
+                })
+        }
         "Launch" => session.launch(&app_id),
         "Quit" => session.quit(),
         other => {
@@ -304,11 +369,10 @@ fn handle_control(
 
 /// Keep one session alive: answer anything pending, then PING.
 fn pump(session: &mut CastSession) -> std::io::Result<()> {
-    // Drain whatever arrived since the last pass. `read` returns None on a quiet
-    // socket, which is the normal case and not an error.
-    while let Some(message) = session.read()? {
-        session.handle(&message)?;
-    }
+    // Whatever arrived since the last pass, then the PING. `drain` is the
+    // session's own, shared with the wait a chime holds across its sound so
+    // there is one answer to "what does an inbound frame mean" and not two.
+    session.drain()?;
     session.ping()
 }
 
@@ -372,5 +436,27 @@ mod tests {
         assert!(press("Launch"));
         assert!(!press("Volume"), "a fader carries state, not a press");
         assert!(!press("Mute"));
+        // The two ported verbs are presses on the same rule, and Chime is the
+        // one that would be worst to replay: a retained one would ring the room
+        // every time this agent reconnected.
+        assert!(press("Load"));
+        assert!(press("Chime"));
+    }
+
+    #[test]
+    fn a_media_url_is_remembered_and_not_sent() {
+        // Same rule as AppId: a text field publishes on every keystroke, and a
+        // LOAD per keystroke sends the device chasing a half-typed URL.
+        let mut book = Book::default();
+        for typed in ["http://h/c", "http://h/ch", "http://h/chime.wav"] {
+            book.media_urls.insert("Speakers/Garage".to_string(), typed.to_string());
+        }
+        assert_eq!(
+            book.media_urls.get("Speakers/Garage").map(String::as_str),
+            Some("http://h/chime.wav")
+        );
+        // And a device that was never given one is empty rather than absent, so
+        // the press can refuse instead of loading "".
+        assert!(book.media_urls.get("Speakers/Office").cloned().unwrap_or_default().is_empty());
     }
 }

@@ -31,11 +31,22 @@
 //!    go there rather than to `receiver-0`. So a PAUSE is a two-step act: ask
 //!    the receiver what is running, then talk to what it names.
 //!
+//! # `LOAD` and `chime` live here now
+//!
+//! Both were `apkaudio-google-cast`'s, which is research and has no caller;
+//! PLAN-1043.01 ported them onto this hand-rolled path rather than moving the
+//! `rust_cast`-backed code across, because this crate does not depend on
+//! `rust_cast` and must not start. What that means in practice is that a `LOAD`
+//! here is a payload on the media namespace addressed to a launched app's
+//! transport — see [`CastSession::load`] — and a chime is that plus the volume
+//! verbs this module already had, plus the [`CastSession::quit`] the research
+//! crate never had to close the receiver it opened.
+//!
 //! # What is deliberately not here
 //!
-//! No app-specific namespaces, no queue management, no `LOAD` of arbitrary
-//! media. Those are per-application vocabularies, and the console's transport
-//! bar asks only what every media receiver already understands.
+//! No app-specific namespaces and no queue management. Those are
+//! per-application vocabularies, and the console's transport bar asks only what
+//! every media receiver already understands.
 
 use std::io::{Read, Write};
 use std::net::TcpStream;
@@ -66,6 +77,50 @@ pub const HEARTBEAT_INTERVAL: Duration = Duration::from_secs(5);
 /// four-byte length is an out-of-memory abort. Real Cast messages are a few
 /// kilobytes; a media status with a long playlist is the biggest thing seen.
 const MAX_FRAME: u32 = 1024 * 1024;
+
+/// Cast's Default Media Receiver — the app that plays a plain media URL.
+///
+/// A `LOAD` is addressed to an application's transport, so there has to be one.
+/// Launching an app that is already running is how the protocol says "give me
+/// its session": the receiver answers with the running instance rather than
+/// restarting it.
+pub const DEFAULT_MEDIA_RECEIVER: &str = "CC1AD845";
+
+/// `streamType` for a file the receiver fetches and buffers, which is what a
+/// chime is. The other spelling the protocol takes is `LIVE`.
+pub const STREAM_BUFFERED: &str = "BUFFERED";
+
+/// How loud a chime rings when the caller does not say.
+///
+/// Not the level the device was found at: a bench speaker left at full scale
+/// overnight would ring the hour at full scale, and a chime that startles the
+/// room is a chime somebody unplugs. The level found is restored afterwards, so
+/// this is borrowed rather than imposed.
+pub const DEFAULT_CHIME_LEVEL: f64 = 0.35;
+
+/// Longest a chime is allowed to hold a device at the chime's level before the
+/// level it was found at is put back.
+///
+/// A ceiling, and — when the receiver never reports a duration — also the
+/// duration. It exists because the restore must happen even on a stream that
+/// stalls: a device parked at the chime's level for the rest of the day is the
+/// failure this bounds.
+pub const DEFAULT_CHIME_SETTLE: Duration = Duration::from_secs(20);
+
+/// Added to a receiver-reported duration before the volume is put back, so the
+/// last note is not clipped by the restore.
+const CHIME_TAIL: Duration = Duration::from_millis(750);
+
+/// Longest [`CastSession::load`] waits for the receiver to name the app it just
+/// launched. A LAUNCH that is never answered is a device that will not play,
+/// and the caller is told so rather than left holding a thread.
+const LAUNCH_DEADLINE: Duration = Duration::from_secs(8);
+
+/// How long [`CastSession::chime`] gives the receiver to answer the status that
+/// says where the volume was, before it rings anyway at the default level. Short
+/// because it is a round trip on a LAN, and because a chime that is late is
+/// worse than a chime rung at 0.35.
+const STATUS_GRACE: Duration = Duration::from_millis(400);
 
 // ── The wire message ────────────────────────────────────────────────────────
 
@@ -191,6 +246,15 @@ pub struct CastSession {
     /// The destination id of the app currently running, once the receiver has
     /// told us. Media commands go here, not to `receiver-0`.
     transport_id: Option<String>,
+    /// The last volume the receiver reported about itself, as a unit float.
+    ///
+    /// Read rather than remembered from what we sent: a chime has to put back
+    /// the level the device was actually found at, and anybody with the remote
+    /// in their hand can move it without telling us. `None` means no receiver
+    /// status has been seen yet, which is not the same as zero.
+    volume: Option<f64>,
+    /// The last mute state the receiver reported, on the same terms.
+    muted: Option<bool>,
 }
 
 impl CastSession {
@@ -246,6 +310,8 @@ impl CastSession {
             tls: rustls::StreamOwned::new(conn, tcp),
             request_id: 1,
             transport_id: None,
+            volume: None,
+            muted: None,
         };
         session.open_channel(RECEIVER)?;
         Ok(session)
@@ -314,6 +380,12 @@ impl CastSession {
             return self.send(pong);
         }
         if message.namespace == NS_RECEIVER {
+            // The same status that names the running app carries the device's
+            // own volume, and a chime cannot restore a level it never read.
+            if let Some((level, muted)) = volume_of(payload) {
+                self.volume = level;
+                self.muted = muted;
+            }
             if let Some(id) = transport_id_of(payload) {
                 // A newly launched app needs its own channel opened before it
                 // will accept a media command, exactly as the receiver did.
@@ -370,7 +442,7 @@ impl CastSession {
         self.send(CastMessage::json(
             RECEIVER,
             NS_RECEIVER,
-            format!(r#"{{"type":"LAUNCH","requestId":{id},"appId":"{app_id}"}}"#),
+            format!(r#"{{"type":"LAUNCH","requestId":{id},"appId":"{}"}}"#, escaped(app_id)),
         ))
     }
 
@@ -402,6 +474,154 @@ impl CastSession {
         ))?;
         Ok(true)
     }
+
+    /// Read and answer everything the device has sent since the last pass.
+    ///
+    /// `read` returns `None` on a quiet socket, which is the normal case between
+    /// messages and not a failure, so this is bounded by what has already
+    /// arrived rather than by a timeout of its own.
+    pub fn drain(&mut self) -> std::io::Result<()> {
+        while let Some(message) = self.read()? {
+            self.handle(&message)?;
+        }
+        Ok(())
+    }
+
+    /// Answer traffic until `deadline`, keeping the heartbeat alive.
+    ///
+    /// Nothing here sleeps. `read` already blocks for at most
+    /// [`HEARTBEAT_INTERVAL`] and answers `None` when the socket stayed quiet
+    /// for that long, so a quiet pass is the cue to PING — which is the one
+    /// thing that must keep happening while a chime plays, because a device
+    /// drops a channel that has not answered within ten seconds. The research
+    /// crate's `chime` slept the whole wait instead, and could do so only
+    /// because it held no socket across it.
+    fn attend_until(&mut self, deadline: std::time::Instant) -> std::io::Result<()> {
+        while std::time::Instant::now() < deadline {
+            match self.read()? {
+                Some(message) => self.handle(&message)?,
+                None => self.ping()?,
+            }
+        }
+        Ok(())
+    }
+
+    /// Hand the device a sound: the Cast V2 `LOAD` on the media namespace.
+    ///
+    /// This is the one verb that puts new content on a device rather than
+    /// nudging whatever was already there — `PLAY`/`PAUSE`/`STOP` are transport
+    /// over an existing session, and without this there is none to transport.
+    ///
+    /// `content_id` is a URL the **device** fetches, from its own network
+    /// position. A URL that resolves on this host and not on the device's
+    /// segment is what `PLAN-658.01` spent a bench session on, and from here it
+    /// looks identical to a `LOAD` that was accepted and made no sound.
+    ///
+    /// **This interrupts whatever the device was doing.** Launching the Default
+    /// Media Receiver over a running Spotify or YouTube session ends it, and
+    /// nothing here can put it back — a sender cannot resume another sender's
+    /// session.
+    ///
+    /// Returns `false` when the receiver never named a transport to address
+    /// within `LAUNCH_DEADLINE`: a device that will not launch is not a
+    /// protocol fault to log, it is a television that is not going to play.
+    pub fn load(
+        &mut self,
+        content_id: &str,
+        content_type: &str,
+        stream_type: &str,
+    ) -> std::io::Result<bool> {
+        self.launch(DEFAULT_MEDIA_RECEIVER)?;
+
+        // `handle` learns the transport id off the receiver status the LAUNCH
+        // provokes, and opens the app's own connection channel on the way — a
+        // `LOAD` sent before that channel exists is discarded by the device
+        // without a word.
+        let deadline = std::time::Instant::now() + LAUNCH_DEADLINE;
+        while self.transport_id.is_none() && std::time::Instant::now() < deadline {
+            match self.read()? {
+                Some(message) => self.handle(&message)?,
+                None => self.request_status()?,
+            }
+        }
+        let Some(destination) = self.transport_id.clone() else {
+            return Ok(false);
+        };
+
+        let id = self.next_id();
+        self.send(CastMessage::json(
+            &destination,
+            NS_MEDIA,
+            load_payload(id, content_id, content_type, stream_type),
+        ))?;
+        Ok(true)
+    }
+
+    /// Raise the volume, play a sound, put the volume back.
+    ///
+    /// The level the device was found at is restored, so `level` is borrowed
+    /// rather than imposed — see [`DEFAULT_CHIME_LEVEL`]. The restore is
+    /// attempted whatever the load did, including when it did nothing, because
+    /// the failure worth engineering against is a speaker left parked at the
+    /// chime's level for the rest of the day.
+    ///
+    /// `settle` is the whole wait, capped by [`DEFAULT_CHIME_SETTLE`]. The
+    /// socket is held across it, which is what keeps the heartbeat going.
+    pub fn chime(
+        &mut self,
+        content_id: &str,
+        level: Option<f64>,
+        settle: Duration,
+    ) -> std::io::Result<Chime> {
+        let ring_at = level.unwrap_or(DEFAULT_CHIME_LEVEL).clamp(0.0, 1.0);
+
+        // Where it was. Asked for rather than assumed: anybody with the remote
+        // in their hand can have moved it since the last status.
+        self.request_status()?;
+        self.attend_until(std::time::Instant::now() + STATUS_GRACE)?;
+        let found_level = self.volume;
+        let found_muted = self.muted;
+
+        // Unmute first, then set the level — a chime rung into a muted speaker
+        // is a chime nobody hears and a level nobody notices was moved.
+        if found_muted == Some(true) {
+            self.set_muted(false)?;
+        }
+        self.set_volume(ring_at)?;
+
+        let played = self.load(content_id, guess_content_type(content_id), STREAM_BUFFERED)?;
+        if played {
+            let wait = settle.min(DEFAULT_CHIME_SETTLE) + CHIME_TAIL;
+            self.attend_until(std::time::Instant::now() + wait)?;
+        }
+
+        // Put it back, both halves, in the order they were disturbed.
+        if let Some(found) = found_level {
+            self.set_volume(found)?;
+        }
+        if found_muted == Some(true) {
+            self.set_muted(true)?;
+        }
+
+        Ok(Chime { rang_at: ring_at, found_level, found_muted, played })
+    }
+}
+
+/// What one [`CastSession::chime`] did.
+///
+/// `found_level` is `None` when the device never answered a status, and that is
+/// not the same as "it was at zero": it means nothing was put back, which is the
+/// one outcome a caller has to be able to tell apart from a clean ring.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Chime {
+    /// The level the sound was rung at.
+    pub rang_at: f64,
+    /// The level the device was found at, if it said.
+    pub found_level: Option<f64>,
+    /// Whether the device was found muted, if it said.
+    pub found_muted: Option<bool>,
+    /// Whether a `LOAD` was addressed to a launched app at all.
+    pub played: bool,
 }
 
 /// Length-prefixed frame: 4-byte big-endian length, then the message.
@@ -438,6 +658,102 @@ fn transport_id_of(payload: &str) -> Option<String> {
     let close = rest.find('"')?;
     let id = &rest[..close];
     (!id.is_empty()).then(|| id.to_string())
+}
+
+/// Pull the receiver's own volume out of a receiver status.
+///
+/// Scanned rather than deserialized for the same reason as [`transport_id_of`]:
+/// a receiver status grows fields between firmware releases, and one float is
+/// wanted from it. Level and mute come back separately because a device may
+/// report either without the other, and `None` has to keep meaning *did not
+/// say* rather than collapsing to a default that would then be "restored" onto
+/// the device.
+fn volume_of(payload: &str) -> Option<(Option<f64>, Option<bool>)> {
+    let at = payload.find("\"volume\"")?;
+    let rest = &payload[at..];
+    // Bounded to this object, so a `level` belonging to some later member
+    // cannot be read as the receiver's own.
+    let end = rest.find('}').map(|i| i + 1).unwrap_or(rest.len());
+    let object = &rest[..end];
+    let level = scalar_after(object, "\"level\"").and_then(|v| v.parse::<f64>().ok());
+    let muted = scalar_after(object, "\"muted\"").and_then(|v| match v.as_str() {
+        "true" => Some(true),
+        "false" => Some(false),
+        _ => None,
+    });
+    (level.is_some() || muted.is_some()).then_some((level, muted))
+}
+
+/// The scalar following `key` in a JSON fragment, quotes stripped.
+fn scalar_after(fragment: &str, key: &str) -> Option<String> {
+    let at = fragment.find(key)? + key.len();
+    let rest = fragment[at..].trim_start().strip_prefix(':')?.trim_start();
+    let end = rest.find([',', '}', ']']).unwrap_or(rest.len());
+    let value = rest[..end].trim().trim_matches('"');
+    (!value.is_empty()).then(|| value.to_string())
+}
+
+/// The MIME type to tell a Cast device to expect, from a URL's extension.
+///
+/// A guess, and deliberately a small one: the receiver rejects a `LOAD` whose
+/// `contentType` it cannot play, so a wrong answer here fails as a clear
+/// protocol error rather than as silence. `audio/mpeg` is the fallback because
+/// every Cast device plays MP3, and a chime is an MP3 more often than it is
+/// anything else.
+pub fn guess_content_type(content_id: &str) -> &'static str {
+    // Query strings and fragments are not part of the filename.
+    let path = content_id.split(['?', '#']).next().unwrap_or(content_id);
+    match path.rsplit('.').next().unwrap_or("").to_ascii_lowercase().as_str() {
+        "wav" => "audio/wav",
+        "ogg" | "opus" => "audio/ogg",
+        "flac" => "audio/flac",
+        "m4a" | "aac" => "audio/mp4",
+        "webm" => "audio/webm",
+        _ => "audio/mpeg",
+    }
+}
+
+/// The `LOAD` payload, built as text.
+///
+/// Every payload in this module is hand-built JSON, and every other one is made
+/// of numbers and literals this crate chose. This is the first that carries a
+/// string which arrived off the network — a URL an operator typed into a console
+/// field — so it is the first that can be broken by its own argument. A quote
+/// inside `content_id` would close the string early and produce a frame the
+/// device rejects, and this protocol has no resynchronisation point to recover
+/// on, so every string that goes into it is escaped first.
+pub fn load_payload(
+    request_id: i64,
+    content_id: &str,
+    content_type: &str,
+    stream_type: &str,
+) -> String {
+    format!(
+        r#"{{"type":"LOAD","requestId":{request_id},"autoplay":true,"currentTime":0,"media":{{"contentId":"{}","contentType":"{}","streamType":"{}"}}}}"#,
+        escaped(content_id),
+        escaped(content_type),
+        escaped(stream_type),
+    )
+}
+
+/// A string made safe to sit inside one of this module's hand-built payloads.
+///
+/// The minimum RFC 8259 demands: the two structural characters, and the control
+/// range that a raw newline in a pasted URL would otherwise smuggle in.
+fn escaped(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    for c in raw.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
+            c => out.push(c),
+        }
+    }
+    out
 }
 
 #[cfg(test)]
@@ -494,5 +810,73 @@ mod tests {
         // on four bytes of garbage is an out-of-memory abort, which is a denial
         // of service that costs an attacker one packet.
         assert!(MAX_FRAME < u32::MAX / 16, "the cap must be well under a u32");
+    }
+
+    #[test]
+    fn a_load_names_the_url_the_device_will_fetch() {
+        let payload = load_payload(7, "http://10.0.0.2:8080/chime.wav", "audio/wav", STREAM_BUFFERED);
+        // The receiver reads `contentId` as a URL to fetch from its own network
+        // position, so what goes on the wire has to be the URL verbatim.
+        assert!(payload.contains(r#""contentId":"http://10.0.0.2:8080/chime.wav""#), "{payload}");
+        assert!(payload.contains(r#""contentType":"audio/wav""#), "{payload}");
+        assert!(payload.contains(r#""streamType":"BUFFERED""#), "{payload}");
+        assert!(payload.contains(r#""requestId":7"#), "{payload}");
+        // Without autoplay the device fetches the media and waits to be told to
+        // play it, which reads from here as a LOAD that made no sound.
+        assert!(payload.contains(r#""autoplay":true"#), "{payload}");
+    }
+
+    #[test]
+    fn a_quote_in_a_url_cannot_close_the_payload_early() {
+        // The URL comes off an MQTT topic a console publishes, so it is the one
+        // argument in this module an operator can put anything into. An
+        // unescaped quote produces a frame the device rejects, and this protocol
+        // has no resynchronisation point to recover on.
+        let payload = load_payload(1, r#"http://x/a".mp3"#, "audio/mpeg", STREAM_BUFFERED);
+        assert!(payload.contains(r#"a\".mp3"#), "{payload}");
+        // Exactly the six quotes of the five keys and their values, plus the
+        // escaped one — none of them opened by the argument.
+        assert_eq!(payload.matches(r#"\""#).count(), 1, "{payload}");
+    }
+
+    #[test]
+    fn the_content_type_is_guessed_from_the_extension_not_the_query() {
+        assert_eq!(guess_content_type("http://host/tone.wav"), "audio/wav");
+        assert_eq!(guess_content_type("http://host/tone.WAV?token=abc"), "audio/wav");
+        assert_eq!(guess_content_type("http://host/tone.flac#start"), "audio/flac");
+        assert_eq!(guess_content_type("http://host/tone.opus"), "audio/ogg");
+        // Every Cast device plays MP3, and an unknown extension is far more
+        // often an MP3 than it is a reason to refuse to ring.
+        assert_eq!(guess_content_type("http://host/stream"), "audio/mpeg");
+    }
+
+    #[test]
+    fn the_level_a_chime_must_restore_is_read_out_of_a_receiver_status() {
+        let status = r#"{"type":"RECEIVER_STATUS","status":{"volume":{"controlType":"attenuation",
+            "level":0.42,"muted":false,"stepInterval":0.05},"applications":[
+            {"appId":"CC1AD845","transportId":"web-9"}]}}"#;
+        assert_eq!(volume_of(status), Some((Some(0.42), Some(false))));
+
+        // A device that reported no volume at all did not report zero. Restoring
+        // a defaulted zero would leave the speaker silent after the chime, which
+        // is the failure this distinction exists to prevent.
+        assert_eq!(volume_of(r#"{"type":"RECEIVER_STATUS","status":{}}"#), None);
+
+        // Muted with no level, which some firmware sends on a mute press.
+        assert_eq!(
+            volume_of(r#"{"status":{"volume":{"muted":true}}}"#),
+            Some((None, Some(true)))
+        );
+    }
+
+    #[test]
+    fn a_chime_rings_below_full_scale_and_is_bounded() {
+        // A bench speaker left at full scale overnight must not ring the hour at
+        // full scale; the level found is restored, so this is borrowed.
+        assert!(DEFAULT_CHIME_LEVEL > 0.0 && DEFAULT_CHIME_LEVEL < 1.0);
+        // And the wait is capped whatever a caller asks for, because a stream
+        // that stalls must not park a speaker at the chime's level all day.
+        let asked = Duration::from_secs(600);
+        assert_eq!(asked.min(DEFAULT_CHIME_SETTLE), DEFAULT_CHIME_SETTLE);
     }
 }

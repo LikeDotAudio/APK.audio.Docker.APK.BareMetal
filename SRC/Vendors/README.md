@@ -179,10 +179,15 @@ been closed and swept off disk**, so the contention said to block it had already
 dissolved and nothing repointed the deferral. Each crate's module header now
 carries the ruling, so it cannot be lost again by pruning a plan.
 
-`Google/Chromecast` stays as research, and still should not gain a caller. Its
-`LOAD` and `chime` are the two verbs the owner is missing, and **the two plans
-this paragraph used to hand them to have both closed without doing the port** —
+`Google/Chromecast` stays as research, and still should not gain a caller.
+`LOAD` and `chime` were the two verbs the owner was missing, and **the two plans
+this paragraph used to hand them to both closed without doing the port** —
 `PLAN-658.01` (swept off disk) went to the host firewall instead, and
-`DONE-PLAN-659.01` found there was no chime on the bench to ring. So the port is
-unowned rather than pending: `PLAN-1043.01` is where it goes now. Do not resolve
-the split by moving a folder.
+`DONE-PLAN-659.01` found there was no chime on the bench to ring. `PLAN-1043.01`
+did it: both are now `CastSession::load` and `CastSession::chime` in
+`Discovery:ChromeCast/src/cast_v2.rs`, written onto that crate's own hand-rolled
+Cast V2 path rather than moved across, because the owner does not depend on
+`rust_cast` and must not start. What is still only in `Google/Chromecast` is the
+measurement around those verbs — the bounded status, the reading of a LOAD reply
+that looks like success, the chime verdict. Do not resolve the split by moving a
+folder.

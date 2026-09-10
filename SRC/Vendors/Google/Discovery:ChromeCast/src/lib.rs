@@ -54,12 +54,19 @@
 //!   (`contracts/src/topics/tree.ts:369`, and `topics::protocols` here). The
 //!   word `Vendors` appears nowhere in `contracts/src/`.
 //!
-//! So a verb belongs here, and `apkaudio-google-cast`'s `LOAD` and `chime` are
-//! the two this crate is missing. Porting them is not this ruling's job:
-//! PLAN-658.01 holds `LOAD` and PLAN-659.01 holds `chime` — read those two
-//! before porting either verb, rather than this header. [`control`] already has
-//! the `Quit` the other crate lacks, so a receiver a future `LOAD` opens here
-//! can be closed, which is the asymmetry the ruling removes on its own.
+//! So a verb belongs here — and as of PLAN-1043.01 every verb is. `LOAD` and
+//! `chime` were the two this crate was missing; they are now
+//! [`cast_v2::CastSession::load`] and [`cast_v2::CastSession::chime`], written
+//! onto this crate's own hand-rolled Cast V2 path rather than moved across,
+//! because the `rust_cast` dependency the research crate carries is exactly what
+//! this one does not have and must not take on. [`control`] already had the
+//! `Quit` the other crate lacks, so the receiver a `LOAD` opens here can be
+//! closed — which is the asymmetry the ruling removes on its own.
+//!
+//! PLAN-658.01 and PLAN-659.01 were named here as holding the port. Neither did
+//! it: 658.01 diagnosed a host firewall dropping the device's fetch, 659.01
+//! found there was no sound on the bench to ring. Both closed, and for nine days
+//! this header pointed at them anyway.
 //!
 //! The two crates deferred this decision to PLAN-133.01 and PLAN-142.02 for
 //! eleven days. **Both plans have been closed and swept off disk** — 133.01
