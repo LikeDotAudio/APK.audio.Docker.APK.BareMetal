@@ -36,9 +36,19 @@ deep half. A second one here would be a fourth copy of one rule. PLAN-1001.01.
     python3 test/check-schema-union.py --list      # print what it parsed
     python3 test/check-schema-union.py --self-test # prove it can still go red
 
-A THIRD STACK JOINS BY ADDING A ROW TO `DEPENDANTS` BELOW, beside its row in
-`$SCHEMAS`. That is the whole registration, and forgetting one half is what this
-file exists to catch.
+A THIRD STACK JOINS BY BEING IN A COMPOSE FILE. The dependant set is DERIVED —
+every `docker-compose*.yml` under `APK:DOCKERS/` is walked, and a service
+carrying `SCAN_DB_*` or `APK_SQL_*` credentials is a client by construction. It
+was a hand-written tuple until PLAN-1001.02, which was this file's own defect one
+level up: a container nobody had typed in was queried by nobody here, so its
+tables were never counted and this gate printed `schema union holds` while
+saying nothing at all about it.
+
+WHAT IS STILL WRITTEN DOWN IS THE HALF NOTHING DECLARES: which source tree holds
+an image's SQL. `SOURCE_ROOTS` is that map, keyed by image because two services
+can run one — and an image that reaches the database and is missing from it is a
+FAILURE here, named, not a silent pass. So registration is one half now, and
+forgetting it is loud.
 """
 
 import os
@@ -46,34 +56,98 @@ import re
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-REPO_ROOT = os.path.abspath(os.path.join(HERE, "..", "..", "..", "..", ".."))
+
+
+def _checkout_root(start):
+    """The tree that holds `APK:DOCKERS/`, walking up from `start`.
+
+    IT WAS FIVE `..` HOPS AND IT WAS OFF BY ONE. The 2026-09-06 split moved
+    every stack's sources under `<stack>/SRC/`, which put this file one
+    directory deeper, and five hops then landed on `APK:DOCKERS/` itself --
+    every path below resolved to `APK:DOCKERS/APK:DOCKERS/...` and the checker
+    died on its first `open()` rather than reporting anything. A marker cannot
+    be off by one; a count is off by one every time the tree moves.
+    `APK:DOCKERS` is the marker because every path this file reads is under it.
+    """
+    directory = start
+    while True:
+        if os.path.isdir(os.path.join(directory, "APK:DOCKERS")):
+            return directory
+        parent = os.path.dirname(directory)
+        if parent == directory:
+            return None
+        directory = parent
+
+
+REPO_ROOT = _checkout_root(HERE)
+if REPO_ROOT is None:                                     # pragma: no cover
+    sys.exit("check-schema-union: no APK:DOCKERS/ above " + HERE
+             + " — this is not a checkout of this repository.")
 
 APPLY_SCHEMA = "APK:DOCKERS/Server:Storage:SQL database/SRC/api/bin/apply-schema.php"
 DOCKERFILE = "APK:DOCKERS/Server:Storage:SQL database/Docker/Dockerfile.php"
 
-# Every container that opens a session against `apkaudio`. `lang` picks the
-# comment syntax to strip before the SQL is read out of the string literals;
-# `roots` are directories, walked for `suffix`.
-DEPENDANTS = (
-    {
+DOCKERS = "APK:DOCKERS"
+
+# WHO REACHES THE DATABASE IS DERIVED, NOT LISTED. This was a tuple of three
+# hand-written entries, and that was the same defect one level up from the one
+# this file was written to catch: a container that opens a session against
+# `apkaudio` and is never added to the tuple is queried by nobody here, so its
+# tables are never counted, the union it widens is never checked, and this gate
+# prints `schema union holds` while saying nothing at all about it. Registration
+# was two halves -- a row in `$SCHEMAS` and a row here -- and forgetting the
+# second half was silent. PLAN-1001.02.
+#
+# THE CREDENTIALS ARE THE EVIDENCE. A container that opens a session has to be
+# told WHERE and WHO, and this bench spells that two ways and only two: the PHP
+# tier's `SCAN_DB_*` and the Rust capture's `APK_SQL_*`. A service carrying
+# either is a client by construction, whatever it is called and whatever stack
+# it lives in.
+CREDENTIAL = re.compile(r"^\s*(?:SCAN_DB|APK_SQL)_[A-Z0-9_]+\s*:", re.M)
+
+# The database's service name on the compose network — what a client resolves.
+# A service that only WAITS for it is a weaker signal and gets its own bucket
+# below, because `depends_on` is startup order and order is not a session.
+DB_SERVICE = "mariadb"
+
+# WHAT THE SQL IS IN, keyed by IMAGE rather than by service, because the SQL
+# lives in an image and two services can run the same one: `php` serves /api and
+# `schema-init` applies the schema, and both are `storage-php:local` carrying
+# both PHP trees. `lang` picks the comment syntax to strip before the SQL is
+# read out of the string literals; `roots` are directories, walked for `suffix`.
+#
+# This is the half of the old tuple that could NOT be derived — nothing in a
+# compose file says which directory holds a service's queries — and it is the
+# only half left. An image that reaches the database and is missing from here is
+# a failure, not a pass; `audit` says so by name.
+SOURCE_ROOTS = {
+    "broker-sqlcapture:local": {
         "name": "Broker-SqlCapture (Protocol-sql)",
-        "roots": ("APK:DOCKERS/APK:BareMetal/SRC/Protocol/Protocol-sql/src",),
+        "roots": (DOCKERS + "/APK:BareMetal/SRC/Protocol/Protocol-sql/src",),
         "suffix": ".rs",
         "lang": "rust",
     },
-    {
-        "name": "Scanalyzer Web_Front API (public/api)",
-        "roots": ("APK:DOCKERS/APK:audio:WebPortal/SRC/APK:Softapps/SCAN/Web_Front/public/api",),
+    "storage-php:local": {
+        "name": "APK PHP tier (Web_Front/public/api + SQL database/SRC/api)",
+        "roots": (DOCKERS + "/APK:audio:WebPortal/SRC/APK:Softapps/SCAN/Web_Front/public/api",
+                  DOCKERS + "/Server:Storage:SQL database/SRC/api"),
         "suffix": ".php",
         "lang": "php",
     },
-    {
-        "name": "APK:API PHP tier (api/)",
-        "roots": ("APK:DOCKERS/Server:Storage:SQL database/SRC/api",),
-        "suffix": ".php",
-        "lang": "php",
-    },
-)
+}
+
+# THE SERVICES THAT WAIT FOR THE DATABASE AND DO NOT TALK TO IT. `depends_on`
+# alone must not be read as a session or this gate demands a source tree for
+# nginx; but it must not be read as nothing either, or a fourth stack whose
+# credentials arrive from an `env_file` slips past `CREDENTIAL` unseen. So an
+# ordering-only service has to be named HERE, with the reason, and one that is
+# in neither map is the hole this plan is about.
+NOT_CLIENTS = {
+    "storage-portal:local":
+        "nginx. It serves the static portal and proxies /api to storage-php:local; "
+        "it is handed no credentials and opens no session. Its `depends_on: mariadb` "
+        "is startup order only, and the compose file says so in a comment.",
+}
 
 # ---------------------------------------------------------------------------
 # Parsing. Every function below takes TEXT, never a path, so --self-test can
@@ -123,6 +197,86 @@ def strip_comments(text, lang):
     return "\n".join(re.sub(r"(^|\s)(//|#).*$", "", l) for l in text.splitlines())
 
 
+_SERVICE_KEY = re.compile(r"^(\s+)([A-Za-z0-9][\w.-]*):\s*$")
+_IMAGE = re.compile(r"^\s*image:\s*[\"']?([^\"'\s#]+)", re.M)
+
+
+def parse_services(compose):
+    """{service name: the text of its block} out of the top-level `services:`.
+
+    BY INDENTATION, NOT BY PyYAML, and the reason is on disk: the macvlan
+    override carries `ports: !override`, a custom tag `safe_load` refuses
+    outright, so the one file most likely to hide a new client is the one a
+    YAML reader cannot open. Nothing below needs the document as data — it
+    needs the TEXT of each service, which is what the two regexes above read.
+    This is the same trade `staleness.sh` states for the same reason.
+    """
+    services, name, indent, block = {}, None, None, []
+    inside = False
+    for line in compose.splitlines():
+        if not inside:
+            inside = line.rstrip() == "services:"
+            continue
+        if line.strip() and not line[0].isspace() and not line.lstrip().startswith("#"):
+            break                                  # the next top-level key ends the map
+        match = _SERVICE_KEY.match(line)
+        if match and (indent is None or len(match.group(1)) == indent):
+            indent = len(match.group(1))
+            if name:
+                services[name] = "\n".join(block)
+            name, block = match.group(2), []
+            continue
+        if name is not None:
+            block.append(line)
+    if name:
+        services[name] = "\n".join(block)
+    return services
+
+
+def waits_for_database(block):
+    """True if this service's `depends_on` names the database service."""
+    body = block.split("depends_on:", 1)
+    if len(body) == 1:
+        return False
+    # Only the depends_on sub-block: the next key at its own indent ends it, and
+    # `mariadb` appears as an env VALUE elsewhere in the same service.
+    lines = body[1].splitlines()
+    depth = None
+    for line in lines:
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        here = len(line) - len(line.lstrip())
+        if depth is None:
+            depth = here
+        elif here < depth:
+            break
+        if re.match(r"^\s*-?\s*" + DB_SERVICE + r"\s*:?\s*$", line):
+            return True
+    return False
+
+
+def dependants(composes):
+    """Who reaches the database, read off every compose file in the tree.
+
+    Returns (clients, ordered_only), each {image: [<stack>/<service>, ...]}.
+    A service that declares credentials and no image is keyed by its own
+    address, so it lands in neither map and `audit` names it — which is the
+    right answer for a client nothing can trace to a source tree.
+    """
+    clients, ordered = {}, {}
+    for rel, text in sorted(composes.items()):
+        stack = rel.split("/")[1]
+        for service, block in parse_services(text).items():
+            found = _IMAGE.search(block)
+            where = f"{stack}/{service}"
+            key = found.group(1) if found else where
+            if CREDENTIAL.search(block):
+                clients.setdefault(key, []).append(where)
+            elif waits_for_database(block):
+                ordered.setdefault(key, []).append(where)
+    return clients, ordered
+
+
 def created_objects(sql):
     """The tables and views a schema file actually creates."""
     return set(_CREATE_TABLE.findall(sql)) | set(_CREATE_VIEW.findall(sql))
@@ -155,10 +309,36 @@ def required_tables(text, lang):
 # The audit itself: pure, over text that is already read.
 # ---------------------------------------------------------------------------
 
-def audit(php, dockerfile, schema_texts, dependant_tables):
+def audit(php, dockerfile, schema_texts, dependant_tables, clients=(), ordered=()):
     """schema_texts: {in-image path: sql}. dependant_tables: {name: {table}}.
+    clients / ordered: what `dependants()` read off the compose files.
     Returns a list of failures — empty means the union holds."""
     problems = []
+    # THE REGISTRY IS CHECKED BEFORE THE UNION IS. An image that reaches the
+    # database and maps to no source tree makes every line below vacuous for it:
+    # nothing reads its SQL, so nothing can find it querying a table $SCHEMAS
+    # does not promise, and the summary would count it as covered by saying
+    # nothing about it.
+    for image, where in sorted(dict(clients).items()):
+        seen = ", ".join(where)
+        if image in SOURCE_ROOTS:
+            continue
+        if image in NOT_CLIENTS:
+            problems.append(
+                f"{image} ({seen}) is registered as a non-client, and it carries "
+                f"database credentials — one of the two is wrong")
+            continue
+        problems.append(
+            f"{image} ({seen}) opens a session against the database and no source "
+            f"root is mapped to it — its queries are read by nobody, so the union "
+            f"it widens is never checked and this gate would pass in silence")
+    for image, where in sorted(dict(ordered).items()):
+        if image in SOURCE_ROOTS or image in NOT_CLIENTS:
+            continue
+        problems.append(
+            f"{image} ({', '.join(where)}) waits on `{DB_SERVICE}` and is in neither "
+            f"SOURCE_ROOTS nor NOT_CLIENTS — say which it is: a client whose SQL "
+            f"lives in a tree, or a service that only waits, and why")
     schemas = parse_schemas(php)
     if not schemas:
         return ["$SCHEMAS could not be parsed out of apply-schema.php at all"]
@@ -200,8 +380,46 @@ def read(rel):
         return fh.read()
 
 
+def read_composes():
+    """{repository-relative path: text} for every compose file in the tree.
+
+    WALKED, NOT LISTED, for the reason the dependant set is derived at all: a
+    stack that arrives with its own compose file is found here by construction,
+    and a list of compose files would be the same hand-written registry moved
+    one directory up.
+    """
+    composes = {}
+    for dirpath, _dirs, files in os.walk(os.path.join(REPO_ROOT, DOCKERS)):
+        for name in files:
+            if name.startswith("docker-compose") and name.endswith(".yml"):
+                full = os.path.join(dirpath, name)
+                composes[os.path.relpath(full, REPO_ROOT)] = read(
+                    os.path.relpath(full, REPO_ROOT))
+    return composes
+
+
+def read_tables(clients):
+    """{label: tables it names} for every client image with a source tree."""
+    tables = {}
+    for image in sorted(clients):
+        dep = SOURCE_ROOTS.get(image)
+        if dep is None:
+            continue                      # audit() names it; nothing to read
+        found = set()
+        for root in dep["roots"]:
+            for dirpath, _dirs, files in os.walk(os.path.join(REPO_ROOT, root)):
+                for name in files:
+                    if name.endswith(dep["suffix"]):
+                        with open(os.path.join(dirpath, name),
+                                  encoding="utf-8", errors="replace") as fh:
+                            found |= required_tables(fh.read(), dep["lang"])
+        tables[dep["name"]] = found
+    return tables
+
+
 def gather():
-    """Read every input once. Returns (php, dockerfile, schema_texts, tables)."""
+    """Read every input once.
+    Returns (php, dockerfile, schema_texts, tables, clients, ordered)."""
     php = read(APPLY_SCHEMA)
     dockerfile = read(DOCKERFILE)
     copies = parse_copies(dockerfile)
@@ -212,25 +430,51 @@ def gather():
         if src and os.path.isfile(os.path.join(REPO_ROOT, src)):
             schema_texts[path] = read(src)
 
-    tables = {}
-    for dep in DEPENDANTS:
-        found = set()
-        for root in dep["roots"]:
-            for dirpath, _dirs, files in os.walk(os.path.join(REPO_ROOT, root)):
-                for name in files:
-                    if name.endswith(dep["suffix"]):
-                        with open(os.path.join(dirpath, name),
-                                  encoding="utf-8", errors="replace") as fh:
-                            found |= required_tables(fh.read(), dep["lang"])
-        tables[dep["name"]] = found
-    return php, dockerfile, schema_texts, tables
+    clients, ordered = dependants(read_composes())
+    return php, dockerfile, schema_texts, read_tables(clients), clients, ordered
 
 
-def self_test(php, dockerfile, schema_texts, tables):
-    """A gate that cannot go red is not one. Two mutations, in memory, neither
-    touching the tree: delete a table from the schema file that promises it, and
-    delete a promise a dependant depends on. Both must be caught."""
+# A service that reaches the database and maps to no source tree. Appended to a
+# real compose file in memory — the credentials are the whole point, and the
+# image name is one nothing in SOURCE_ROOTS or NOT_CLIENTS has ever heard of.
+_INTRUDER = """
+  zzz-selftest:
+    image: zzz-selftest:local
+    environment:
+      SCAN_DB_HOST: mariadb
+      SCAN_DB_NAME: apkaudio
+"""
+
+
+def self_test(php, dockerfile, schema_texts, tables, composes, clients, ordered):
+    """A gate that cannot go red is not one. Three mutations, in memory, none of
+    them touching the tree: add a fourth stack that reaches the database and maps
+    to nothing, delete a table from the schema file that promises it, and delete
+    a promise a dependant depends on. All three must be caught."""
     failures = []
+
+    # THE MUTATION THIS FILE WAS REWRITTEN FOR. Under the old hand-written
+    # tuple this was not merely uncaught, it was unrepresentable: a container
+    # nobody had typed in did not exist as far as this gate was concerned.
+    # The compose file that declares the database itself — where a new client is
+    # likeliest to be written, and the one file whose `services:` map is certain
+    # to exist. Inserted at the TOP of that map rather than appended to the file:
+    # every compose file here ends in `volumes:` or `networks:`, so an append
+    # lands outside `services:` and would test nothing.
+    target = sorted(rel for rel in composes
+                    if re.search(r"^\s+" + DB_SERVICE + r":\s*$", composes[rel], re.M)
+                    and "\nservices:" in composes[rel])[0]
+    joined = dict(composes, **{
+        target: composes[target].replace("\nservices:\n", "\nservices:\n" + _INTRUDER, 1)})
+    intruders, intruder_ordered = dependants(joined)
+    if "zzz-selftest:local" not in intruders:
+        failures.append(f"a service with database credentials added to {target} "
+                        f"was not read as a client at all")
+    elif not audit(php, dockerfile, schema_texts, tables,
+                   intruders, intruder_ordered):
+        failures.append("a fourth stack reaching the database with no source root "
+                        "mapped to it was not caught")
+
     label, path, expect = parse_schemas(php)[-1]
     victim = sorted(created_objects(schema_texts[path]))[0]
 
@@ -240,7 +484,8 @@ def self_test(php, dockerfile, schema_texts, tables):
                  + victim + r"\b", r"\1zzz_gone", schema_texts[path], flags=re.I)
     if cut == schema_texts[path]:
         failures.append(f"self-test could not remove `{victim}` from {path}")
-    elif not audit(php, dockerfile, dict(schema_texts, **{path: cut}), tables):
+    elif not audit(php, dockerfile, dict(schema_texts, **{path: cut}), tables,
+                   clients, ordered):
         failures.append(f"deleting `{victim}` from {path} was not caught")
 
     wanted = sorted(set().union(*tables.values()) & expect)
@@ -250,19 +495,20 @@ def self_test(php, dockerfile, schema_texts, tables):
         dropped = php.replace("'" + wanted[0] + "'", "'zzz_gone'", 1)
         if dropped == php:
             failures.append(f"self-test could not drop `{wanted[0]}` from $SCHEMAS")
-        elif not audit(dropped, dockerfile, schema_texts, tables):
+        elif not audit(dropped, dockerfile, schema_texts, tables,
+                       clients, ordered):
             failures.append(f"dropping `{wanted[0]}` from $SCHEMAS was not caught")
 
     for line in failures:
         print("  ✗ self-test: " + line)
     if not failures:
-        print(f"  self-test: caught a deleted `{victim}` and a dropped "
-              f"`{wanted[0]}` — this gate can still go red.")
+        print(f"  self-test: caught an unmapped fourth stack, a deleted "
+              f"`{victim}` and a dropped `{wanted[0]}` — this gate can still go red.")
     return not failures
 
 
 def main():
-    php, dockerfile, schema_texts, tables = gather()
+    php, dockerfile, schema_texts, tables, clients, ordered = gather()
 
     if "--list" in sys.argv:
         for label, path, expect in parse_schemas(php):
@@ -270,15 +516,20 @@ def main():
             print(f"  {label:14s} {path}")
             print(f"    expect  {' '.join(sorted(expect))}")
             print(f"    creates {' '.join(sorted(made))}")
+        for image, where in sorted(clients.items()):
+            print(f"  client  {image}  ← {', '.join(where)}")
+        for image, where in sorted(ordered.items()):
+            print(f"  waits   {image}  ← {', '.join(where)}")
         for name, wanted in sorted(tables.items()):
             print(f"  {name}")
             print(f"    queries {' '.join(sorted(wanted)) or '(nothing)'}")
         return 0
 
-    if "--self-test" in sys.argv and not self_test(php, dockerfile, schema_texts, tables):
+    if "--self-test" in sys.argv and not self_test(
+            php, dockerfile, schema_texts, tables, read_composes(), clients, ordered):
         return 1
 
-    problems = audit(php, dockerfile, schema_texts, tables)
+    problems = audit(php, dockerfile, schema_texts, tables, clients, ordered)
     for line in problems:
         print("  ✗ " + line)
     if problems:
@@ -288,7 +539,8 @@ def main():
 
     covered = sum(len(t) for t in tables.values())
     print(f"  schema union holds: {len(parse_schemas(php))} schemas, "
-          f"{len(DEPENDANTS)} dependants, {covered} table references covered.")
+          f"{len(clients)} dependant image(s) derived from the compose files, "
+          f"{covered} table references covered.")
     return 0
 
 
