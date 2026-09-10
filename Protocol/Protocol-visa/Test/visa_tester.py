@@ -44,19 +44,26 @@ if __name__ == "__main__":
     ap.add_argument("--resource", default=configuration.get("resource", ""))
     ap.add_argument("--timeout", type=int, default=int(configuration.get("timeout_ms", 5000)))
     a = ap.parse_args()
+    # The backend is chosen ONCE here and its name is bound to `backend_name`, so
+    # that nothing further down can announce a backend this run did not load. It
+    # could before: the MQTT banner further down printed "Using Rust backend
+    # (apkaudio_visa)" as an unconditional literal, and on a bench with no Rust
+    # module the same run printed both that and "Using PyVISA (@py) backend",
+    # 33 lines apart. The louder line was the wrong one. PLAN-1011.01.
     try:
         import apkaudio_visa
         rm = apkaudio_visa.ResourceManager()
-        print("🔧 [VISA] Using Rust backend (apkaudio_visa)")
+        backend_name = "Rust backend (apkaudio_visa)"
     except ImportError:
         try:
             import pyvisa
             rm = pyvisa.ResourceManager("@py")
-            print("🔧 [VISA] Using PyVISA (@py) backend")
+            backend_name = "PyVISA (@py) backend"
         except Exception:
             import pyvisa
             rm = pyvisa.ResourceManager()
-            print("🔧 [VISA] Using PyVISA backend")
+            backend_name = "PyVISA backend"
+    print(f"🔧 [VISA] Using {backend_name}")
     resources = list(rm.list_resources())
     print(f"\n🔎 [VISA] Found {len(resources)} resource(s). Probing each for *IDN? ...\n")
     print("=" * 130)
@@ -112,8 +119,24 @@ if __name__ == "__main__":
                     sys.stdout.flush()
                     
         print("=" * 130)
-        
-        print("\n🚀 PUBLISHING CONNECTION TO DETAILS TO MQTT:   [VISA] Using Rust backend (apkaudio_visa)")
+
+        # ---------------------------------------------------------------------
+        # WHAT FOLLOWS IS NOT A LISTING, AND `list` IS THE DEFAULT ACTION -- a
+        # bare `python3 visa_tester.py` reaches it. On a bench where the Rust
+        # backend loaded (so `publish_devices_mqtt` exists) this tail:
+        #   1. retained-publishes every device found to 127.0.0.1:1883,
+        #   2. starts the MQTT Write/Read daemon,
+        #   3. sends `*RST` to EVERY online instrument it just found, and
+        #   4. blocks on `signal.pause()` and never returns.
+        # None of that is in the USAGE lines at the top of this file, and there
+        # is a separate `publish` action above whose whole job is (1).
+        # Whether `list` should do any of this is an owner's ruling, not an
+        # agent's: a bench workflow may depend on the current behaviour. The
+        # ruling is held by PLAN-1011.01, which is BLOCKED on exactly it.
+        # Until it is settled, this comment is the warning the USAGE lines do
+        # not carry -- do not delete it without closing that plan.
+        # ---------------------------------------------------------------------
+        print(f"\n🚀 PUBLISHING CONNECTION TO DETAILS TO MQTT:   [VISA] Using {backend_name}")
         if hasattr(rm, "publish_devices_mqtt"):
             try:
                 import configparser
