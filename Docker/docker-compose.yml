@@ -1,0 +1,201 @@
+# APK:DOCKERS/APK:BareMetal — one container per terminal machine.
+#
+#     docker compose -f 'APK:DOCKERS/APK:BareMetal/Docker/docker-compose.yml' up -d --build
+#     curl -s http://127.0.0.1:8100/status | python3 -m json.tool
+#
+# THE BROKER IS THE ONLY THING A NODE HAS TO BE TOLD. Everything else about a
+# terminal machine is the same everywhere, which is the point of shipping one
+# image: a reinstall copies this file and sets APK_BAREMETAL_MQTT_HOST.
+#
+#   (unset)                          a bench that runs its own broker. This node
+#                                    is network_mode: host, so 127.0.0.1 IS the
+#                                    broker — add docker-compose.broker.yml and
+#                                    it comes up with one.
+#   APK_BAREMETAL_MQTT_HOST=10.0.0.9 a terminal machine reporting to the house
+#                                    broker.
+#
+# THE VARIABLE IS THIS NODE'S OWN, and the name is the fix rather than a style
+# choice. It read a bare `MQTT_HOST` until 2026-09-05, which the bridge-networked
+# `Server:Discovery:NMOS` stack also reads and defaults to `host.docker.internal`
+# — a name that cannot resolve inside a host-networked container. See the
+# environment block below and PLAN-351.01.
+#
+# There is no discovery and no fallback in that decision; Baremetal:Manager/agent_supervision.py carries
+# the argument for why a supervisor that quietly chose a different broker would
+# be worse than one that fails to connect.
+#
+# PATHS: this file is two levels below the repo root, and the sources it builds
+# ARE the repo root, so `../..` is both. Relative paths resolve against THIS
+# file's directory rather than your shell's, so the -f above works from
+# anywhere.
+#
+# NO MOUNT TARGET IN THIS FILE MAY CONTAIN A COLON, AND THE LONG FORM DOES NOT
+# HELP. Compose's short `source:target:mode` syntax splits on `:`, and every
+# path in this tree crosses `APK:DOCKERS` — but the long `type: volume` /
+# `type: bind` form is no escape: compose re-serialises it back into that same
+# `source:target:mode` string before the daemon sees it. A volume declared the
+# long way on `/app/BareMetal/Storage:MQTT` does not mount the wrong thing, it
+# refuses the whole `up`:
+#
+#     invalid volume specification: '<vol>:/app/BareMetal/Storage:MQTT:rw'
+#
+# So the container side of a mount is chosen for being colon-free, not for
+# mirroring the repository. `docker run --mount type=volume,target=…` accepts
+# the colon perfectly well; compose is the layer that cannot express it.
+
+# ONE PROJECT WITH THE OTHER THREE. `apk-audio` is also the project in
+# Server:Storage:SQL database/, Server:Broker:MQTT/ and APK:audio:WebPortal/, so the four clump
+# as a single group. THE TWO VOLUMES BELOW ARE PINNED BY NAME because compose
+# derives a volume's real name from the project, and folding the projects
+# without pinning would have handed the node empty volumes -- including
+# baremetal-state, which holds the exchange database, not a cache.
+#
+# `docker compose up` on this file alone warns that the other three stacks'
+# containers are orphans of this project. They are not. NEVER pass
+# --remove-orphans here: it would delete Storage-Portal, Storage-MariaDB and
+# Storage-Broker.
+#
+# The stack still runs `network_mode: host` while the other three publish
+# through the bridge; that is a per-SERVICE setting and a shared project name
+# does not touch it. Multicast still does not cross a bridge.
+name: apk-audio
+
+services:
+  baremetal:
+    build:
+      context: "../../.."                                # repo root — the app IS the root
+      dockerfile: "APK:DOCKERS/APK:BareMetal/Docker/Dockerfile"  # relative to context, i.e. repo-root-relative
+      # WHAT THE IMAGE WILL SAY IT WAS BUILT FROM. Nothing here is bind-mounted
+      # (see the colon note above — a bind whose source crosses `APK:DOCKERS`
+      # cannot be created at all), so the image IS the deployment and the only
+      # honest way to know whether the bench carries a given fix is for the
+      # image to sign itself. The probes publish this on their retained status.
+      #
+      # Empty by default rather than absent: `build_container.py up` exports
+      # both from git, and a plain `docker compose up --build` produces
+      # `unstamped`, which is the truth and not a failure.
+      args:
+        APK_IMAGE_REV: "${APK_IMAGE_REV:-unstamped}"
+        APK_IMAGE_BUILT: "${APK_IMAGE_BUILT:-unknown}"
+    image: node-baremetal:local
+    container_name: Node-BareMetal
+    restart: unless-stopped
+
+    # HOST NETWORKING IS NOT AN OPTIMISATION HERE, IT IS THE REQUIREMENT.
+    #
+    # A terminal machine's whole job is to see the LAN. The default bridge NATs
+    # the container onto its own subnet, and multicast does not cross a docker
+    # bridge — so mDNS/DNS-SD, SAP, PTP and AVDECC all go quiet. The failure is
+    # subtle rather than obvious: the DNS-SD agent still finds whatever the host
+    # advertises and resolves every address to the bridge gateway, so devices
+    # look discovered, at the wrong address, and no LAN instrument ever appears.
+    #
+    # Consequence: `ports:` is meaningless and the confinement moves to what
+    # each process binds. The orchestrator binds 127.0.0.1 (agents.json) and so
+    # does the supervisor's status server (APK_STATUS_BIND). Both must stay
+    # loopback unless something authenticates in front of them.
+    network_mode: host
+
+    # AVDECC (AVB/Milan) is Layer 2 and needs raw packet capture; PTPv1/v2
+    # arrive on UDP 319/320, which are privileged. The Dockerfile ALSO setcaps
+    # the orchestrator binary — a non-root process needs both the file
+    # capability and this bounding-set grant, and either alone fails silently.
+    cap_add:
+      - NET_RAW
+      - NET_ADMIN
+      - NET_BIND_SERVICE
+
+    # Run as the invoking host user, so anything written through a bind mount is
+    # owned by you and not by root. The 1000 fallback covers a bare
+    # `docker compose up` with nothing exported.
+    user: "${APKAUDIO_UID:-1000}:${APKAUDIO_GID:-1000}"
+
+    environment:
+      # WHERE THE BUS IS. The one line a new terminal machine edits — and it is
+      # `APK_BAREMETAL_MQTT_HOST`, not `MQTT_HOST`, which is the whole point.
+      #
+      # THE RIGHT ANSWER HERE IS A FUNCTION OF `network_mode`, AND THE SHELL HAS
+      # NO NETWORK MODE. This service is `network_mode: host`, so its broker is
+      # at `127.0.0.1` — it is ON the host. `Server:Discovery:NMOS` is
+      # bridge-networked, so ITS containers need a name for the host, default
+      # `host.docker.internal`, earned there with an `extra_hosts` entry. Both
+      # defaults are correct; both used to read the same ambient `MQTT_HOST`.
+      #
+      # Measured 2026-09-05 (PLAN-351.01): a shell with `MQTT_HOST` exported for
+      # the NMOS stack brought this node up pointed at a name that does not
+      # resolve inside it. Nothing failed loudly — `mqtt-store` reached 22
+      # restarts, `protocols` reported `unknown`, and the node sat `degraded`
+      # with the reason readable only from an exit code. One variable name
+      # carrying two values that are each correct only in their own network
+      # mode, shared through the one namespace that has no network mode at all.
+      #
+      # DO NOT ADD `extra_hosts` HERE to make the other name resolve. It teaches
+      # a host-networked container to take the long way to a host it is already
+      # on, and leaves the collision in place for the next stack to trip.
+      - MQTT_HOST=${APK_BAREMETAL_MQTT_HOST:-127.0.0.1}
+      - MQTT_PORT=${APK_BAREMETAL_MQTT_PORT:-1883}
+      # The metronome reads its own pair; the roster routes it here so a node
+      # that turns the heartbeat on beats against the same broker as everything
+      # else rather than against its own loopback.
+      - APK_MQTT_HOST=${APK_BAREMETAL_MQTT_HOST:-127.0.0.1}
+      - APK_MQTT_PORT=${APK_BAREMETAL_MQTT_PORT:-1883}
+      # What this node calls itself on the bus. Defaults to the hostname;
+      # set it when the hostname is not the name the bench uses.
+      - APK_NODE=${APK_NODE:-}
+      # The supervisor's status surface. Loopback — see the network_mode note.
+      - APK_STATUS_BIND=127.0.0.1
+      - APK_STATUS_PORT=8100
+      # Per-node roster overrides, one per agent. These are the defaults spelled
+      # out rather than left implicit, so `docker compose config` shows an
+      # operator what this box is actually running.
+      - APK_AGENT_ORCHESTRATOR=${APK_AGENT_ORCHESTRATOR:-on}
+      - APK_AGENT_KOMAND=${APK_AGENT_KOMAND:-on}
+      - APK_AGENT_MQTT_EXCHANGE=${APK_AGENT_MQTT_EXCHANGE:-on}
+      - APK_AGENT_DESKTOP_MONITOR=${APK_AGENT_DESKTOP_MONITOR:-on}
+      - APK_AGENT_INTERFACES_REPORT=${APK_AGENT_INTERFACES_REPORT:-on}
+      # OFF everywhere by default. The metronome is ONE clock for the bench:
+      # turn it on for exactly one node, or leave it to the central stack.
+      - APK_AGENT_HEARTBEAT=${APK_AGENT_HEARTBEAT:-off}
+      # OFF unless this box has a puck; see docker-compose.hardware.yml.
+      - APK_AGENT_SPACENAVIGATOR=${APK_AGENT_SPACENAVIGATOR:-off}
+
+    volumes:
+      # State that must outlive `--force-recreate`: the MQTT exchange database
+      # (APK_MQTT_DB, set in the Dockerfile, points at this directory) and the
+      # interface reports.
+      #
+      # A SECOND VOLUME ONCE STOOD HERE ON `/app/BareMetal/Storage:MQTT`, to
+      # keep the exchange database beside the agent that writes it. It could
+      # not mount — see the colon note at the top of this file — so the node
+      # never started at all. Persisting the one file that is state, on this
+      # volume, is what replaced it, and it is the better shape anyway: a
+      # volume over that directory would also shadow the agent sources copied
+      # in beside the database, so a rebuilt image would go on running the
+      # volume's older mqtt_agent.py forever.
+      - type: volume
+        source: baremetal-state
+        target: /var/lib/apkaudio
+      # The orchestrator WRITES its discovered-device panels into this tree. A
+      # named volume rather than a bind: on a terminal machine there is no
+      # checkout to write them back into, and a panel generated from one bench's
+      # instruments is not a file anybody wants in git.
+      - type: volume
+        source: gui-frames
+        target: /app/FrontEnd/Gui_Frames
+
+    healthcheck:
+      # The supervisor answering is the honest liveness signal: it is up, it
+      # read its roster, and it can say what is running. A broker probe here
+      # would report the BROKER's health as this node's.
+      test: ["CMD", "python3", "-c",
+             "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8100/status',timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+volumes:
+  baremetal-state:
+    name: apkaudio-baremetal_baremetal-state
+  gui-frames:
+    name: apkaudio-baremetal_gui-frames

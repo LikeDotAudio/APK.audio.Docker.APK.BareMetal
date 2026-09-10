@@ -1,0 +1,75 @@
+# APK:DOCKERS/APK:BareMetal — the standalone-bench overlay: this node runs its own broker.
+#
+#     docker compose -f 'APK:DOCKERS/APK:BareMetal/Docker/docker-compose.yml' \
+#                    -f 'APK:DOCKERS/APK:BareMetal/Docker/docker-compose.broker.yml' up -d
+#
+# Use this when the terminal machine IS the bench — no house broker to report
+# to, or none reachable yet. Every agent then talks to the mosquitto beside it.
+# A node that reports to a central broker does not need this file; that is the
+# base stack with MQTT_HOST set, and running both would put a second broker on
+# :1883 that nothing publishes to.
+#
+# It mounts the AUTHENTICATED broker config on purpose. The container variant,
+# Server:Broker:MQTT/mosquitto_container.conf, is open to anyone who can reach it and
+# is safe only behind a port mapping — and under host networking there is no port
+# mapping to hide behind. This one binds the LAN too, but pays for it with
+# allow_anonymous false, a password_file and an acl_file, so mint the credentials
+# with .apk.scripts/broker_credentials.sh first; without them mosquitto exits at
+# startup rather than coming up open.
+#
+# The config is a SIBLING, not a file in this folder. Every broker config in the
+# repo lives in Server:Broker:MQTT/ so the three stacks that start a mosquitto read
+# one set of files; a per-stack copy is four configs that drift apart, and the
+# listener address is exactly the line you do not want two answers to.
+#
+# Making this broker reachable by other machines means editing that config AND
+# enabling authentication with an ACL first (Server:Broker:MQTT/acl.example).
+# Do not widen the listener on its own.
+
+services:
+  broker:
+    image: eclipse-mosquitto:2.0
+    container_name: Node-BareMetal-Broker
+    restart: unless-stopped
+    network_mode: host
+    volumes:
+      # Long form: the source path resolves through APK:DOCKERS and
+      # Server:Broker:MQTT, and the short form splits on `:`.
+      #
+      # AND THE LONG FORM IS ONLY HALF OF IT. Compose 2.40 re-serialises a
+      # long-form bind back into that same `source:target:mode` string on its
+      # way to the daemon UNLESS the mount carries a `bind:` sub-key, so this
+      # mount was refused with `invalid volume specification` naming a path
+      # compose had just rejoined with colons. `rprivate` is the default
+      # propagation; the sub-key exists to select the daemon's Mounts API,
+      # where the source is its own field and a colon is just a character.
+      # `check.sh compose-binds` holds this at zero. Do not drop it as noise.
+      - type: bind
+        source: "../../Server:Broker:MQTT/SRC/mosquitto.conf"
+        target: /mosquitto/config/mosquitto.conf
+        read_only: true
+        bind:
+          propagation: rprivate
+      - type: volume
+        source: broker-data
+        target: /mosquitto/data
+    healthcheck:
+      test: ["CMD", "mosquitto_sub", "-h", "localhost", "-t", "$$SYS/#", "-C", "1", "-W", "3"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+
+  baremetal:
+    # Agents that connect before the broker accepts produce a cascade of retries
+    # that reads like a broken node rather than a cold start.
+    depends_on:
+      broker:
+        condition: service_healthy
+    environment:
+      - MQTT_HOST=127.0.0.1
+      - APK_MQTT_HOST=127.0.0.1
+
+volumes:
+  broker-data:
+    name: apkaudio-baremetal_broker-data
