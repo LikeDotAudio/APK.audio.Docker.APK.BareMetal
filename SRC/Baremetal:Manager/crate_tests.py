@@ -198,8 +198,100 @@ def list_all():
     print("  - contracts")
     print()
 
+# TWO `Cargo.toml` UNDER ONE TREE MAY DECLARE THE SAME NAME AND NOTHING FAILS.
+# `cargo` only ever reports a duplicate package name for two crates in the SAME
+# workspace, and this node has three workspaces plus crates that are in none of
+# them — `AUDIO/Audio:AVB` is not a member of any `Cargo.toml`'s `members`, so
+# there is no "found two packages named …" to trip over. Measured 2026-09-05:
+# `AUDIO/Audio:AVB/` and `AUDIO/Audio:MILAN/` hold one crate,
+# `apkaudio-avb-milan`, and the policy "both were changed in step to keep them
+# from forking" lived in a changelog sentence and in nothing else. Four days
+# later seven files had forked and it took a plan and a session to work out
+# which half was ahead. Nothing failed while it happened (PLAN-1107.01).
+#
+# WHAT IS DECLARED HERE IS AN ALLOWANCE, NOT A BASELINE FILE. Three names, with
+# the reason beside them, in the checker rather than in a JSON nobody reads —
+# a ratchet ledger big enough to need its own file is a ratchet that stops being
+# read (PLAN-1036.01 is the same lesson from the other end). A FOURTH collision
+# fails. And a declared one that has GONE also fails, so the allowance cannot
+# outlive the duplication it was written for: whoever finally settles the naming
+# deletes a line here in the same act.
+KNOWN_CRATE_COLLISIONS = {
+    # `AUDIO/Audio:AVB` and `AUDIO/Audio:MILAN` are one crate in two folders.
+    # The deduplication is reserved to the author by PLAN-340.01 and is what
+    # PLAN-1014.01 is blocked on; until it is taken, this holds the pair still
+    # rather than pretending it is not there.
+    "apkaudio-avb-milan": "one crate in AUDIO/Audio:AVB and AUDIO/Audio:MILAN — PLAN-1014.01",
+    "avdecc-probe": "the same pair's binary — PLAN-1014.01",
+    "avdecc-identify": "the same pair's binary — PLAN-1014.01",
+}
+
+
+def declared_crate_names(text):
+    """`([package] name, [[bin]] names)` out of one `Cargo.toml`'s text.
+
+    A REGEX AND NOT A TOML PARSER, because there is no `tomllib` before Python
+    3.11 and this file must run wherever the node does. Both patterns are
+    anchored on the section header and stop at the next `[`, so a `name =` under
+    `[dependencies]` cannot be mistaken for the package's own.
+    """
+    import re
+    package = re.search(r'^\s*\[package\][^\[]*?^\s*name\s*=\s*"([^"]+)"',
+                        text, re.M | re.S)
+    bins = re.findall(r'\[\[bin\]\][^\[]*?name\s*=\s*"([^"]+)"', text, re.S)
+    return (package.group(1) if package else None), bins
+
+
+def crate_name_collisions(manifests):
+    """Complaints about names declared by more than one manifest, and about
+    allowances that have outlived their duplication.
+
+    `manifests` is `{path: text}`, so the decision is a pure function of what is
+    on disk and can be exercised with fixtures rather than by inventing a fourth
+    crate in the tree.
+    """
+    # PER MANIFEST, NOT PER DECLARATION. A crate that names its binary after
+    # itself -- `apkaudio-playstation` as both `[package] name` and `[[bin]]
+    # name` -- declares one name twice in one file, which is ordinary and is not
+    # two crates. Counting declarations rather than files made every such crate
+    # a collision against itself.
+    seen = {}
+    for path, text in sorted(manifests.items()):
+        package, bins = declared_crate_names(text)
+        for name in ([package] if package else []) + list(bins):
+            seen.setdefault(name, set()).add(path)
+    seen = {name: sorted(where) for name, where in seen.items()}
+
+    problems = []
+    colliding = {n for n, where in seen.items() if len(where) > 1}
+    for name in sorted(colliding - set(KNOWN_CRATE_COLLISIONS)):
+        problems.append(f"crate name declared twice and undeclared here: {name} -- "
+                        f"{', '.join(seen[name])}")
+    for name in sorted(set(KNOWN_CRATE_COLLISIONS) - colliding):
+        problems.append(f"KNOWN_CRATE_COLLISIONS still allows {name!r}, which no longer "
+                        f"collides -- the duplication was settled; delete the line")
+    return problems, sorted(colliding & set(KNOWN_CRATE_COLLISIONS))
+
+
+def read_manifests(root):
+    """Every `Cargo.toml` below `root`, skipping build output."""
+    out = {}
+    for folder, dirs, files in os.walk(root):
+        dirs[:] = [d for d in dirs if d != "target"]
+        if "Cargo.toml" in files:
+            path = os.path.join(folder, "Cargo.toml")
+            try:
+                with open(path, encoding="utf-8", errors="replace") as fh:
+                    out[os.path.relpath(path, root)] = fh.read()
+            except OSError as err:
+                out[os.path.relpath(path, root)] = ""
+                print(f"      could not read {path}: {err}")
+    return out
+
+
 def verify():
-    """Every target this script offers resolves, and every SCPI schema parses.
+    """Every target resolves, every SCPI schema parses, and no two `Cargo.toml`
+    quietly declare one name.
 
     The cheap half, and the half a blocking lane can run: no cargo, no broker,
     no network. It exists because `--list` could not fail — it prints a literal
@@ -210,6 +302,12 @@ def verify():
     rename would have taken if the discovery walk had been pointed at a path
     that moved, and "nothing to check" reading as green is the same silence
     this whole file is being repaired for.
+
+    THE NAME COLLISION CHECK IS HERE AND NOT BEHIND A FLAG because it costs one
+    walk of the node's 43 `Cargo.toml` and no cargo at all, and because the
+    failure it catches is invisible everywhere else — see
+    `KNOWN_CRATE_COLLISIONS` above. `test/check-crate-name-collisions.py` drives
+    the decision against fixtures.
     """
     problems = []
 
@@ -239,6 +337,12 @@ def verify():
         except Exception as err:
             problems.append(f"SCPI schema does not parse: {schema.name} -- {err}")
 
+    manifests = read_manifests(SCRIPT_DIR)
+    collisions, allowed = crate_name_collisions(manifests)
+    problems.extend(collisions)
+
+    print(f"    {len(manifests)} Cargo.toml; {len(allowed)} declared name collision(s)"
+          + (f" ({', '.join(allowed)})" if allowed else ""))
     print(f"    {len(PROTOCOLS)} protocol crate(s), {len(INSTRUMENT_TYPES)} instrument "
           f"type(s); every target resolves and every SCPI schema parses"
           if not problems else f"    {len(problems)} problem(s):")
