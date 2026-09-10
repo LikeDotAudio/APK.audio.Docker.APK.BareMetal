@@ -302,7 +302,16 @@ async fn save_file(State(state): State<ApiState>, Json(mut payload): Json<SavePa
     }
 }
 
-// Inline comment: Logic for extract_readme_json
+/// The first fenced ```json block of a markdown document, parsed.
+///
+/// NO CALLER SINCE 2026-09-10, and kept deliberately rather than deleted. Its
+/// caller was `build_grabbag`'s `libControl` leg, which walked for a `Readme.md`
+/// that no longer exists anywhere in this repository (PLAN-1130.01). The RULE
+/// this implements — a widget's schema is the fenced JSON of its own document —
+/// is the one a restored per-widget document would be read by, and it is
+/// asserted by `api_readme_tests.rs` (PLAN-1095.01). Deleting it would delete
+/// that assertion with it and leave the decision to be re-taken from nothing.
+#[cfg_attr(not(test), allow(dead_code))]
 fn extract_readme_json(text: &str) -> Option<Value> {
     let re = regex::Regex::new(r"(?s)```json\s*\n(.*?)\n```").ok()?;
     if let Some(caps) = re.captures(text) {
@@ -371,25 +380,36 @@ pub fn build_grabbag(root: &Path) -> Value {
     let mut legends = serde_json::Map::new();
     let mut seen = HashSet::new();
     
-    // 1. libControl
-    let lib_root = frontend.join("libControl");
-    for entry in WalkDir::new(&lib_root).into_iter().filter_map(|e| e.ok()) {
-        if entry.file_name().to_string_lossy().to_lowercase() == "readme.md" {
-            if let Ok(text) = fs::read_to_string(entry.path()) {
-                if let Some(content) = extract_readme_json(&text) {
-                    let rel = entry.path().strip_prefix(&lib_root).unwrap();
-                    let mut parts = rel.iter().map(|p| p.to_string_lossy().to_string()).collect::<Vec<_>>();
-                    parts.pop();
-                    let category = if parts.len() > 0 { parts[0].clone() } else { "structure".to_string() };
-                    let path_str = entry.path().strip_prefix(&frontend).unwrap().to_string_lossy().to_string();
-                    add_components(&content, &category, &path_str, &mut components, &mut legends, &mut seen);
-                }
-            }
-        }
-    }
-    
-    // 2. oaGuiElements
-    let oag_root = frontend.join("..").join("oaGuiElements");
+    // THERE IS NO `libControl` LEG ANY MORE, and its absence is the fix rather
+    // than an omission. It walked `<frontend>/libControl` for any file named
+    // `readme.md` and pulled the fenced `json` block out of it. Not one such
+    // file exists: all three `libControl` trees in this repository hold zero
+    // `Readme.md` of any casing, because the widget documents that used to be
+    // there were renamed `MANUAL PROCESSED - README.<WIDGET>.md` and moved into
+    // `APK:Documentation/003_📖🔧🧩 Manual and Artifacts/` -- a name the
+    // comparison does not match, in a tree the walk does not reach. So the leg
+    // contributed exactly zero components on every run, silently, and a leg
+    // that has stopped producing looked identical to one that never produced.
+    //
+    // IT IS NOT REPOINTED AT THE MANUAL TREE. That tree is documentation
+    // OUTPUT; `sample.json` beside the widget is what a live schema is written
+    // as, which is what the surviving leg below already reads. Repointing would
+    // have made the API serve a rendered artefact and left two mechanisms for
+    // one question. PLAN-1130.01.
+    //
+    // `extract_readme_json` stays: `api_readme_tests.rs` asserts the fenced-JSON
+    // rule it implements (PLAN-1095.01), and that rule is what a restored
+    // per-widget document would be read by.
+    // THE ONE LEG: `oaGuiElements`, and its root is SEARCHED rather than
+    // guessed. It was `frontend.join("..").join("oaGuiElements")` -- a sibling
+    // of the front end -- and that directory has never existed at that address;
+    // the tree is at `APK:Softapps/PythonAudioConsoleElements/oaGuiElements`,
+    // 43 `sample.json` deep. With both legs pointing at nothing, `/api/grabbag`
+    // answered `components: []` on every request. `tree_in_root` is the same
+    // search `frontend_root` uses, so this survives a checkout, the container
+    // layout, and the 2026-09-06 stack split the way the other trees do.
+    let oag_root = crate::tree_in_root(root, "APK:Softapps/PythonAudioConsoleElements/oaGuiElements")
+        .unwrap_or_else(|| frontend.join("..").join("oaGuiElements"));
     if oag_root.exists() {
         for entry in WalkDir::new(&oag_root).into_iter().filter_map(|e| e.ok()) {
             if entry.file_name() == "sample.json" {

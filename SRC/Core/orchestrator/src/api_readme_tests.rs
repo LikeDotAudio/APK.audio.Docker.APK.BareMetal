@@ -56,3 +56,44 @@ fn declines_rather_than_panics_on_absent_or_malformed_input() {
     assert!(extract_readme_json("").is_none());
     assert!(extract_readme_json("```json\n{not json,}\n```\n").is_none());
 }
+
+/// **The grab-bag has to actually contain something.**
+///
+/// A LEG WHOSE YIELD IS ZERO MUST FAIL SOMETHING — PLAN-1130.01 step 3, and the
+/// reason both of `build_grabbag`'s legs could point at directories that do not
+/// exist for as long as they did. `/api/grabbag` answered `components: []` on
+/// every request and nothing anywhere said so: an endpoint serving an empty
+/// list reads exactly like a bench with no widgets.
+///
+/// A FLOOR, NOT AN EXACT COUNT. The tree holds 43 `sample.json` today and a
+/// widget added or retired must not turn this red; what must turn it red is the
+/// walk finding NOTHING, which is what a moved tree or a renamed marker file
+/// does. Ten is well under the real number and well over an accident.
+///
+/// Skipped rather than failed where there is no checkout under the binary, the
+/// way `main_tests` skips: the container carries no source tree to walk.
+#[test]
+fn the_grabbag_serves_components_rather_than_an_empty_list() {
+    let Some(root) = crate::compiled_repository_root() else {
+        return; // the container's case; no tree to walk.
+    };
+    let bag = super::build_grabbag(&root);
+    let components = bag["components"]
+        .as_array()
+        .expect("the grab-bag must carry a `components` array");
+    assert!(
+        components.len() >= 10,
+        "the grab-bag served {} component(s) — every leg of build_grabbag is \
+         walking a directory that is not there",
+        components.len(),
+    );
+    // AND THEY HAVE TO BE ADDRESSABLE. A component with no name is one the
+    // picker cannot list, so a leg that found files and parsed nothing out of
+    // them would still be caught here rather than counted as a success.
+    assert!(
+        components
+            .iter()
+            .all(|c| c["name"].as_str().is_some_and(|n| !n.is_empty())),
+        "a component reached the grab-bag with no name",
+    );
+}
