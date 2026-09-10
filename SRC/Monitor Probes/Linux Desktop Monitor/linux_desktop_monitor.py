@@ -87,10 +87,46 @@ def load_configurations():
 
 element_configuration = load_configurations()
 
-DEFAULT_BROKER_HOST = element_configuration.get("mqtt", "host", fallback="127.0.0.1")
-DEFAULT_BROKER_PORT = element_configuration.getint("mqtt", "tcp_port", fallback=1883)
-DEFAULT_INTERVAL = element_configuration.getint("probe", "interval", fallback=5)
-DEFAULT_TOPIC_BASE = element_configuration.get("topics", "baremetal_base", fallback="APK.audio/System/BareMetal")
+
+# WHICH VALUES CAME OUT OF A FILE, AND WHICH OUT OF THIS SOURCE FILE.
+#
+# The warning above catches a master that is missing outright. It does not catch
+# the case that actually cost three days: a master resolved to the wrong path,
+# skipped in silence, and every value still CORRECT because the same value is
+# written twice — once in the ini and once as the `fallback=` on the line that
+# reads it. Equal duplicates are not a safety net; they are what makes a broken
+# read indistinguishable from a working one (PLAN-704.01, PLAN-746.01).
+#
+# The fallbacks STAY — a probe deployed on its own, with no tree around it, must
+# still run — and the duplication is made VISIBLE instead. `_setting()` returns
+# exactly what the bare `fallback=` call returned; it only records that nothing
+# on disk supplied the value. Scoped to the sections the master ini declares,
+# so `[probe]`, which is this file's own, is not reported as missing a master
+# that never had an opinion about it. Same shape as `Protocol-RS232/SERIAL.py`.
+_MASTER_SECTIONS = ("mqtt", "topics", "database")
+_FROM_FALLBACK = []
+
+
+def _setting(getter, section, option, fallback):
+    """One config value, plus a note when no file supplied it."""
+    if section in _MASTER_SECTIONS and not element_configuration.has_option(section, option):
+        _FROM_FALLBACK.append("%s.%s" % (section, option))
+    return getter(section, option, fallback=fallback)
+
+
+def report_configuration_provenance():
+    """Name the master-owned keys that no file supplied. Silent when none."""
+    if not _FROM_FALLBACK:
+        return
+    print("⚠️  %d master-owned setting(s) came from a built-in fallback, not from "
+          "%s or %s: %s" % (len(_FROM_FALLBACK), MASTER_CONFIG, LOCAL_CONFIG,
+                            ", ".join(_FROM_FALLBACK)), file=sys.stderr)
+
+
+DEFAULT_BROKER_HOST = _setting(element_configuration.get, "mqtt", "host", "127.0.0.1")
+DEFAULT_BROKER_PORT = _setting(element_configuration.getint, "mqtt", "tcp_port", 1883)
+DEFAULT_INTERVAL = _setting(element_configuration.getint, "probe", "interval", 5)
+DEFAULT_TOPIC_BASE = _setting(element_configuration.get, "topics", "baremetal_base", "APK.audio/System/BareMetal")
 
 # 🔒 No public fallback. This probe publishes this bench's host name, CPU, RAM, disk and network telemetry,
 # and it used to walk on to test.mosquitto.org, broker.hivemq.com and
@@ -460,6 +496,7 @@ class LinuxDesktopMonitorProbe:
             print("👋 Probe shut down cleanly.")
 
 def main():
+    report_configuration_provenance()
     parser = argparse.ArgumentParser(description="APK BareMetal Linux Desktop Monitor Probe")
     parser.add_argument("--broker", type=str, help="MQTT Broker hostname or IP")
     parser.add_argument("--port", type=int, help="MQTT Broker TCP port")

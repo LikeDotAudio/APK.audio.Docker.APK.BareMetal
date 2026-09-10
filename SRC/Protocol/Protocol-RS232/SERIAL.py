@@ -230,18 +230,64 @@ def load_configurations():
 
 CONFIG = load_configurations()
 
-BROKER_HOST = CONFIG.get("mqtt", "host", fallback="127.0.0.1")
-BROKER_PORT = CONFIG.getint("mqtt", "tcp_port", fallback=1883)
-BROKER_KEEPALIVE = CONFIG.getint("mqtt", "keep_alive", fallback=60)
-BROKER_QOS = CONFIG.getint("mqtt", "qos", fallback=1)
-BROKER_RETAIN = CONFIG.getboolean("mqtt", "retain_status", fallback=True)
-BROKER_CLIENT_ID = CONFIG.get("mqtt", "client_id", fallback="APK_BareMetal_RS232_Explorer")
+# WHICH VALUES CAME OUT OF A FILE, AND WHICH OUT OF THIS SOURCE FILE.
+#
+# The warning above catches a master that is missing outright. It does not catch
+# the case that actually cost three days: a master resolved to the wrong path,
+# skipped in silence by configparser, and every value still CORRECT because the
+# same value is written twice — once in the ini and once as the `fallback=` on
+# the line that reads it. Equal duplicates are not a safety net; they are what
+# makes a broken read indistinguishable from a working one (PLAN-704.01,
+# PLAN-746.01).
+#
+# So the fallbacks STAY — a protocol crate checked out alone, or a container
+# mounting only this directory, has no master and must still run — and the
+# duplication is made VISIBLE instead. `_setting()` returns exactly what the
+# bare `CONFIG.get*(..., fallback=...)` call returned, including for a key that
+# is present but malformed; it only records that nothing on disk supplied it.
+# `report_configuration_provenance()` says so once, at startup, naming the keys.
+#
+# Scoped to the sections the master ini declares — [mqtt], [topics], [database].
+# `[rs232]` is this program's own and has no master to disagree with.
+_MASTER_SECTIONS = ("mqtt", "topics", "database")
+_FROM_FALLBACK = []
+
+
+def _setting(getter, section, option, fallback, declared=True):
+    """One config value, plus a note when no file supplied it.
+
+    `declared=False` for a key in a master-owned section that the master
+    deliberately does NOT set — a warning that fires on every launch of a
+    correctly configured bench is a warning the operator learns to skip, which
+    is the same blindness this whole report exists to remove.
+    """
+    if declared and section in _MASTER_SECTIONS and not CONFIG.has_option(section, option):
+        _FROM_FALLBACK.append("%s.%s" % (section, option))
+    return getter(section, option, fallback=fallback)
+
+
+def report_configuration_provenance():
+    """Name the master-owned keys that no file supplied. Silent when none."""
+    if not _FROM_FALLBACK:
+        return
+    sys.stderr.write(
+        "⚠️  %d master-owned setting(s) came from a built-in fallback, not from "
+        "%s or %s: %s\n" % (len(_FROM_FALLBACK), MASTER_CONFIG, LOCAL_CONFIG,
+                            ", ".join(_FROM_FALLBACK)))
+
+
+BROKER_HOST = _setting(CONFIG.get, "mqtt", "host", "127.0.0.1")
+BROKER_PORT = _setting(CONFIG.getint, "mqtt", "tcp_port", 1883)
+BROKER_KEEPALIVE = _setting(CONFIG.getint, "mqtt", "keep_alive", 60)
+BROKER_QOS = _setting(CONFIG.getint, "mqtt", "qos", 1)
+BROKER_RETAIN = _setting(CONFIG.getboolean, "mqtt", "retain_status", True)
+BROKER_CLIENT_ID = _setting(CONFIG.get, "mqtt", "client_id", "APK_BareMetal_RS232_Explorer")
 # Absent from the master ini today. Read anyway, because the day the bench broker
 # turns off anonymous access is the day every probe in this tree needs somewhere
 # to put a credential, and the ini is that somewhere.
-BROKER_USERNAME = CONFIG.get("mqtt", "username", fallback="")
-BROKER_PASSWORD = CONFIG.get("mqtt", "password", fallback="")
-MQTT_ENABLED = CONFIG.getboolean("mqtt", "enabled", fallback=True)
+BROKER_USERNAME = _setting(CONFIG.get, "mqtt", "username", "", declared=False)
+BROKER_PASSWORD = _setting(CONFIG.get, "mqtt", "password", "", declared=False)
+MQTT_ENABLED = _setting(CONFIG.getboolean, "mqtt", "enabled", True)
 
 # linux/serial.h PORT_* — the answer TIOCGSERIAL gives for a /dev/ttyS*.
 # 0 is the one that matters: the driver registered a node for a UART that the
@@ -860,7 +906,7 @@ def _exchange_database():
     override = os.environ.get("APK_MQTT_DB")
     if override:
         return override
-    filename = CONFIG.get("database", "db_file", fallback="mqtt_exchange.db")
+    filename = _setting(CONFIG.get, "database", "db_file", "mqtt_exchange.db")
     return os.path.join(_exchange_directory(), filename)
 
 
@@ -869,8 +915,8 @@ DATABASE_PATH = _exchange_database()
 # against the exchange directory, exactly as mqtt_db_manager.py resolves it —
 # joining it onto THIS directory would create a second, empty database beside
 # SERIAL.py, which is the mistake that file's header records having made.
-MQTT_TOPIC_BASE = "%s/RS232" % CONFIG.get(
-    "topics", "baremetal_base", fallback="APK.audio/System/BareMetal").rstrip("/")
+MQTT_TOPIC_BASE = "%s/RS232" % _setting(
+    CONFIG.get, "topics", "baremetal_base", "APK.audio/System/BareMetal").rstrip("/")
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS serial_ports (
@@ -4570,6 +4616,7 @@ class HistoryWindow(tk.Toplevel):
 
 
 def main():
+    report_configuration_provenance()
     if not PYSERIAL:
         print("pyserial is missing — pip install pyserial", file=sys.stderr)
     SerialExplorer().mainloop()
