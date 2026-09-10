@@ -96,12 +96,57 @@ impl ClockArm {
     }
 }
 
+/// One control whose arm was TAKEN by another panel arming the same instrument
+/// input, and which is therefore drawing ticked boxes over a knob it no longer
+/// drives.
+///
+/// WHY THIS IS ON THE LEDGER AND NOT A CLEAR OF THE OPERATOR'S BOXES. Every
+/// generator on this bench is drawn twice from one template, so the arm the
+/// "one input, one clock" rule drops always belongs to a panel somebody may be
+/// looking at (PLAN-1027.01) — and that panel's tick boxes are retained on
+/// their own topics, bound to no `komand_handler`, which is the very property
+/// that lets KOMAND READ them without the retained-command question arising.
+/// The agent clearing them would make it an AUTHOR of the operator's own
+/// record, and the next restore would then have no veto to ask (PLAN-736.01).
+/// So the agent says who lost, here, on the document it already owns, and the
+/// widget draws the difference. PLAN-3303.01.
+///
+/// EVERY FIELD IS STILL TRUE AN HOUR LATER, which is the rule for anything
+/// retained: `topic` is the panel that lost, `by` is the GUI topic that holds
+/// the instrument input now, and `word` is what that winner is armed with. No
+/// instant, no count, nothing that goes stale by sitting still — and the whole
+/// entry disappears the moment `by` stops being armed, because `displacing`
+/// below refuses to carry one whose winner is not in `armed`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Displaced {
+    /// The GUI topic whose arm was dropped — the panel with the stale boxes.
+    pub topic: String,
+    /// The GUI topic that is following the clock on that instrument input now.
+    pub by: String,
+    /// The winner's arming word, verbatim and opaque, exactly as `ClockArm`
+    /// carries one. A panel can then say what the control IS doing, not only
+    /// that it is no longer doing what its own boxes claim.
+    pub word: String,
+}
+
+impl Displaced {
+    pub fn new(topic: &str, by: &str, word: &str) -> Self {
+        Displaced { topic: topic.to_string(), by: by.to_string(), word: word.to_string() }
+    }
+}
+
 /// The whole retained document.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ArmedLedger {
     #[serde(rename = "schemaVersion")]
     pub schema_version: u32,
     pub armed: Vec<ClockArm>,
+    /// The panels whose arms were taken. `#[serde(default)]` because a document
+    /// written by an agent older than PLAN-3303.01 has no such key, and a reader
+    /// that could not open one would refuse the whole ledger over a field that
+    /// only decorates a panel.
+    #[serde(default)]
+    pub displaced: Vec<Displaced>,
 }
 
 impl ArmedLedger {
@@ -115,9 +160,34 @@ impl ArmedLedger {
     pub fn of(arms: impl IntoIterator<Item = ClockArm>) -> Self {
         let mut armed: Vec<ClockArm> = arms.into_iter().collect();
         armed.sort_by(|a, b| a.topic.cmp(&b.topic));
-        ArmedLedger { schema_version: SCHEMA_VERSION, armed }
+        ArmedLedger { schema_version: SCHEMA_VERSION, armed, displaced: Vec::new() }
     }
 
+    /// Name the panels whose arms were taken, on the ledger just built.
+    ///
+    /// A SEPARATE STEP RATHER THAN A SECOND ARGUMENT TO `of`, because the
+    /// displacements are only meaningful against a set of arms that is already
+    /// decided — and this is where that is checked. AN ENTRY WHOSE WINNER IS
+    /// NOT ARMED IS DROPPED HERE: the loser's boxes are only overridden for as
+    /// long as something else is holding the instrument input, so a
+    /// displacement that outlived its displacer would be the retained-value
+    /// mirror bug wearing a new hat, and this contract is not going to publish
+    /// one. Sorted by topic for the same reason `armed` is.
+    pub fn displacing(mut self, displaced: impl IntoIterator<Item = Displaced>) -> Self {
+        let held: std::collections::HashSet<&str> =
+            self.armed.iter().map(|a| a.topic.as_str()).collect();
+        let mut rows: Vec<Displaced> =
+            displaced.into_iter().filter(|d| held.contains(d.by.as_str())).collect();
+        rows.sort_by(|a, b| a.topic.cmp(&b.topic));
+        self.displaced = rows;
+        self
+    }
+
+    /// Nothing armed. `displaced` is deliberately NOT consulted: `displacing`
+    /// has already dropped every entry whose winner is not armed, so an empty
+    /// `armed` can carry no displacements at all — and if it somehow did, the
+    /// right thing is still to clear the topic rather than publish a document
+    /// about a clock nothing is following.
     pub fn is_empty(&self) -> bool {
         self.armed.is_empty()
     }
@@ -177,6 +247,31 @@ impl ArmedLedger {
             // dropped here for a field that was optional when it was written.
             let message = entry.get("message").cloned().unwrap_or(serde_json::Value::Null);
             out.push(ClockArm::carrying(topic, word, message));
+        }
+        out
+    }
+
+    /// The displaced half, read with the same tolerance as `read`: an
+    /// unreadable payload, an absent key — the shape every document written
+    /// before PLAN-3303.01 has — or an entry missing any of its three fields is
+    /// simply nothing displaced. A panel drawing itself as overridden on a
+    /// half-read entry would be worse than one drawing itself normally.
+    pub fn read_displaced(payload: &[u8]) -> Vec<Displaced> {
+        if payload.is_empty() {
+            return Vec::new();
+        }
+        let doc: serde_json::Value = match serde_json::from_slice(payload) {
+            Ok(v) => v,
+            Err(_) => return Vec::new(),
+        };
+        let mut out = Vec::new();
+        for entry in doc.get("displaced").and_then(|v| v.as_array()).unwrap_or(&Vec::new()) {
+            let field = |k: &str| entry.get(k).and_then(|v| v.as_str()).unwrap_or("");
+            let (topic, by, word) = (field("topic"), field("by"), field("word"));
+            if topic.is_empty() || by.is_empty() || word.is_empty() {
+                continue;
+            }
+            out.push(Displaced::new(topic, by, word));
         }
         out
     }
@@ -242,6 +337,43 @@ mod tests {
     #[test]
     fn a_cleared_topic_reads_as_nothing_armed() {
         assert!(ArmedLedger::read(b"").is_empty());
+    }
+
+    /// A displacement is carried, and it survives the round trip whole.
+    #[test]
+    fn the_ledger_names_the_panel_whose_arm_was_taken() {
+        let ledger = ArmedLedger::of([ClockArm::new("APK.audio/Gui/Console/Gen1/Freq", "tod:1h")])
+            .displacing([Displaced::new(
+                "APK.audio/Gui/Instruments/Gen1/Freq",
+                "APK.audio/Gui/Console/Gen1/Freq",
+                "tod:1h",
+            )]);
+        let (_, bytes, _) = ledger.publication();
+        let back = ArmedLedger::read_displaced(&bytes);
+        assert_eq!(back.len(), 1);
+        assert_eq!(back[0].topic, "APK.audio/Gui/Instruments/Gen1/Freq");
+        assert_eq!(back[0].by, "APK.audio/Gui/Console/Gen1/Freq");
+        assert_eq!(back[0].word, "tod:1h");
+    }
+
+    /// The invariant the whole field rests on: boxes are only overridden while
+    /// something else is holding the instrument input. A displacement naming a
+    /// winner that is not armed is not published at all.
+    #[test]
+    fn a_displacement_whose_winner_is_not_armed_is_dropped() {
+        let ledger = ArmedLedger::of([ClockArm::new("APK.audio/Gui/other", "tod:1s")])
+            .displacing([Displaced::new("APK.audio/Gui/loser", "APK.audio/Gui/gone", "tod:1h")]);
+        assert!(ledger.displaced.is_empty());
+        assert!(ArmedLedger::read_displaced(&ledger.publication().1).is_empty());
+    }
+
+    /// A document written before this field existed still opens, and reads as
+    /// nothing displaced rather than as an unreadable ledger.
+    #[test]
+    fn a_ledger_with_no_displaced_key_still_reads() {
+        let old = br#"{"schemaVersion":1,"armed":[{"topic":"APK.audio/Gui/a","word":"tod:1s"}]}"#;
+        assert_eq!(ArmedLedger::read(old).len(), 1);
+        assert!(ArmedLedger::read_displaced(old).is_empty());
     }
 
     /// Tolerant reader (contracts §2.1). Rubbish on the topic must not take the
