@@ -24,11 +24,26 @@ use serde_json::Value;
 /// The four KOMAND verbs, in the order every report presents them.
 pub const VERBS: [&str; 4] = ["set", "rig", "nab", "do"];
 
-/// Locate the `Instruments/` tree.
+/// Locate the `Instruments*/` tree.
 ///
 /// `KOMAND_REPO_PATH` wins, else walk up from the working directory until the tree
-/// appears — so a tool works from `apkaudio-komand/`, `APK:BareMetal/backend/`, or the repo root,
+/// appears — so a tool works from `apkaudio-komand/`, the node root, or the repo root,
 /// which is the same rule the agent itself uses.
+///
+/// THE FOLDER IS `Instruments:VISA`, NOT `Instruments`, AND THAT IS WHY THIS
+/// MATCHES A PREFIX. The 2026-09-04 taxonomy flatten put every tree on
+/// `<Kind>:<token>`, and this resolver kept testing the bare name — so from
+/// 2026-09-04 until PLAN-552.03 every subcommand of this binary answered
+/// `❌ KOMAND tree not found; set KOMAND_REPO_PATH` in a checkout that holds
+/// 3,771 commands across 16 models. A resolver that names a folder is a
+/// resolver that goes quiet on the next rename, which is the third time this
+/// repository has paid for that shape — see `broker::protocol_token`, whose
+/// header counts the other two.
+///
+/// ONLY the consolidated tree. A legacy candidate here matched
+/// `apkaudio-komand/Komand` while walking up — before the loop ever reached the
+/// level where the real tree lives — so the tools silently read an empty
+/// leftover directory instead of the real one.
 pub fn komand_root() -> Option<PathBuf> {
     if let Ok(p) = std::env::var("KOMAND_REPO_PATH") {
         let p = PathBuf::from(p);
@@ -38,21 +53,38 @@ pub fn komand_root() -> Option<PathBuf> {
     }
     let mut dir = std::env::current_dir().ok()?;
     loop {
-        for candidate in [
-            // ONLY the consolidated tree. A legacy candidate here matched
-            // `APK:BareMetal/backend/apkaudio-komand/Komand` while walking up — before the loop ever
-            // reached the repo root where `Instruments` lives — so the tools
-            // silently read an empty leftover directory instead of the real one.
-            dir.join("Instruments"),
-        ] {
-            if candidate.is_dir() {
-                return Some(candidate);
-            }
+        if let Some(found) = instruments_tree_in(&dir) {
+            return Some(found);
         }
         if !dir.pop() {
             return None;
         }
     }
+}
+
+/// The `Instruments` or `Instruments:<token>` directory directly under `dir`.
+///
+/// The bare name wins, then the kinds in sorted order, so two trees beside each
+/// other resolve the same way on every bench rather than in `read_dir` order.
+fn instruments_tree_in(dir: &Path) -> Option<PathBuf> {
+    let exact = dir.join("Instruments");
+    if exact.is_dir() {
+        return Some(exact);
+    }
+    let mut kinds: Vec<PathBuf> = std::fs::read_dir(dir)
+        .ok()?
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| {
+            path.is_dir()
+                && path
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .is_some_and(|n| n.starts_with("Instruments:"))
+        })
+        .collect();
+    kinds.sort();
+    kinds.into_iter().next()
 }
 
 /// A tree-wide file — `knownDevices.json`, `CommandList.csv` — which lives in

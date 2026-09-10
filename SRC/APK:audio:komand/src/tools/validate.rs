@@ -7,14 +7,24 @@
 //! diff, and "3646 loaded" reads the same whether or not the right 3646 are
 //! there.
 //!
-//! The command-count regression guard is now enforced repository-wide by
-//! `.apk.scripts/check_komand_tables.py` against `.apk.scripts/komand_tables.baseline.json`
-//! in the `komand-build` lane (PLAN-552.03). Command counts per model and in
-//! total are ratcheted as floors on every check, which subsumes the manual
-//! git-stash workflow for regression guarding.
+//! THE GUARD THAT ANSWERS THAT IS `no_model_may_lose_commands` AT THE BOTTOM OF
+//! THIS FILE, and it is a `#[test]` on purpose. It was a lane over a baseline
+//! file in `.apk.scripts/`; that whole tree was deleted on 2026-09-10 and took
+//! the baseline, the checker and the lane with it, so for a while the count
+//! regression this tool exists to catch was guarded by nothing at all — which
+//! is the state PLAN-552.03 found and the state this file used to describe as
+//! "enforced repository-wide". `cargo test` is what actually runs here, so the
+//! floor lives beside the code it guards, in `command_count.floor.json`, and is
+//! read with `include_str!` so it cannot go missing without a compile error.
 //!
-//! The `--snapshot` and `--against` flags remain available for ad-hoc comparison
-//! across a dirty tree during authoring:
+//! FLOORS, NOT EQUALITIES. A model that gains commands needs no edit; a model
+//! that loses one fails the test naming the model, the floor and what it holds
+//! now. Lowering a number in that file is a decision, and the file says so.
+//!
+//! `--snapshot` and `--against` STAY, and they are not the same tool. The floor
+//! is a ratchet against the committed tree; these two compare a WORKING tree to
+//! any other point, which is what an author wants mid-edit and what no test can
+//! give them:
 //!
 //! ```text
 //! git stash && apkaudio-komand check-tables --snapshot /tmp/before.json && git stash pop
@@ -352,7 +362,6 @@ pub fn run(strict: bool, snapshot: Option<String>, against: Option<String>) -> i
         return 0;
     }
 
-    let mut lost_any = false;
     if let Some(path) = against {
         let Some(before) = super::read_json(Path::new(&path)).and_then(|v| v.as_object().cloned())
         else {
@@ -374,10 +383,8 @@ pub fn run(strict: bool, snapshot: Option<String>, against: Option<String>) -> i
         if !lost.is_empty() {
             return 1;
         }
-        lost_any = false;
         println!("no model lost commands ({total} total)");
     }
-    let _ = lost_any;
 
     // Counted the same two ways the Python did: the leading clause of each
     // message is its kind, which groups 3600 findings into a readable handful.
@@ -441,7 +448,68 @@ pub fn run(strict: bool, snapshot: Option<String>, against: Option<String>) -> i
 
 #[cfg(test)]
 mod tests {
-    use super::short_keyword;
+    use super::{check, short_keyword};
+    use std::collections::BTreeMap;
+
+    /// The regression this whole tool was commissioned for, as the thing that
+    /// runs on this tree rather than as a lane that does not exist.
+    ///
+    /// A multi-step edit pass silently dropped ten hand-authored commands, and
+    /// `3646 loaded` reads the same whether or not the right 3646 are there. So
+    /// does `3771`. The answer was `--snapshot`/`--against`, which only ever
+    /// ran when somebody remembered, and then a lane over a baseline in
+    /// `.apk.scripts/`, which was deleted on 2026-09-10 and took the guard with
+    /// it. `cargo test` is what runs here. PLAN-552.03.
+    ///
+    /// A MISSING TREE IS A FAILURE, NOT A SKIP. The whole subject of this plan
+    /// is a guard that quietly does nothing, and a test that returns early when
+    /// it cannot find the tables would be a fresh one. `komand_root()` resolves
+    /// `Instruments:VISA` from the crate directory, which is where `cargo test`
+    /// starts.
+    #[test]
+    fn no_model_may_lose_commands() {
+        #[derive(serde::Deserialize)]
+        struct Floor {
+            total: usize,
+            models: BTreeMap<String, usize>,
+        }
+
+        let floor: Floor = serde_json::from_str(include_str!("command_count.floor.json"))
+            .expect("command_count.floor.json parses");
+        let komand = crate::tools::komand_root().expect(
+            "no Instruments tree found from the crate directory -- the floor cannot be \
+             asserted, and a guard that cannot look is not a guard that passes",
+        );
+
+        let (_findings, counts) = check(&komand);
+
+        let mut lost: Vec<String> = Vec::new();
+        for (model, least) in &floor.models {
+            match counts.get(model) {
+                Some(now) if now >= least => {}
+                Some(now) => lost.push(format!("{model}: {least} -> {now} ({} lost)", least - now)),
+                // A model that has left the tree is the same fact as a model
+                // that has lost every command: the tables no longer answer for
+                // it, and the floor is the record that they once did.
+                None => lost.push(format!("{model}: {least} -> gone from the tree")),
+            }
+        }
+        assert!(
+            lost.is_empty(),
+            "commands disappeared from the KOMAND tables:\n  {}\n\
+             If this is deliberate, lower the number in \
+             src/tools/command_count.floor.json in the same commit and say why.",
+            lost.join("\n  ")
+        );
+
+        let now: usize = counts.values().sum();
+        assert!(
+            now >= floor.total,
+            "the tree holds {now} commands and the floor is {floor}; no single model \
+             fell, so a whole model has left the tree",
+            floor = floor.total
+        );
+    }
 
     #[test]
     fn keywords_shorten_the_way_scpi_does() {
