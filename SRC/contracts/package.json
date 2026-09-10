@@ -18,7 +18,8 @@
     "test": "vitest run",
     "gen": "tsx scripts/gen.ts",
     "gen:check": "tsx scripts/gen.ts --check",
-    "validate": "tsx cli/validate.ts"
+    "validate": "tsx cli/validate.ts",
+    "check:citations": "node scripts/check_topic_citations.mjs"
   },
   "dependencies": {
     "zod": "4.4.3"
