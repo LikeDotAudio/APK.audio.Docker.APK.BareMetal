@@ -62,7 +62,12 @@ pub async fn handle(client: &AsyncClient, config: &Config, msg: &IncomingMessage
                     t
                 }
                 None => {
-                    eprintln!("   ❌ [KOMAND SET] Command '{}' not found in KOMAND repository for model '{}'!", komand.command, target_model);
+                    // On the bus, not only on stderr — see verbs::refuse. The
+                    // ON/OFF fallback missing too means the plain name never
+                    // resolved, so the refusal is reported under the name the
+                    // panel actually published.
+                    super::refuse(client, config, "SET", &komand.command, target_model,
+                                  super::classify_lookup_miss(repo, &komand.command)).await;
                     return;
                 }
             }
@@ -75,9 +80,8 @@ pub async fn handle(client: &AsyncClient, config: &Config, msg: &IncomingMessage
     scpi_command = match super::fill_placeholders(&scpi_command, msg, komand, &converted_val) {
         Ok(filled) => filled,
         Err(missing) => {
-            eprintln!("   ❌ [KOMAND SET] '{}' needs {:?}, and the payload plus sibling Input widgets \
-                       supplied none of it — not sending a half-built command",
-                      komand.command, missing);
+            super::refuse(client, config, "SET", &komand.command, target_model,
+                          super::Refusal::Unfilled(&missing)).await;
             return;
         }
     };

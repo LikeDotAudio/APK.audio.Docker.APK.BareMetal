@@ -29,7 +29,9 @@ pub async fn handle(client: &AsyncClient, config: &Config, msg: &IncomingMessage
     let template = match repo.get_scpi_form(target_model, &komand.command, config.prefer_short_scpi) {
         Some(t) => t,
         None => {
-            eprintln!("   ❌ [KOMAND NAB] Command '{}' not found in KOMAND repository for model '{}'!", komand.command, target_model);
+            // On the bus, not only on stderr — see verbs::refuse.
+            super::refuse(client, config, "NAB", &komand.command, target_model,
+                          super::classify_lookup_miss(repo, &komand.command)).await;
             return;
         }
     };

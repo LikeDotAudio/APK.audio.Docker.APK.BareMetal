@@ -14,6 +14,12 @@
 //! whatever lands verbatim, so an envelope there reaches the instrument as a
 //! command. Every verb also narrates to `<topic>/Activity`, non-retained,
 //! because `eprintln!` reaches nobody who is pressing the button.
+//!
+//! A REFUSAL narrates there too, and that is `refuse` — one wording, one topic,
+//! one level (`error`), shared by all four verbs and by the readback. Three
+//! things can refuse a komand and they are told apart rather than merged: the
+//! command is declared nowhere, its donors disagree, or a placeholder went
+//! unfilled. PLAN-1045.01.
 
 pub mod nab;
 pub mod rig;
@@ -67,6 +73,105 @@ pub async fn narrate(client: &AsyncClient, config: &Config, level: &str, message
         .await;
 }
 
+/// Why a verb could not be carried out — the three refusals, kept apart.
+///
+/// They are not one fault with one cure. "Nobody declares it" is a table that
+/// was never written; "the donors disagree" is a table that exists twice and
+/// spells the command two ways; "the placeholder is unfilled" is a panel whose
+/// sibling `Input/*` widgets did not arrive. A bench engineer fixes each of
+/// them somewhere else, so the message that reaches the panel says which it was.
+pub enum Refusal<'a> {
+    /// No command table in the repository declares this name, for any model.
+    Undeclared,
+    /// Some model declares it, and `repository::donor` refused to borrow it
+    /// because the donors that carry it do not write the same SCPI (rule 3 of
+    /// `donor`, added by PLAN-811.01). 44 (family, command) pairs are here.
+    Ambiguous,
+    /// The template resolved, and `fill_placeholders` could not fill these.
+    Unfilled(&'a [String]),
+}
+
+/// Which of the two lookup refusals a `None` from `get_scpi_form` actually was.
+///
+/// `get_scpi_form` answers `Option`, so the caller cannot see the difference —
+/// and the difference is the whole cure. `repository::get` has exactly two ways
+/// to answer `None`: no model declares the name at all, or `donor` found models
+/// that do and refused to rank their disagreement. So a name that IS declared
+/// somewhere and still did not resolve was refused for disagreement, and that
+/// is decidable from `models` alone, without widening `get_scpi_form`.
+pub fn classify_lookup_miss(
+    repo: &crate::repository::KomandRepository,
+    command: &str,
+) -> Refusal<'static> {
+    if repo.models.values().any(|table| table.contains_key(command)) {
+        Refusal::Ambiguous
+    } else {
+        Refusal::Undeclared
+    }
+}
+
+/// The sentence a refusal reads as, on the panel and in the log alike.
+///
+/// Pure, and separate from the publish, so what lands on the bus can be
+/// asserted in a test without a broker — and so all four verbs are literally
+/// incapable of wording the same refusal differently.
+pub fn refusal_line(verb: &str, command: &str, target_model: &str, why: &Refusal<'_>) -> String {
+    // A panel that names no model reaches here with "" (see `target_model`),
+    // and "not declared for ''" reads as a bug in KOMAND rather than as a
+    // panel that was stamped without one.
+    let model = if target_model.is_empty() { "no named model" } else { target_model };
+    match why {
+        Refusal::Undeclared => format!(
+            "{verb} {command} refused — no command table in the repository declares it, \
+             so nothing was sent. Declare '{command}' in {model}'s table."
+        ),
+        Refusal::Ambiguous => format!(
+            "{verb} {command} refused — {model} does not declare it and the models that do \
+             disagree on the SCPI, so it cannot be borrowed and nothing was sent. \
+             Declare '{command}' in {model}'s own table."
+        ),
+        Refusal::Unfilled(missing) => format!(
+            "{verb} {command} refused — {} still unfilled: {}. The payload and its sibling \
+             Input widgets supplied none of it, and a half-built command is not sent.",
+            if missing.len() == 1 { "placeholder" } else { "placeholders" },
+            missing.join(", "),
+        ),
+    }
+}
+
+/// Refuse out loud: say it on stderr for the agent log AND on the bus for the panel.
+///
+/// The whole of PLAN-1045.01. Every verb used to end a failed lookup with
+/// `eprintln!` and `return` — nothing published, no reply of any kind — so on
+/// the panel the control moved, held its new position, and the instrument did
+/// not follow. That is the one failure mode a bench operator cannot tell apart
+/// from a dead instrument.
+///
+/// **It joins `narrate`'s Activity stream rather than opening a second error
+/// channel**, and that was the decision to make. `<topic>/Activity` is already
+/// the path by which the panel is told anything: `MqttProvider.jsx` subscribes
+/// to `APK.audio/System/Protocols/komand/Activity` by name and routes it into
+/// the activity store, and the payload already carries a `level`, of which
+/// `error` is one. The device's `/Read` topic was the alternative and is wrong
+/// — `komand_readout` binds there and `readings.rs` splits whatever lands into
+/// named readings, so a refusal published there would arrive as a reading the
+/// instrument never gave. A refusal is narration, not a measurement.
+///
+/// `do_cmd` already did this for one of the three refusals; the other three
+/// verbs did it for none. Now all four go through here.
+pub async fn refuse(
+    client: &AsyncClient,
+    config: &Config,
+    verb: &str,
+    command: &str,
+    target_model: &str,
+    why: Refusal<'_>,
+) {
+    let line = refusal_line(verb, command, target_model, &why);
+    eprintln!("   ❌ [KOMAND {verb}] {line}");
+    narrate(client, config, "error", line).await;
+}
+
 /// Fire a control's declared readback query, if it declared one.
 ///
 /// Runs after the write has been dispatched, so the instrument answers with the
@@ -92,8 +197,13 @@ pub async fn dispatch_readback(
     // would let one bad node take the other's values down with it.
     for name in komand.readback.split(',').map(str::trim).filter(|n| !n.is_empty()) {
         let Some(template) = repo.get_scpi_form(target_model, name, config.prefer_short_scpi) else {
-            eprintln!("   ❌ [KOMAND READBACK] '{}' not found in KOMAND repository for model '{}'!",
-                      name, target_model);
+            // Said on the bus, not only on stderr — see `refuse`. A readback
+            // that cannot resolve is the quietest failure of the lot: the write
+            // went out, so the operator saw the control move, and the readout
+            // beside it sits at its authored default for ever with nothing
+            // anywhere saying why.
+            refuse(client, config, "READBACK", name, target_model,
+                   classify_lookup_miss(repo, name)).await;
             continue;
         };
         // Instance constants only: a query takes no widget value.
@@ -329,5 +439,310 @@ mod number_tests {
         assert_eq!(scpi_number("ON"), "ON");
         assert_eq!(scpi_number("1.2.3"), "1.2.3");
         assert_eq!(scpi_number("10 V"), "10 V");
+    }
+}
+
+/// Does a refusal actually reach the bus, or only stderr? PLAN-1045.01.
+///
+/// Asserted against a real MQTT connection rather than against the source,
+/// because "a message was produced for the bus" is exactly the claim that was
+/// false before and exactly the one a reading of the code kept getting wrong:
+/// `do_cmd` looked like it narrated, and the other three looked like they did
+/// too because they sat beside it. So these tests stand up a socket, let
+/// `rumqttc` connect to it for real, and read the bytes back off the wire.
+#[cfg(test)]
+mod refusal_tests {
+    use super::*;
+    use crate::models::IncomingMessage;
+    use crate::repository::KomandRepository;
+    use std::time::Duration;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::TcpListener;
+
+    /// The first PUBLISH in a buffer of MQTT 3.1.1 bytes, as (topic, payload).
+    ///
+    /// Hand-decoded rather than borrowed from `rumqttc::mqttbytes`, which is
+    /// not re-exported at the crate root — and it is nine lines: fixed header,
+    /// varint remaining length, two-byte topic length, topic, then the rest is
+    /// the payload because QoS 0 carries no packet id. `None` means "not a
+    /// whole packet yet", which is the normal answer on a short read.
+    fn first_publish(buf: &[u8]) -> Option<(String, String)> {
+        let mut i = 0usize;
+        while i < buf.len() {
+            let header = buf[i];
+            let mut len = 0usize;
+            let mut shift = 0;
+            let mut j = i + 1;
+            loop {
+                let byte = *buf.get(j)?;
+                len |= ((byte & 0x7F) as usize) << shift;
+                j += 1;
+                if byte & 0x80 == 0 {
+                    break;
+                }
+                shift += 7;
+                if shift > 21 {
+                    return None;
+                }
+            }
+            let body = buf.get(j..j + len)?;
+            if header >> 4 == 3 {
+                let topic_len = u16::from_be_bytes([body[0], body[1]]) as usize;
+                return Some((
+                    String::from_utf8_lossy(&body[2..2 + topic_len]).into_owned(),
+                    String::from_utf8_lossy(&body[2 + topic_len..]).into_owned(),
+                ));
+            }
+            i = j + len;
+        }
+        None
+    }
+
+    fn config(port: u16) -> Config {
+        Config {
+            enabled: true,
+            topic: format!("APK.audio/Test/komand/{port}"),
+            topic_listen: String::new(),
+            topic_publish: format!("APK.audio/Test/komand/{port}/pub"),
+            topic_ignore: String::new(),
+            prefer_short_scpi: false,
+            utc_offset_minutes: 0,
+        }
+    }
+
+    fn message(verb: &str, command: &str, model: &str, extra: serde_json::Value) -> IncomingMessage {
+        let mut body = serde_json::json!({
+            "komand_handler": {
+                "enable": true,
+                "komand_type": verb,
+                "command": command,
+                "model": model,
+            }
+        });
+        if let (Some(base), Some(more)) = (body.as_object_mut(), extra.as_object()) {
+            for (k, v) in more {
+                base.insert(k.clone(), v.clone());
+            }
+        }
+        serde_json::from_value(body).expect("the test payload is the wire shape")
+    }
+
+    /// Run one verb handler against a live socket and hand back what it published.
+    ///
+    /// `None` when it published nothing inside the timeout — which is the whole
+    /// old behaviour, and what this must be able to observe in order for a pass
+    /// to mean anything.
+    async fn published(
+        verb: &str,
+        repository: &KomandRepository,
+        press: &IncomingMessage,
+    ) -> Option<(String, String)> {
+        let listener = TcpListener::bind("127.0.0.1:0").await.expect("a loopback port");
+        let port = listener.local_addr().unwrap().port();
+
+        // The broker, in the only two packets this needs: acknowledge the
+        // CONNECT, then return the first PUBLISH that arrives.
+        let broker = tokio::spawn(async move {
+            let (mut sock, _) = listener.accept().await.ok()?;
+            let mut seen = Vec::new();
+            let mut chunk = [0u8; 2048];
+            let mut acked = false;
+            loop {
+                let n = sock.read(&mut chunk).await.ok()?;
+                if n == 0 {
+                    return None;
+                }
+                if !acked {
+                    // CONNACK: no session present, connection accepted.
+                    sock.write_all(&[0x20, 0x02, 0x00, 0x00]).await.ok()?;
+                    acked = true;
+                }
+                seen.extend_from_slice(&chunk[..n]);
+                if let Some(found) = first_publish(&seen) {
+                    return Some(found);
+                }
+            }
+        });
+
+        let mut options = rumqttc::MqttOptions::new(format!("komand-test-{port}"), "127.0.0.1", port);
+        options.set_keep_alive(Duration::from_secs(30));
+        let (client, mut eventloop) = AsyncClient::new(options, 16);
+        let pump = tokio::spawn(async move { while eventloop.poll().await.is_ok() {} });
+
+        let config = config(port);
+        match verb {
+            "set" => super::set::handle(&client, &config, press, repository).await,
+            "nab" => super::nab::handle(&client, &config, press, repository).await,
+            "rig" => super::rig::handle(&client, &config, press, repository).await,
+            "do" => super::do_cmd::handle(&client, &config, press, repository).await,
+            other => panic!("no such verb: {other}"),
+        }
+
+        let out = tokio::time::timeout(Duration::from_secs(5), broker).await.ok().and_then(|j| j.ok()).flatten();
+        pump.abort();
+        out
+    }
+
+    /// A model table on disk, because `KomandRepository`'s fields are private
+    /// and `new` is the only door in. Written under the OS temp dir and removed
+    /// on the way out.
+    struct Bench(std::path::PathBuf);
+
+    impl Bench {
+        fn new(name: &str, tables: &[(&str, &str, serde_json::Value)]) -> Bench {
+            let root = std::env::temp_dir()
+                .join(format!("komand-refusal-{}-{}", std::process::id(), name));
+            let _ = std::fs::remove_dir_all(&root);
+            for (family, model, table) in tables {
+                let folder = root.join(family).join(model);
+                std::fs::create_dir_all(&folder).expect("a writable temp folder");
+                std::fs::write(folder.join(format!("{model}.komand")), table.to_string())
+                    .expect("a writable table");
+            }
+            Bench(root)
+        }
+        fn repository(&self) -> KomandRepository {
+            KomandRepository::new(self.0.to_str().unwrap())
+        }
+    }
+
+    impl Drop for Bench {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    /// The plan's own close condition, for all four verbs at once.
+    ///
+    /// An empty repository declares nothing, so every command is unresolvable —
+    /// which is the state 44 (family, command) pairs on this bench are already
+    /// in for a different reason, and the state in which every one of these
+    /// four handlers used to return without publishing a byte.
+    #[tokio::test]
+    async fn every_verb_refuses_an_unresolvable_komand_on_the_bus_and_not_only_on_stderr() {
+        let bench = Bench::new("empty", &[]);
+        let repository = bench.repository();
+        for verb in ["set", "nab", "rig", "do"] {
+            let press = message(verb, "Set_Nothing_At_All", "SMB100A", serde_json::json!({"value": 1}));
+            let (topic, payload) = published(verb, &repository, &press)
+                .await
+                .unwrap_or_else(|| panic!("{verb} published nothing — the panel is still not told"));
+
+            assert!(topic.ends_with("/Activity"),
+                    "{verb} refused on {topic}, which is not the topic the panel subscribes to");
+            let line: serde_json::Value = serde_json::from_str(&payload)
+                .unwrap_or_else(|e| panic!("{verb} published something the activity store cannot read: {e}"));
+            assert_eq!(line["level"], "error", "{verb} refused at the wrong level");
+            assert_eq!(line["source"], "komand");
+            let message = line["message"].as_str().unwrap_or_default();
+            assert!(message.contains("Set_Nothing_At_All"),
+                    "{verb}'s refusal does not name the command: {message}");
+            assert!(message.contains("no command table in the repository declares it"),
+                    "{verb} did not say WHICH refusal it was: {message}");
+        }
+    }
+
+    /// The second refusal, and the one PLAN-811.01 made reachable on purpose.
+    ///
+    /// Two Generators spell `Set_Frequency` differently, so `donor` refuses to
+    /// rank them and `get_scpi_form` answers None — the same None as "nobody
+    /// declares it", with a completely different cure. The panel is told the
+    /// difference.
+    #[tokio::test]
+    async fn donors_that_disagree_are_refused_as_ambiguous_and_not_as_missing() {
+        let bench = Bench::new("disagree", &[
+            ("Generator", "33220A", serde_json::json!({
+                "model": "33220A",
+                "set": { "Set_Frequency": { "scpi": "FREQuency <hz_value>" } }
+            })),
+            ("Generator", "Porta_one", serde_json::json!({
+                "model": "Porta_one",
+                "set": { "Set_Frequency": { "scpi": ":GFREquency <hz_value>" } }
+            })),
+            ("Generator", "SMB100A", serde_json::json!({ "model": "SMB100A" })),
+        ]);
+        let repository = bench.repository();
+        assert!(repository.get_scpi_form("SMB100A", "Set_Frequency", false).is_none(),
+                "the fixture no longer reproduces the disagreement this test is about");
+
+        let press = message("set", "Set_Frequency", "SMB100A", serde_json::json!({"value": 1000}));
+        let (_, payload) = published("set", &repository, &press).await.expect("a refusal on the bus");
+        let line: serde_json::Value = serde_json::from_str(&payload).unwrap();
+        let message = line["message"].as_str().unwrap_or_default();
+        assert!(message.contains("disagree on the SCPI"),
+                "an ambiguous command was reported as simply missing: {message}");
+        assert!(message.contains("SMB100A"), "the refusal does not name the asking model: {message}");
+    }
+
+    /// The third refusal: the template resolved and the arguments did not arrive.
+    ///
+    /// RIG is the multi-argument verb, so this is its characteristic failure —
+    /// and `fill_placeholders` already knew exactly which names were missing
+    /// and told only stderr.
+    #[tokio::test]
+    async fn an_unfilled_placeholder_names_itself_on_the_bus() {
+        let bench = Bench::new("unfilled", &[
+            ("Generator", "33220A", serde_json::json!({
+                "model": "33220A",
+                "rig": { "Rig_Sine": { "scpi": "APPLy:SINusoid <freq>, <amp>, <offset>" } }
+            })),
+        ]);
+        let repository = bench.repository();
+        // Only `freq` is supplied, so `amp` and `offset` cannot be filled and
+        // the command must not go out half-built.
+        let press = message("rig", "Rig_Sine", "33220A", serde_json::json!({"freq": 1000}));
+        let (topic, payload) = published("rig", &repository, &press).await.expect("a refusal on the bus");
+        assert!(topic.ends_with("/Activity"));
+        let line: serde_json::Value = serde_json::from_str(&payload).unwrap();
+        assert_eq!(line["level"], "error");
+        let message = line["message"].as_str().unwrap_or_default();
+        assert!(message.contains("placeholders still unfilled"), "{message}");
+        assert!(message.contains("amp") && message.contains("offset"),
+                "the refusal does not name the arguments that are missing: {message}");
+        assert!(!message.contains("freq,"), "freq was supplied and should not be listed: {message}");
+    }
+
+    /// A command that DOES resolve still dispatches — the refusal path did not
+    /// swallow the working one.
+    #[tokio::test]
+    async fn a_resolvable_komand_is_still_sent_rather_than_refused() {
+        let bench = Bench::new("resolves", &[
+            ("Generator", "33220A", serde_json::json!({
+                "model": "33220A",
+                "do": { "Do_Reset": { "scpi": "*RST" } }
+            })),
+        ]);
+        let repository = bench.repository();
+        let press = message("do", "Do_Reset", "33220A", serde_json::json!({}));
+        let (_, payload) = published("do", &repository, &press).await.expect("something on the bus");
+        let line: serde_json::Value = serde_json::from_str(&payload).unwrap();
+        assert_eq!(line["level"], "ok", "a command that resolved was narrated as a failure");
+        assert!(line["message"].as_str().unwrap_or_default().contains("*RST"));
+    }
+
+    /// The three refusals do not read the same, and none of them reads as the
+    /// others' cure. Pure, so it costs no socket.
+    #[test]
+    fn the_three_refusals_each_name_their_own_cure() {
+        let missing = vec!["amp".to_string(), "offset".to_string()];
+        let undeclared = refusal_line("SET", "Set_Gain", "N9340B", &Refusal::Undeclared);
+        let ambiguous = refusal_line("SET", "Set_Gain", "N9340B", &Refusal::Ambiguous);
+        let unfilled = refusal_line("RIG", "Rig_Sine", "33220A", &Refusal::Unfilled(&missing));
+
+        assert!(undeclared.contains("no command table in the repository declares it"));
+        assert!(ambiguous.contains("disagree on the SCPI"));
+        assert!(unfilled.contains("amp, offset"));
+        assert_ne!(undeclared, ambiguous);
+        for line in [&undeclared, &ambiguous, &unfilled] {
+            assert!(line.contains("refused"), "a refusal that does not say it refused: {line}");
+        }
+        // A panel stamped with no model must not be reported as a KOMAND bug.
+        let anonymous = refusal_line("NAB", "Nab_Reading", "", &Refusal::Undeclared);
+        assert!(anonymous.contains("no named model"), "{anonymous}");
+
+        // One missing placeholder is not "placeholders".
+        let one = vec!["amp".to_string()];
+        assert!(refusal_line("RIG", "Rig_Sine", "33220A", &Refusal::Unfilled(&one))
+                    .contains("placeholder still unfilled"));
     }
 }

@@ -32,7 +32,9 @@ pub async fn handle(client: &AsyncClient, config: &Config, msg: &IncomingMessage
     let template = match repo.get_scpi_form(target_model, &komand.command, config.prefer_short_scpi) {
         Some(t) => t,
         None => {
-            eprintln!("   ❌ [KOMAND RIG] Command '{}' not found in KOMAND repository for model '{}'!", komand.command, target_model);
+            // On the bus, not only on stderr — see verbs::refuse.
+            super::refuse(client, config, "RIG", &komand.command, target_model,
+                          super::classify_lookup_miss(repo, &komand.command)).await;
             return;
         }
     };
@@ -46,9 +48,11 @@ pub async fn handle(client: &AsyncClient, config: &Config, msg: &IncomingMessage
     scpi_command = match super::fill_placeholders(&scpi_command, msg, komand, &converted_val) {
         Ok(filled) => filled,
         Err(missing) => {
-            eprintln!("   ❌ [KOMAND RIG] '{}' needs {:?}, and the payload plus sibling Input widgets \
-                       supplied none of it — not sending a half-built command",
-                      komand.command, missing);
+            // RIG is the multi-argument verb, so this is the refusal it hits
+            // most, and the one the panel most needs named: the missing
+            // placeholder IS the sibling widget that did not arrive.
+            super::refuse(client, config, "RIG", &komand.command, target_model,
+                          super::Refusal::Unfilled(&missing)).await;
             return;
         }
     };

@@ -6,10 +6,12 @@
 //! constants substituted and nothing else, because `INST:NSEL <chan>;OUTP ON`
 //! still has to know which slot it is turning on.
 //!
-//! The only verb that narrates its own failure to the browser as an error: a DO
-//! produces no reading, so a command missing from the table is otherwise
-//! indistinguishable from one that worked. It fires no readback either — there
-//! is nothing to read back.
+//! It was the only verb that narrated its own failure to the browser as an
+//! error: a DO produces no reading, so a command missing from the table is
+//! otherwise indistinguishable from one that worked. All four verbs do it now,
+//! through `verbs::refuse`, and this one gave up its hand-written sentence to
+//! join them (PLAN-1045.01). It fires no readback either — there is nothing to
+//! read back.
 
 use rumqttc::AsyncClient;
 use crate::config::Config;
@@ -28,11 +30,13 @@ pub async fn handle(client: &AsyncClient, config: &Config, msg: &IncomingMessage
     let template = match repo.get_scpi_form(target_model, &komand.command, config.prefer_short_scpi) {
         Some(t) => t,
         None => {
-            eprintln!("   ❌ [KOMAND DO] Command '{}' not found in KOMAND repository for model '{}'!", komand.command, target_model);
             // Said out loud in the browser too: a button that silently does
-            // nothing is indistinguishable from one that worked.
-            super::narrate(client, config, "error",
-                format!("DO {} is not in {}'s command table — nothing sent", komand.command, target_model)).await;
+            // nothing is indistinguishable from one that worked. DO was the
+            // only verb doing this, and it wrote its own sentence — now it
+            // shares verbs::refuse with the other three, which also gets it
+            // the missing/ambiguous distinction it never made.
+            super::refuse(client, config, "DO", &komand.command, target_model,
+                          super::classify_lookup_miss(repo, &komand.command)).await;
             return;
         }
     };
