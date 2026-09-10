@@ -1,0 +1,301 @@
+{
+  "schemaVersion": 1,
+  "devices": [
+    {
+      "resource": "TCPIP::44.44.44.222::gpib7,10::INSTR",
+      "type": "Router",
+      "model": "3235",
+      "dev": 0,
+      "host": "44.44.44.222",
+      "serial": "3235A0099"
+    },
+    {
+      "resource": "NMOS::WBS::32ME-N::DEV1",
+      "type": "Router",
+      "model": "32ME_N",
+      "dev": 1,
+      "host": "WBS",
+      "serial": "32ME-N-1001"
+    },
+    {
+      "resource": "TCPIP::44.44.44.160::INSTR",
+      "type": "Generator",
+      "model": "33210A",
+      "dev": 0,
+      "host": "44.44.44.160",
+      "serial": "MY48000299"
+    },
+    {
+      "resource": "TCPIP::44.44.44.162::INSTR",
+      "type": "Generator",
+      "model": "33210A",
+      "dev": 0,
+      "host": "44.44.44.162",
+      "serial": "MY48000299"
+    },
+    {
+      "resource": "TCPIP::44.44.44.171::INSTR",
+      "type": "Generator",
+      "model": "33210A",
+      "dev": 0,
+      "host": "44.44.44.171",
+      "serial": "MY48000299"
+    },
+    {
+      "resource": "TCPIP::44.44.44.33::INSTR",
+      "type": "Generator",
+      "model": "33220A",
+      "dev": 0,
+      "host": "44.44.44.33",
+      "serial": "MY44044028"
+    },
+    {
+      "resource": "GPIB0::10::INSTR",
+      "type": "Generator",
+      "model": "33220A",
+      "dev": 1,
+      "host": "10",
+      "serial": "MY44005678"
+    },
+    {
+      "resource": "TCPIP::44.44.44.111::gpib7,11::INSTR",
+      "type": "DMM",
+      "model": "34401A",
+      "dev": 1,
+      "host": "44.44.44.111"
+    },
+    {
+      "resource": "TCPIP::44.44.44.111::gpib7,12::INSTR",
+      "type": "DMM",
+      "model": "34401A",
+      "dev": 2,
+      "host": "44.44.44.111"
+    },
+    {
+      "resource": "TCPIP::44.44.44.111::gpib7,13::INSTR",
+      "type": "DMM",
+      "model": "34401A",
+      "dev": 3,
+      "host": "44.44.44.111"
+    },
+    {
+      "resource": "TCPIP::44.44.44.111::gpib7,4::INSTR",
+      "type": "DMM",
+      "model": "34401A",
+      "dev": 0,
+      "host": "44.44.44.111"
+    },
+    {
+      "resource": "TCPIP::44.44.44.222::gpib7,1::INSTR",
+      "type": "DMM",
+      "model": "34401A",
+      "dev": 4,
+      "host": "44.44.44.222"
+    },
+    {
+      "resource": "TCPIP::44.44.44.222::gpib7,2::INSTR",
+      "type": "DMM",
+      "model": "34401A",
+      "dev": 5,
+      "host": "44.44.44.222"
+    },
+    {
+      "resource": "TCPIP::44.44.44.222::gpib7,3::INSTR",
+      "type": "DMM",
+      "model": "34401A",
+      "dev": 6,
+      "host": "44.44.44.222"
+    },
+    {
+      "resource": "TCPIP::44.44.44.222::gpib7,5::INSTR",
+      "type": "DMM",
+      "model": "34401A",
+      "dev": 7,
+      "host": "44.44.44.222"
+    },
+    {
+      "resource": "GPIB0::22::INSTR",
+      "type": "DMM",
+      "model": "34401A",
+      "dev": 9,
+      "host": "22",
+      "serial": "MY41001234"
+    },
+    {
+      "resource": "GPIB0::17::INSTR",
+      "type": "LCR",
+      "model": "4263A",
+      "dev": 1,
+      "host": "17",
+      "serial": "JP10002345"
+    },
+    {
+      "resource": "TCPIP::44.44.44.111::gpib7,6::INSTR",
+      "type": "Oscilloscope",
+      "model": "54641D",
+      "dev": 0,
+      "host": "44.44.44.111"
+    },
+    {
+      "resource": "TCPIP::44.44.44.222::gpib7,16::INSTR",
+      "type": "Oscilloscope",
+      "model": "54641D",
+      "dev": 1,
+      "host": "44.44.44.222",
+      "serial": "MY42000785"
+    },
+    {
+      "resource": "TCPIP::44.44.44.111::gpib7,22::INSTR",
+      "type": "Load",
+      "model": "6060B",
+      "dev": 0,
+      "host": "44.44.44.111"
+    },
+    {
+      "resource": "TCPIP::44.44.44.111::gpib7,23::INSTR",
+      "type": "Load",
+      "model": "6060B",
+      "dev": 1,
+      "host": "44.44.44.111"
+    },
+    {
+      "resource": "GPIB0::05::INSTR",
+      "type": "Load",
+      "model": "6060B",
+      "dev": 2,
+      "host": "05",
+      "serial": "US38001234"
+    },
+    {
+      "resource": "TCPIP::44.44.44.111::gpib7,30,0::INSTR",
+      "type": "Power",
+      "model": "66101A",
+      "dev": 0,
+      "host": "44.44.44.111"
+    },
+    {
+      "resource": "TCPIP::44.44.44.111::gpib7,30,1::INSTR",
+      "type": "Power",
+      "model": "66102A",
+      "dev": 0,
+      "host": "44.44.44.111"
+    },
+    {
+      "resource": "TCPIP::44.44.44.111::gpib7,30,2::INSTR",
+      "type": "Power",
+      "model": "66102A",
+      "dev": 1,
+      "host": "44.44.44.111"
+    },
+    {
+      "resource": "GPIB0::09::INSTR",
+      "type": "Power",
+      "model": "66102A",
+      "dev": 2,
+      "host": "09",
+      "serial": "US39009876"
+    },
+    {
+      "resource": "TCPIP::44.44.44.111::gpib7,30,3::INSTR",
+      "type": "Power",
+      "model": "66103A",
+      "dev": 0,
+      "host": "44.44.44.111"
+    },
+    {
+      "resource": "TCPIP::44.44.44.111::gpib7,30,4::INSTR",
+      "type": "Power",
+      "model": "66104A",
+      "dev": 0,
+      "host": "44.44.44.111"
+    },
+    {
+      "resource": "TCPIP::44.44.44.111::gpib7,30,5::INSTR",
+      "type": "Power",
+      "model": "66104A",
+      "dev": 1,
+      "host": "44.44.44.111"
+    },
+    {
+      "resource": "TCPIP::44.44.44.111::gpib7,30,6::INSTR",
+      "type": "Power",
+      "model": "66104A",
+      "dev": 2,
+      "host": "44.44.44.111"
+    },
+    {
+      "resource": "TCPIP::44.44.44.111::gpib7,30,7::INSTR",
+      "type": "Power",
+      "model": "66104A",
+      "dev": 3,
+      "host": "44.44.44.111"
+    },
+    {
+      "resource": "GPIB0::28::INSTR",
+      "type": "Distortion",
+      "model": "8903B",
+      "dev": 0,
+      "host": "28",
+      "serial": "2940A01234"
+    },
+    {
+      "resource": "TCPIP::44.44.44.153::INSTR",
+      "type": "Oscilloscope",
+      "model": "DS1104Z",
+      "dev": 0,
+      "host": "44.44.44.153"
+    },
+    {
+      "resource": "USB0::0x1AB1::0x04CE::INSTR",
+      "type": "Oscilloscope",
+      "model": "DS1104Z",
+      "dev": 1,
+      "host": "0x1AB1",
+      "serial": "DS1ZA00000001"
+    },
+    {
+      "resource": "TCPIP::44.44.44.66::INSTR",
+      "type": "Spectrum",
+      "model": "N9340B",
+      "dev": 0,
+      "host": "44.44.44.66",
+      "serial": "CN03480580"
+    },
+    {
+      "resource": "TCPIP0::192.168.1.188::INSTR",
+      "type": "Spectrum",
+      "model": "N9340B",
+      "dev": 1,
+      "host": "192.168.1.188",
+      "serial": "CN09004321"
+    },
+    {
+      "resource": "TCPIP::44.44.44.222::gpib7",
+      "type": "Unknown_Instrument",
+      "model": "Unknown",
+      "dev": 1,
+      "host": "44.44.44.222"
+    },
+    {
+      "resource": "ASRL/dev/ttyS0::INSTR",
+      "type": "Serial_Port",
+      "model": "ttyS0",
+      "dev": 0,
+      "host": "INSTR"
+    },
+    {
+      "resource": "ASRL/dev/ttyUSB0::INSTR",
+      "type": "Serial_Port",
+      "model": "ttyUSB0",
+      "dev": 0,
+      "host": "INSTR"
+    },
+    {
+      "resource": "",
+      "type": "Spectrum",
+      "model": "unknown",
+      "dev": 0,
+      "host": ""
+    }
+  ]
+}

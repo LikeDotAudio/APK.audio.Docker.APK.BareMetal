@@ -1,0 +1,205 @@
+{
+  "_comment": "GENERATED on every merge — not hand-edited, not tracked. `status` is contracts/tokens/state.json's vocabulary and nothing else. `detail`, when present, is probe_bench_addresses.py's own verdict for an `unknown` row -- advisory, absent whenever the probe could not run. `declared` is a row bench.json marks `addressable: false`: no transport claims its resource, so no sweep can ever answer for it and `unknown` there would be permanent. See bench.json's _comment, PLAN-947.01, PLAN-1025.01 and PLAN-2080.01.",
+  "devices": [
+    {
+      "resource": "TCPIP::44.44.44.222::gpib7,10::INSTR",
+      "status": "identified",
+      "checked": "2026-09-10T06:59:14.353526596+00:00"
+    },
+    {
+      "resource": "NMOS::WBS::32ME-N::DEV1",
+      "status": "identified",
+      "checked": "2026-09-10T06:59:14.353538088+00:00"
+    },
+    {
+      "resource": "TCPIP::44.44.44.160::INSTR",
+      "status": "identified",
+      "checked": "2026-09-10T06:59:14.353540352+00:00"
+    },
+    {
+      "resource": "TCPIP::44.44.44.162::INSTR",
+      "status": "identified",
+      "checked": "2026-09-10T06:59:14.353542456+00:00"
+    },
+    {
+      "resource": "TCPIP::44.44.44.171::INSTR",
+      "status": "identified",
+      "checked": "2026-09-10T06:59:14.353544550+00:00"
+    },
+    {
+      "resource": "TCPIP::44.44.44.33::INSTR",
+      "status": "identified",
+      "checked": "2026-09-10T06:59:14.353546814+00:00"
+    },
+    {
+      "resource": "GPIB0::10::INSTR",
+      "status": "identified",
+      "checked": "2026-09-10T06:59:14.353548717+00:00"
+    },
+    {
+      "resource": "TCPIP::44.44.44.111::gpib7,11::INSTR",
+      "status": "identified",
+      "checked": "2026-09-10T06:59:14.353550761+00:00"
+    },
+    {
+      "resource": "TCPIP::44.44.44.111::gpib7,12::INSTR",
+      "status": "identified",
+      "checked": "2026-09-10T06:59:14.353552695+00:00"
+    },
+    {
+      "resource": "TCPIP::44.44.44.111::gpib7,13::INSTR",
+      "status": "identified",
+      "checked": "2026-09-10T06:59:14.353554618+00:00"
+    },
+    {
+      "resource": "TCPIP::44.44.44.111::gpib7,4::INSTR",
+      "status": "identified",
+      "checked": "2026-09-10T06:59:14.353556602+00:00"
+    },
+    {
+      "resource": "TCPIP::44.44.44.222::gpib7,1::INSTR",
+      "status": "identified",
+      "checked": "2026-09-10T06:59:14.353558496+00:00"
+    },
+    {
+      "resource": "TCPIP::44.44.44.222::gpib7,2::INSTR",
+      "status": "identified",
+      "checked": "2026-09-10T06:59:14.353560489+00:00"
+    },
+    {
+      "resource": "TCPIP::44.44.44.222::gpib7,3::INSTR",
+      "status": "identified",
+      "checked": "2026-09-10T06:59:14.353562423+00:00"
+    },
+    {
+      "resource": "TCPIP::44.44.44.222::gpib7,5::INSTR",
+      "status": "identified",
+      "checked": "2026-09-10T06:59:14.353564296+00:00"
+    },
+    {
+      "resource": "GPIB0::22::INSTR",
+      "status": "identified",
+      "checked": "2026-09-10T06:59:14.353566190+00:00"
+    },
+    {
+      "resource": "GPIB0::17::INSTR",
+      "status": "identified",
+      "checked": "2026-09-10T06:59:14.353568134+00:00"
+    },
+    {
+      "resource": "TCPIP::44.44.44.111::gpib7,6::INSTR",
+      "status": "identified",
+      "checked": "2026-09-10T06:59:14.353573113+00:00"
+    },
+    {
+      "resource": "TCPIP::44.44.44.222::gpib7,16::INSTR",
+      "status": "identified",
+      "checked": "2026-09-10T06:59:14.353575167+00:00"
+    },
+    {
+      "resource": "TCPIP::44.44.44.111::gpib7,22::INSTR",
+      "status": "identified",
+      "checked": "2026-09-10T06:59:14.353577210+00:00"
+    },
+    {
+      "resource": "TCPIP::44.44.44.111::gpib7,23::INSTR",
+      "status": "identified",
+      "checked": "2026-09-10T06:59:14.353579164+00:00"
+    },
+    {
+      "resource": "GPIB0::05::INSTR",
+      "status": "identified",
+      "checked": "2026-09-10T06:59:14.353580998+00:00"
+    },
+    {
+      "resource": "TCPIP::44.44.44.111::gpib7,30,0::INSTR",
+      "status": "identified",
+      "checked": "2026-09-10T06:59:14.353582921+00:00"
+    },
+    {
+      "resource": "TCPIP::44.44.44.111::gpib7,30,1::INSTR",
+      "status": "identified",
+      "checked": "2026-09-10T06:59:14.353584955+00:00"
+    },
+    {
+      "resource": "TCPIP::44.44.44.111::gpib7,30,2::INSTR",
+      "status": "identified",
+      "checked": "2026-09-10T06:59:14.353587399+00:00"
+    },
+    {
+      "resource": "GPIB0::09::INSTR",
+      "status": "identified",
+      "checked": "2026-09-10T06:59:14.353589243+00:00"
+    },
+    {
+      "resource": "TCPIP::44.44.44.111::gpib7,30,3::INSTR",
+      "status": "identified",
+      "checked": "2026-09-10T06:59:14.353591096+00:00"
+    },
+    {
+      "resource": "TCPIP::44.44.44.111::gpib7,30,4::INSTR",
+      "status": "identified",
+      "checked": "2026-09-10T06:59:14.353593040+00:00"
+    },
+    {
+      "resource": "TCPIP::44.44.44.111::gpib7,30,5::INSTR",
+      "status": "identified",
+      "checked": "2026-09-10T06:59:14.353594944+00:00"
+    },
+    {
+      "resource": "TCPIP::44.44.44.111::gpib7,30,6::INSTR",
+      "status": "identified",
+      "checked": "2026-09-10T06:59:14.353596907+00:00"
+    },
+    {
+      "resource": "TCPIP::44.44.44.111::gpib7,30,7::INSTR",
+      "status": "identified",
+      "checked": "2026-09-10T06:59:14.353599362+00:00"
+    },
+    {
+      "resource": "GPIB0::28::INSTR",
+      "status": "identified",
+      "checked": "2026-09-10T06:59:14.353601145+00:00"
+    },
+    {
+      "resource": "TCPIP::44.44.44.153::INSTR",
+      "status": "identified",
+      "checked": "2026-09-10T06:59:14.353602979+00:00"
+    },
+    {
+      "resource": "USB0::0x1AB1::0x04CE::INSTR",
+      "status": "identified",
+      "checked": "2026-09-10T06:59:14.353604792+00:00"
+    },
+    {
+      "resource": "TCPIP::44.44.44.66::INSTR",
+      "status": "identified",
+      "checked": "2026-09-10T06:59:14.353606695+00:00"
+    },
+    {
+      "resource": "TCPIP0::192.168.1.188::INSTR",
+      "status": "identified",
+      "checked": "2026-09-10T06:59:14.353608609+00:00"
+    },
+    {
+      "resource": "TCPIP::44.44.44.222::gpib7",
+      "status": "identified",
+      "checked": "2026-09-10T06:59:14.353611124+00:00"
+    },
+    {
+      "resource": "ASRL/dev/ttyS0::INSTR",
+      "status": "identified",
+      "checked": "2026-09-10T06:59:14.353612957+00:00"
+    },
+    {
+      "resource": "ASRL/dev/ttyUSB0::INSTR",
+      "status": "identified",
+      "checked": "2026-09-10T06:59:14.353614961+00:00"
+    },
+    {
+      "resource": "",
+      "status": "identified",
+      "checked": "2026-09-10T06:59:14.353616915+00:00"
+    }
+  ]
+}

@@ -130,21 +130,34 @@ RUN cargo build --release \
 # `publish_protocol_configs` publishes zero configs and `/api/config` answers
 # 404 for all 22 crates, silently. Copying the whole ComProtocols tree into the
 # runtime image would carry ~20 MB of Rust source to say the same thing.
-# The second glob is the vendor crates, which sit two levels deeper —
-# `Vendors/Sony/Discovery:PlayStation/`. They were missed entirely until
-# 2026-09-06, so `/api/config` answered 404 for appletv, chromecast and
-# playstation while the Discovered tab happily showed their devices. Flattening
-# to the basename is correct rather than lossy: `module_topic` keys on the
-# folder's `<Kind><sep><token>` and the section that names it, so
-# `Discovery:PlayStation` resolves to `[playstation]` at either depth.
+# FOUND, NOT GLOBBED, BECAUSE THE CRATES SIT AT FOUR DIFFERENT DEPTHS. Two
+# fixed globs stood here — the node root and `Vendors/`*/*/ — and they staged 12
+# of the 31 crates that carry a config.ini. Everything under `Protocol/`,
+# `AUDIO/` and `CLOCK/` fell through: `/api/config` answered 404 for ember,
+# midi, osc, snmp, sql, visa, websocket, ptp, dante, milan and the rest, which
+# looks exactly like a crate that has no config rather than one that was never
+# copied. The globs were written when those crates were at the node root and
+# went stale when `backend/` dissolved on 2026-09-04.
+#
+# Flattening to the basename is correct rather than lossy: `module_topic` keys
+# on the folder's `<Kind><sep><token>` and the section that names it, so
+# `Discovery:PlayStation` resolves to `[playstation]` at any depth. All 31
+# basenames are distinct; a collision would silently overwrite, so keep them so.
+# `-exec sh -c`, not `find | while read`: /bin/sh here is dash, whose `read` has
+# no `-d`, and a `while` on the right of a pipe is a subshell that `set -e`
+# does not kill — the first attempt at this staged NOTHING and the stage still
+# exited 0. Hence also the count check: this block failing quietly is the whole
+# failure mode it exists to prevent.
 RUN set -eu; \
-    for crate in "/src/APK:DOCKERS/APK:BareMetal/SRC/"*/ "/src/APK:DOCKERS/APK:BareMetal/SRC/Vendors/"*/*/; do \
-      [ -f "${crate}config.ini" ] || continue; \
-      [ -f "${crate}Cargo.toml" ] || continue; \
-      staged="/staged/APK:DOCKERS/APK:BareMetal/$(basename "$crate")"; \
-      mkdir -p "$staged"; \
-      cp "${crate}config.ini" "$staged/config.ini"; \
-    done
+    find "/src/APK:DOCKERS/APK:BareMetal/SRC" -name config.ini -exec sh -c \
+      'crate=$(dirname "$1"); \
+       [ -f "$crate/Cargo.toml" ] || exit 0; \
+       staged="/staged/APK:DOCKERS/APK:BareMetal/$(basename "$crate")"; \
+       mkdir -p "$staged"; \
+       cp "$1" "$staged/config.ini"' _ {} \; ; \
+    staged_count=$(ls -1 "/staged/APK:DOCKERS/APK:BareMetal" | wc -l); \
+    echo "staged $staged_count crate configs"; \
+    [ "$staged_count" -ge 25 ] || { echo "too few — the layout moved again"; exit 1; }
 
 # ---------- runtime ----------
 FROM debian:bookworm-slim AS runtime
