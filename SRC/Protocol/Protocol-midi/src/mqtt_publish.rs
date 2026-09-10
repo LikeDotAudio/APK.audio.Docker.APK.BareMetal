@@ -7,6 +7,62 @@ use apkaudio_contracts::device_record::{
 use rumqttc::{Client, MqttOptions, QoS};
 use std::time::Duration;
 
+/// Every retained attribute topic the port at `index` owns, in publish order.
+///
+/// One place, so what is published and what is retracted cannot drift: a
+/// retraction that misses a leaf leaves a half-deleted device on the bus, which
+/// reads worse than the whole one.
+pub fn port_attribute_topics(base_topic: &str, is_input: bool, index: usize) -> Vec<String> {
+    let prefix = format!(
+        "{}/{}/Dev{}",
+        base_topic.trim_end_matches('/'),
+        if is_input { "Input" } else { "Output" },
+        index
+    );
+    vec![
+        format!("{prefix}/name"),
+        format!("{prefix}/type"),
+        format!("{prefix}/{}", if is_input { "Read" } else { "Write" }),
+    ]
+}
+
+/// The attribute topics to CLEAR when a port set shrinks, in publish order.
+///
+/// RETRACTION IS A ZERO-LENGTH RETAINED PAYLOAD, which is the MQTT way to
+/// delete a retained topic and the only one the Discovered table needs no code
+/// to understand — it reads `.../name` and a topic that is gone is a row that
+/// is gone. The `DeviceRecord` half answers the same question its own way, with
+/// `DeviceRecordStatus::Removed`, because a registry keeps history and a
+/// vanished row there would be a hole rather than a fact. PLAN-1100.01 step 1:
+/// the two halves DO want different answers, and these are they.
+///
+/// Indices only, never names: `Dev{n}` is enumeration order, so shrinking from
+/// two ports to one means `Dev1` no longer exists whatever it used to be
+/// called, and `Dev0` is republished with today's first port.
+pub fn retraction_topics(
+    base_topic: &str,
+    previous: (usize, usize),
+    current: (usize, usize),
+) -> Vec<String> {
+    let mut out = Vec::new();
+    for i in current.0..previous.0 {
+        out.extend(port_attribute_topics(base_topic, true, i));
+    }
+    for i in current.1..previous.1 {
+        out.extend(port_attribute_topics(base_topic, false, i));
+    }
+    out
+}
+
+/// The port names that were in `previous` and are not in `current`.
+///
+/// By NAME, not by index — this is the `DeviceRecord` half, which was always
+/// keyed on the name, so a port that merely moved from `Dev1` to `Dev0` has not
+/// gone anywhere and must not be reported as removed.
+pub fn vanished_ports<'a>(previous: &'a [String], current: &[String]) -> Vec<&'a String> {
+    previous.iter().filter(|n| !current.contains(n)).collect()
+}
+
 /// Publish the ports twice: as the retained attribute topics the Discovered
 /// table draws, and as one DeviceRecord each for the registry.
 ///
@@ -22,7 +78,28 @@ use std::time::Duration;
 /// after it would be renamed, and the registry would show the whole rack
 /// changing because one cable came out. The name is what ALSA reports and what
 /// a person recognises.
-pub fn publish_devices_mqtt(broker_ip: &str, port: u16, base_topic: &str, inputs: Vec<String>, outputs: Vec<String>) -> Result<(), String> {
+///
+/// THE INDEX IS RULED AS ENUMERATION ORDER AND IS KEPT HONEST BY REPUBLISHING,
+/// not by moving the attribute topics onto the port name. PLAN-1100.01 offered
+/// both; this is the one that leaves the Discovered table's topic shape alone.
+/// Every change republishes EVERY surviving port, so `Dev0` always carries
+/// whatever is first today, and every index the set no longer reaches is
+/// retracted — so a renumbering can never leave a stale index standing beside
+/// the ports that moved. The `DeviceRecord` half is unaffected: it was already
+/// keyed on the name.
+///
+/// `previous` is the port set this one is replacing, `None` on the first
+/// publish of a process. It is what makes retraction possible at all: a
+/// publisher handed only the new set cannot name what went away, which is why
+/// an unplugged keyboard stayed advertised for ever.
+pub fn publish_devices_mqtt(
+    broker_ip: &str,
+    port: u16,
+    base_topic: &str,
+    inputs: Vec<String>,
+    outputs: Vec<String>,
+    previous: Option<(Vec<String>, Vec<String>)>,
+) -> Result<(), String> {
     let mut mqttoptions = MqttOptions::new("apkaudio-midi-scanner", broker_ip, port);
     mqttoptions.set_keep_alive(Duration::from_secs(30));
     if let Some((username, password)) = apkaudio_contracts::broker_auth::credentials() {
@@ -53,23 +130,52 @@ pub fn publish_devices_mqtt(broker_ip: &str, port: u16, base_topic: &str, inputs
     // Publish Inputs
     for (i, name) in inputs.iter().enumerate() {
         println!("     ✅ Identified & Published Input: {}", name);
-        let topic_prefix = format!("{}/Input/Dev{}", base_topic.trim_end_matches('/'), i);
-        let _ = client.publish(format!("{}/name", topic_prefix), QoS::AtLeastOnce, true, name.as_bytes());
-        let _ = client.publish(format!("{}/type", topic_prefix), QoS::AtLeastOnce, true, "input".as_bytes());
-        let _ = client.publish(format!("{}/Read", topic_prefix), QoS::AtLeastOnce, true, "");
+        let topics = port_attribute_topics(base_topic, true, i);
+        let _ = client.publish(topics[0].clone(), QoS::AtLeastOnce, true, name.as_bytes());
+        let _ = client.publish(topics[1].clone(), QoS::AtLeastOnce, true, "input".as_bytes());
+        let _ = client.publish(topics[2].clone(), QoS::AtLeastOnce, true, "");
         count += 3;
-        publish_record(&client, &mut discovered, name, i, DeviceRecordExtraMidiDirection::Input, now_ms);
+        publish_record(&client, &mut discovered, name, i, DeviceRecordExtraMidiDirection::Input,
+                       DeviceRecordStatus::Identified, now_ms);
     }
 
     // Publish Outputs
     for (i, name) in outputs.iter().enumerate() {
         println!("     ✅ Identified & Published Output: {}", name);
-        let topic_prefix = format!("{}/Output/Dev{}", base_topic.trim_end_matches('/'), i);
-        let _ = client.publish(format!("{}/name", topic_prefix), QoS::AtLeastOnce, true, name.as_bytes());
-        let _ = client.publish(format!("{}/type", topic_prefix), QoS::AtLeastOnce, true, "output".as_bytes());
-        let _ = client.publish(format!("{}/Write", topic_prefix), QoS::AtLeastOnce, true, "");
+        let topics = port_attribute_topics(base_topic, false, i);
+        let _ = client.publish(topics[0].clone(), QoS::AtLeastOnce, true, name.as_bytes());
+        let _ = client.publish(topics[1].clone(), QoS::AtLeastOnce, true, "output".as_bytes());
+        let _ = client.publish(topics[2].clone(), QoS::AtLeastOnce, true, "");
         count += 3;
-        publish_record(&client, &mut discovered, name, i, DeviceRecordExtraMidiDirection::Output, now_ms);
+        publish_record(&client, &mut discovered, name, i, DeviceRecordExtraMidiDirection::Output,
+                       DeviceRecordStatus::Identified, now_ms);
+    }
+
+    // RETRACT WHAT WENT AWAY. Nothing in this crate ever did, so a keyboard in
+    // its case stayed advertised for as long as the broker kept its retained
+    // topics — which is for ever. PLAN-1100.01.
+    if let Some((prev_inputs, prev_outputs)) = previous {
+        for topic in retraction_topics(base_topic, (prev_inputs.len(), prev_outputs.len()),
+                                       (inputs.len(), outputs.len())) {
+            println!("     🧹 Retracted: {}", topic);
+            // Zero-length AND retained: an empty payload with `retain` clears
+            // the broker's copy. Sent without retain it would be an ordinary
+            // empty message and the stale one would still be there.
+            let _ = client.publish(topic, QoS::AtLeastOnce, true, Vec::new());
+            count += 1;
+        }
+        // The registry half, by NAME: a port that merely changed index has not
+        // gone anywhere.
+        for (i, name) in vanished_ports(&prev_inputs, &inputs).into_iter().enumerate() {
+            println!("     🧹 Removed from the registry: {}", name);
+            publish_record(&client, &mut discovered, name, i, DeviceRecordExtraMidiDirection::Input,
+                           DeviceRecordStatus::Removed, now_ms);
+        }
+        for (i, name) in vanished_ports(&prev_outputs, &outputs).into_iter().enumerate() {
+            println!("     🧹 Removed from the registry: {}", name);
+            publish_record(&client, &mut discovered, name, i, DeviceRecordExtraMidiDirection::Output,
+                           DeviceRecordStatus::Removed, now_ms);
+        }
     }
 
     println!("   📡 [MIDI AGENT] Published {} attributes to {}", count, base_topic);
@@ -92,6 +198,7 @@ fn publish_record(
     name: &str,
     port_index: usize,
     direction: DeviceRecordExtraMidiDirection,
+    status: DeviceRecordStatus,
     now_ms: i64,
 ) {
     let is_input = matches!(direction, DeviceRecordExtraMidiDirection::Input);
@@ -99,7 +206,7 @@ fn publish_record(
         .class(if is_input { "MIDI Source" } else { "MIDI Destination" })
         .made_by("-", name)
         .notes(if is_input { "MIDI input port" } else { "MIDI output port" })
-        .status(DeviceRecordStatus::Identified)
+        .status(status)
         .extra(DeviceRecordExtra {
             midi: Some(DeviceRecordExtraMidi {
                 direction,
@@ -118,5 +225,87 @@ fn publish_record(
         }
         Ok(None) => {}
         Err(e) => eprintln!("   ⚠️  [MIDI] {name} not published as a DeviceRecord: {e}"),
+    }
+}
+
+/// What a shrinking port set does to the retained topics — proved without a broker.
+///
+/// `publish_devices_mqtt` opens a real MQTT client and sleeps half a second to
+/// flush it, so what it publishes cannot be asserted here. The topic derivation
+/// and the retraction rule are therefore pure functions, and these are the
+/// tests of them. PLAN-1100.01.
+#[cfg(test)]
+mod retraction_tests {
+    use super::*;
+
+    const BASE: &str = "APK.audio/System/Protocols/midi/Device";
+
+    /// THE PLAN'S CLOSE CONDITION. Two ports, then one, and the topics the
+    /// vanished port owned are named for retraction rather than left standing.
+    #[test]
+    fn a_two_port_set_shrinking_to_one_retracts_everything_the_vanished_port_owned() {
+        let gone = retraction_topics(BASE, (2, 0), (1, 0));
+        assert_eq!(
+            gone,
+            vec![
+                format!("{BASE}/Input/Dev1/name"),
+                format!("{BASE}/Input/Dev1/type"),
+                format!("{BASE}/Input/Dev1/Read"),
+            ],
+            "the vanished port's topics were not all named: {gone:?}"
+        );
+        // Every leaf the publisher writes is a leaf the retraction clears —
+        // a half-deleted device reads worse than a whole stale one.
+        assert_eq!(gone, port_attribute_topics(BASE, true, 1));
+        // And the surviving port is not touched.
+        assert!(!gone.iter().any(|t| t.contains("Dev0")), "{gone:?}");
+    }
+
+    /// The case the orchestrator's callback used to return early on: everything
+    /// unplugged. Nothing to publish is not nothing to say.
+    #[test]
+    fn an_emptied_bench_retracts_every_port_it_used_to_advertise() {
+        let gone = retraction_topics(BASE, (1, 2), (0, 0));
+        assert_eq!(gone.len(), 9, "{gone:?}");
+        assert!(gone.contains(&format!("{BASE}/Input/Dev0/name")), "{gone:?}");
+        assert!(gone.contains(&format!("{BASE}/Output/Dev1/Write")), "{gone:?}");
+    }
+
+    /// A set that grew, or did not change, retracts nothing.
+    #[test]
+    fn a_growing_or_unchanged_set_retracts_nothing() {
+        assert!(retraction_topics(BASE, (1, 1), (3, 2)).is_empty());
+        assert!(retraction_topics(BASE, (2, 2), (2, 2)).is_empty());
+    }
+
+    /// An output's third leaf is `Write` and an input's is `Read`, and the
+    /// retraction knows the difference because it asks the same function the
+    /// publisher does.
+    #[test]
+    fn the_direction_decides_the_third_leaf_on_both_sides_of_the_publish() {
+        assert!(port_attribute_topics(BASE, true, 0)[2].ends_with("/Read"));
+        assert!(port_attribute_topics(BASE, false, 0)[2].ends_with("/Write"));
+        // A trailing slash on the base is absorbed, as the publisher always did.
+        assert_eq!(
+            port_attribute_topics("a/b/", true, 4)[0],
+            "a/b/Input/Dev4/name"
+        );
+    }
+
+    /// The registry half is keyed on the NAME, so a port that only moved index
+    /// has not gone anywhere.
+    ///
+    /// Unplug the first of two interfaces and what was `Dev1` becomes `Dev0`.
+    /// The attribute topics are retracted by index — `Dev1` is genuinely no
+    /// longer a thing — but the DeviceRecord for the surviving port must not be
+    /// stamped `removed` just because its index moved under it.
+    #[test]
+    fn a_port_that_only_changed_index_is_not_reported_as_removed() {
+        let previous = vec!["Keystation".to_string(), "Fireface".to_string()];
+        let current = vec!["Fireface".to_string()];
+        let gone = vanished_ports(&previous, &current);
+        assert_eq!(gone, vec![&"Keystation".to_string()], "{gone:?}");
+        // The attribute side still retracts an index, because Dev1 is gone.
+        assert_eq!(retraction_topics(BASE, (2, 0), (1, 0)).len(), 3);
     }
 }
