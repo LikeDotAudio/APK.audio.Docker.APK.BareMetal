@@ -111,6 +111,24 @@ pub const DEFAULT_CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
 /// timeout — while `Garage speaker` on build 1.68 failed in about two.
 pub const DEFAULT_STATUS_CEILING: Duration = Duration::from_secs(10);
 
+/// A ceiling for the restore session at the end of a [`chime`], and NOT the
+/// poll's — the two bound different amounts of work.
+///
+/// [`DEFAULT_STATUS_CEILING`] covers one round trip after a connect. A restore
+/// is up to four: `SET_VOLUME`, sometimes `SET_MUTED`, and the `GET_STATUS`
+/// that reads the level back, on top of the same connect. Giving it the poll's
+/// ten seconds would abandon a slow-but-answering device partway through
+/// putting the volume back, which is the one failure this crate has already
+/// made once for real.
+///
+/// Fifteen is under [`DEFAULT_CHIME_SETTLE`], so a restore cannot outlast the
+/// sound it follows, and far under the two-minute inheritance it replaces. The
+/// worst case it buys: a speaker wedged mid-restore is left at the chime's
+/// level, reported as [`RestoreOutcome::Stalled`], instead of parking a command
+/// thread for the length of a Linux connect timeout while saying nothing.
+/// PLAN-897.02.
+pub const DEFAULT_RESTORE_CEILING: Duration = Duration::from_secs(15);
+
 /// How loud a chime rings when the caller does not say.
 ///
 /// Not the level the device was found at: a bench speaker left at full scale
@@ -129,7 +147,22 @@ pub const DEFAULT_CHIME_LEVEL: f32 = 0.35;
 /// early exit available would be the blocking poll the module header measures
 /// as unsafe on a stalled device. The receiver's own reported duration does
 /// shorten the wait when it gave one, capped by this. Corrected against the
-/// code by PLAN-896.01; `PLAN-896.02` holds the early exit itself.
+/// code by PLAN-896.01.
+///
+/// AND THE EARLY EXIT IS REFUSED, NOT DEFERRED — PLAN-896.02, ruled 2026-09-10.
+/// The exit condition would be `now_playing.idle_reason` becoming `Some`, and
+/// the only way to see it is to ask the device while the sound plays. The
+/// module header above measures what that costs on the device that needs it
+/// most: a `Family Room speaker` handed a URL it could not open answered NONE of
+/// sixteen `GET_STATUS` requests over eight seconds, because it was inside the
+/// fetch's own TCP timeout and `rust_cast` exposes no socket a read timeout can
+/// be set on. A bounded worker thread could abandon that read, but the thread
+/// behind it stays wedged for as long as the device holds it, and the wait it
+/// would shorten is already bounded — by the receiver's own duration when it
+/// gives one and by this ceiling when it does not. Buying seconds off a chime
+/// with a thread that may never come back is the wrong trade, so the blind
+/// sleep is the contract rather than a placeholder for one. `chime_wait` below
+/// is the whole of the arithmetic and is testable on its own.
 ///
 /// It exists because the restore must happen even when the device never reports
 /// finishing — a stream that stalls must not leave the speaker parked at the
@@ -139,6 +172,29 @@ pub const DEFAULT_CHIME_SETTLE: Duration = Duration::from_secs(20);
 /// Added to a receiver-reported duration before the volume is put back, so the
 /// last note is not clipped by the restore.
 const CHIME_TAIL: Duration = Duration::from_millis(750);
+
+/// How long to hold the chime's level, given what the receiver said about the
+/// clip's length.
+///
+/// PULLED OUT OF `chime()` SO IT CAN BE ASSERTED — PLAN-896.02. It was four
+/// chained combinators inside a function that opens two sockets and sleeps, so
+/// the only way to check the arithmetic was to read it, and the arithmetic is
+/// the part with the edge cases: a receiver reporting `0.0`, `NaN`, `inf`, or a
+/// twelve-minute podcast where a doorbell was expected.
+///
+/// `None`, and any duration that is not a finite positive number, mean the
+/// receiver told us nothing usable — then the wait is `settle` outright. A
+/// usable duration gets [`CHIME_TAIL`] added so the restore does not clip the
+/// last note, and the result is capped by `settle` either way: a stream that
+/// never finishes must not park a speaker at the chime's level for the rest of
+/// the day, which is what `settle` exists for.
+fn chime_wait(duration_secs: Option<f32>, settle: Duration) -> Duration {
+    duration_secs
+        .filter(|d| d.is_finite() && *d > 0.0)
+        .map(|d| Duration::from_secs_f32(d) + CHIME_TAIL)
+        .unwrap_or(settle)
+        .min(settle)
+}
 
 /// How far a read-back level may sit from the one asked for and still count as
 /// restored. Devices quantise: asking for 0.71 and reading 0.70 is the device
@@ -793,17 +849,11 @@ pub fn chime(
 
     // --- no socket held while the sound plays ---
     if let Ok(loaded) = &outcome {
-        // The receiver's own duration when it has one, capped by `settle`;
-        // `settle` outright when it does not. Either way the wait is bounded:
-        // a stream that never finishes must not park a speaker at the chime's
-        // level for the rest of the day.
-        let wait = loaded
-            .duration_secs
-            .filter(|d| d.is_finite() && *d > 0.0)
-            .map(|d| Duration::from_secs_f32(d) + CHIME_TAIL)
-            .unwrap_or(settle)
-            .min(settle);
-        std::thread::sleep(wait);
+        // BLIND, AND THAT IS THE CONTRACT rather than a gap in one — see
+        // `DEFAULT_CHIME_SETTLE` for why the early exit was refused. The
+        // arithmetic lives in `chime_wait` so it can be tested without a
+        // speaker.
+        std::thread::sleep(chime_wait(loaded.duration_secs, settle));
     }
 
     // --- session two: put it back, and prove it went back ---
@@ -1272,6 +1322,65 @@ mod tests {
             std::thread::sleep(Duration::from_millis(5));
         }
         false
+    }
+
+    // --- how long the chime holds the level ------------------------------
+    //
+    // The arithmetic `chime()` used to inline. PLAN-896.02's close condition
+    // asks for exactly this: "a unit test over the pure part asserts the wait a
+    // chime of known duration produces", which could not be written while the
+    // computation lived inside a function that opens two sockets and sleeps.
+
+    /// A receiver that reports a length gets that length plus the tail, so the
+    /// restore does not clip the last note.
+    #[test]
+    fn a_reported_duration_becomes_that_duration_plus_the_tail() {
+        let settle = Duration::from_secs(20);
+        assert_eq!(
+            chime_wait(Some(2.0), settle),
+            Duration::from_secs(2) + CHIME_TAIL,
+        );
+    }
+
+    /// A receiver that reports nothing gets the ceiling, which is what the
+    /// ceiling is for.
+    #[test]
+    fn no_reported_duration_waits_the_whole_settle() {
+        let settle = Duration::from_secs(20);
+        assert_eq!(chime_wait(None, settle), settle);
+    }
+
+    /// AND THE CEILING IS A CEILING. A twelve-minute clip where a doorbell was
+    /// expected must not park the speaker at the chime's level for twelve
+    /// minutes; `settle` is what stops it, and the `+ CHIME_TAIL` must not push
+    /// a duration that only just fits back over the top either.
+    #[test]
+    fn a_long_clip_is_capped_by_the_settle_tail_included() {
+        let settle = Duration::from_secs(20);
+        assert_eq!(chime_wait(Some(720.0), settle), settle);
+        // 19.5s + 0.75s tail is 20.25s, which is over the ceiling.
+        assert_eq!(chime_wait(Some(19.5), settle), settle);
+        // 19.0s + 0.75s tail is 19.75s, which is not.
+        assert_eq!(
+            chime_wait(Some(19.0), settle),
+            Duration::from_secs_f32(19.0) + CHIME_TAIL,
+        );
+    }
+
+    /// A NUMBER THAT IS NOT A LENGTH IS NOT A LENGTH. `Duration::from_secs_f32`
+    /// panics on a negative or non-finite value, so the filter in front of it is
+    /// load-bearing rather than tidy: a receiver reporting `0.0`, `NaN` or `inf`
+    /// falls back to the ceiling instead of taking the process down.
+    #[test]
+    fn an_unusable_reported_duration_falls_back_to_the_settle() {
+        let settle = Duration::from_secs(20);
+        for reported in [0.0_f32, -1.0, f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+            assert_eq!(
+                chime_wait(Some(reported), settle),
+                settle,
+                "{reported} is not a clip length",
+            );
+        }
     }
 
     // --- the chime's outcome, asserted without a speaker ----------------
