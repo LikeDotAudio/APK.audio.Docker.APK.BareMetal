@@ -95,7 +95,7 @@ export type MidiChannel = (typeof MIDI_CHANNELS)[number]
  * `HID` and `MonitorProbes` are the two probe roots that are publishing right
  * now (`Monitor Probes/SpaceNavigator/spacenavigator_probe.py`, `Monitor
  * Probes/Linux Desktop Monitor/linux_desktop_monitor.py`,
- * `backend/Core/orchestrator/src/sys_monitor.rs:24`); `ESP32_Beskar2d2` and
+ * `Core/orchestrator/src/sys_monitor.rs:24`); `ESP32_Beskar2d2` and
  * `HAL_Fader` are the two entries in `MQTT Data base/mqtt_agent.py`'s MANAGERS
  * table, which publishes `{target}/config` RETAINED on every start.
  *

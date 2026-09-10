@@ -57,6 +57,11 @@ pub fn publish_protocol_configs(
     // below printed its own failure on every boot for a day while nothing on the
     // bench noticed, because a publisher that publishes nothing looks exactly
     // like a bench with nothing to publish.
+    //
+    // The dead level is quoted above ON PURPOSE -- it is what this paragraph is
+    // explaining, and a history that cannot name what it is about explains
+    // nothing. It stays counted by `check_baremetal_stale_paths.py`; declared
+    // here rather than exempted in the pattern. PLAN-861.02.
     let modules = crate::broker::module_dirs(root);
     if modules.is_empty() {
         println!(

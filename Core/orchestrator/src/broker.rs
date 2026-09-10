@@ -782,6 +782,15 @@ mod ini_reading_tests {
 
         // A folder with the right name and no crates in it loses to nothing --
         // there is no better candidate -- but it must not read as populated.
+        //
+        // THE PATH THE NEXT LINE BUILDS IS DEAD ON PURPOSE AND STAYS COUNTED.
+        // It is the dissolved level, constructed as a NEGATIVE FIXTURE: this
+        // assertion is the proof that a directory carrying the old shape and no
+        // crates does not satisfy `holds_a_module`. Repointing it at a live path
+        // would delete the test. `check_baremetal_stale_paths.py` counts it and is
+        // right to -- that ratchet must not judge whether a mention is a defect, so
+        // a mention kept on purpose is declared HERE, beside the code, and never
+        // exempted in `baremetal_module_facts.py:STALE_PATHS`. PLAN-861.02.
         let empty = scratch("node-dir-empty");
         std::fs::create_dir_all(empty.join("APK:BareMetal/backend/ComProtocols")).unwrap();
         assert!(!holds_a_module(&node_directory(&empty)));

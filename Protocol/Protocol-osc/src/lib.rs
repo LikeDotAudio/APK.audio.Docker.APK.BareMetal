@@ -4,7 +4,7 @@
 //! `OscEvent` whose `address` is the OSC address string exactly as it arrived.
 //!
 //! **That address is a wire contract, not a label.** The orchestrator's OSC
-//! bridge (`backend/Core/orchestrator/src/services/bridges.rs`) writes it
+//! bridge (`Core/orchestrator/src/services/bridges.rs`) writes it
 //! straight into an MQTT topic as `APK.audio/Protocol/GuiOsc/{address}`, so
 //! anything this crate puts in `address` a subscriber has to match on. The
 //! tests at the foot of this file pin that string, including the parts of it
@@ -200,7 +200,7 @@ mod tests {
         assert_eq!(events[0].address, "/mixer/1/fader");
 
         // And this is what the orchestrator's OSC bridge builds out of it, in
-        // `backend/Core/orchestrator/src/services/bridges.rs`. The doubled
+        // `Core/orchestrator/src/services/bridges.rs`. The doubled
         // slash is an empty MQTT topic level: legal, matched by `+`, and not
         // what anyone writing a subscription would guess.
         let topic = format!("APK.audio/Protocol/GuiOsc/{}", events[0].address);

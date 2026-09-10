@@ -1,6 +1,6 @@
 # Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 # MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
-# The one place `backend/Core`'s Python importers get `matrix_log` from.
+# The one place `Core/`'s Python importers get `matrix_log` from.
 #
 # Owns: resolving the logging call, and nothing else. It re-exports the real
 # `oaLogging.Methods.matrix_gate.matrix_log` when that package is importable and

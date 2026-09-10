@@ -1,5 +1,20 @@
 # PLAN-44.03 step 3 -- `db` disambiguated at all 36 sites.
 #
+# THE `path` COLUMN IS AS-OF THIS PASS AND IS NOT TO BE RESOLVED AGAINST TODAY'S
+# TREE. It is a record of where each reading was made, not a locator. NOT ONE of
+# the 28 distinct paths below resolves as written: every top-level tree gained an
+# `APK:DOCKERS/` prefix, the level under the node that eight rows name dissolved on
+# 2026-09-04, `rust.py` went with it, `MQTT Data base/` is `Storage:MQTT/`, the
+# spice engine is `Simulation:SPICE/`, and `oneScope` was removed from the
+# repository outright -- so one row has no destination to be repointed at and the
+# column cannot be made uniformly current at all. Repointing the subset that still
+# has a home would leave a table that is half then and half now, which is worse
+# than one that is honestly then. What is durable here is the READING -- old word,
+# new word, scope -- and a reading does not go stale when a directory moves.
+# `check_baremetal_stale_paths.py` counts these rows and is right to: it does not
+# judge whether a mention is a defect, and this declaration is the judgement,
+# recorded beside the data rather than hidden in the census pattern. PLAN-861.02.
+#
 # `db` is the ONE abbreviation in NAMING_GLOSSARY.md whose remedy is a reading
 # rather than a substitution: the linter's own message is "decibels or database
 # -- say which", because `db` in sample_analyzer and `db` in apkaudio-sql are

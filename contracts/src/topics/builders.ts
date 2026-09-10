@@ -224,7 +224,7 @@ export const Topics = {
   },
 
   /**
-   * Test-suite bus. Each `mod.rs` under APK:BareMetal/backend/Core/TestOrchestrator owns one
+   * Test-suite bus. Each `mod.rs` under APK:BareMetal/Core/TestOrchestrator owns one
    * `{suite}` via `topic_prefix()`; the panels under FrontEnd/Gui_Frames/2_Tests bind
    * to leaves below it. The suite name is NOT an enum here on purpose — a new
    * orchestrator module is the thing that mints one.
@@ -257,7 +257,8 @@ export const Topics = {
 
   /**
    * Importer bus: `APK.audio/System/DataMigration/{source}/{key}`. Producers are
-   * the `*_importer.rs` modules under APK:BareMetal/backend/Core/DataMigration plus the panel
+   * the `*_importer.rs` modules under APK:Softapps/DataMigration (extracted out of
+   * the Rust core by PLAN-603.01; `Core/Cargo.toml` still depends on them by path) plus the panel
    * widgets; the orchestrator subscribes `{source}` as a wildcard
    * (orchestrator/src/main.rs — `.../+/FilePath`), so the depth is fixed at two.
    */

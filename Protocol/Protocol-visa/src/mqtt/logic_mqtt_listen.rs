@@ -181,7 +181,7 @@ pub fn start_mqtt_daemon(broker_ip: String, port: u16, base_topic: String) -> Py
                 // Which one is the contract is UNSETTLED — PLAN-273.01. What is
                 // settled is the reachability: `start_mqtt_daemon` below is a
                 // `#[pyfunction]`, and its only caller anywhere is
-                // `Test/visa_tester.py:119`. `backend/Core/Cargo.toml:84` does
+                // `Test/visa_tester.py:119`. `Core/Cargo.toml:84` does
                 // enable the `python` feature, so this code is compiled into
                 // the shipped orchestrator — it is simply never entered from
                 // it. Correct payload shape, unreachable entry point.

@@ -20,7 +20,7 @@
 // reads this table and every Python import of `oaRustCore` and asserts they
 // still name the same modules.
 //
-// The nine modules that come from `backend/ComProtocols` — a DIFFERENT Cargo
+// The nine modules that come from the protocol crates under `Protocol/` — a DIFFERENT Cargo
 // workspace, on a different `check.sh` lane — carry a protocol-qualified Python
 // name (`osc_socket`, `ptp_parser`) where their Rust name is short. `sys.modules`
 // is process-wide and the bare alias lands in it: registering `socket` here

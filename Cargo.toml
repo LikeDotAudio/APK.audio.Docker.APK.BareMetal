@@ -1,11 +1,11 @@
 # Communication-protocol crates workspace.
 # Previously these were members of the repo-root workspace; that workspace was
-# moved into APK:BareMetal/backend/Core, and Cargo requires members to live below their root,
+# moved into APK:BareMetal/Core, and Cargo requires members to live below their root,
 # so the protocol crates now form their own sibling workspace here.
 #
 # apkaudio-komand is NOT here: it is not a wire protocol but the definition plane
 # that translates GUI intent into vendor SCPI, so it now stands as its own
-# back end at APK:BareMetal/backend/apkaudio-komand/ with its own workspace. Same rule as above —
+# back end at APK:BareMetal/APK:audio:komand/ with its own workspace. Same rule as above —
 # living outside this directory, it could not have stayed a member.
 # ── Which generation is the house style ────────────────────────────────────
 #

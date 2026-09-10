@@ -560,6 +560,10 @@ fn the_roster_keeps_a_bench_that_a_scan_missed() {
     // a module crate. The fixture used to build `APK:BareMetal/backend/Core`,
     // the level that dissolved on 2026-09-04 -- so it agreed with a resolver
     // that was answering with a path nothing was under.
+    // That sentence quotes the dead level DELIBERATELY -- it is the whole point
+    // of the sentence -- and stays counted by `check_baremetal_stale_paths.py`,
+    // declared here rather than exempted in the pattern. The fixture BELOW
+    // builds the live shape; do not repoint the two at each other. PLAN-861.02.
     std::fs::create_dir_all(temporary.join("APK:BareMetal/Protocol-mqtt")).unwrap();
     std::fs::write(temporary.join("APK:BareMetal/Protocol-mqtt/config.ini"), "[mqtt]\n").unwrap();
     std::fs::create_dir_all(temporary.join("APK:BareMetal/Core/Database")).unwrap();

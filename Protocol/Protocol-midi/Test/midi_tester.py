@@ -10,9 +10,11 @@ import os
 import time
 import argparse
 
-# Locate APK:BareMetal/backend/ (which holds the Core package with the compiled oaRustCore)
+# Locate APK:DOCKERS/APK:BareMetal/ (which holds the Core package with the compiled oaRustCore)
 # relative to this file rather than an absolute path. This file is
-# APK:BareMetal/backend/ComProtocols/apkaudio-midi/Test/, so APK:BareMetal/backend/ is three parents up.
+# APK:DOCKERS/APK:BareMetal/Protocol/Protocol-midi/Test/, so APK:DOCKERS/APK:BareMetal/ is three
+# parents up. PLAN-910.03 owns the rest of this comment -- the count is right today and the
+# `except ImportError: pass` below would not say so if it stopped being.
 from pathlib import Path as _Path
 sys.path.insert(0, str(_Path(__file__).resolve().parents[3]))
 try:

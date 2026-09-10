@@ -1,5 +1,6 @@
 # The KOMAND agent is its own back end — a standalone workspace, not a member of
-# APK:BareMetal/backend/ComProtocols. It is the definition plane (GUI intent -> vendor SCPI),
+# the protocol-crate workspace rooted at APK:BareMetal/Cargo.toml over Protocol/.
+# It is the definition plane (GUI intent -> vendor SCPI),
 # not a wire protocol, and Cargo requires members to live below their workspace
 # root, so moving it up here necessarily took it out of that workspace.
 [workspace]
