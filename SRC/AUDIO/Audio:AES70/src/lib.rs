@@ -1031,6 +1031,18 @@ mod tests {
     //!   is why that one frame is constructed rather than encoded.
     //! * `KEEPALIVE_*` were encoded by upstream's `KeepAlive.encode_to`.
     //!
+    //! **AND NOTHING SELECTS THIS CRATE WHEN THAT DEVICE FILE CHANGES.** The
+    //! three `RSP_*` arrays are a recording of `aes70_device.py`'s output, so
+    //! an edit to a field width there — the thing AES70-3 pins and the thing
+    //! these bytes encode — leaves the fixture answering, its own self-test
+    //! passing, and these three arrays a record of a device that no longer
+    //! exists. The lane that would have caught it was `check.sh comprotocols`
+    //! and `check.sh` was deleted on 2026-09-10, so the coupling is held by
+    //! prose on both sides: that file's docstring carries the other half and
+    //! names these three constants. Re-capture rather than hand-edit — a frame
+    //! edited to agree with this parser is the shared-codec bug it was captured
+    //! to avoid. PLAN-904.01.
+    //!
     //! No AES70 hardware answered any of this. DONE-PLAN-578.01 established
     //! that nothing on this bench speaks OCP.1, and the device above is the
     //! fixture it built. These frames are a spec-conformant bench, not a
