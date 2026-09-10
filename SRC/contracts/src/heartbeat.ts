@@ -59,8 +59,43 @@ export function beatIsFresh(ageMs: number): boolean {
 
 /**
  * H2 — the exact Last Will every connecting agent (and browser) registers.
- * `startedAt`/`lastBeat` are fixed at connect time; a delivered LWT means
- * "died no later than keepalive after lastBeat".
+ * `startedAt` AND `lastBeat` are both the CONNECT time, and a delivered LWT
+ * therefore means exactly one thing: this agent registered a will at
+ * `startedAt` and its connection to the broker is now gone. THERE IS NO UPPER
+ * BOUND ON WHEN IT DIED, and `lastBeat` on a Will must never be read as one.
+ *
+ * THE SENTENCE THAT USED TO STAND HERE WAS FALSE, and it was false in the same
+ * words in the Rust twin and quoted in a third place. It read: a delivered LWT
+ * means "died no later than one keepalive after `lastBeat`". A will is composed
+ * once, at CONNECT, and fired arbitrarily later — so an agent that connects at
+ * 09:00 and dies at 15:00 delivers a will stamped 09:00, and that sentence claims it
+ * died by 09:00:30. It was true only for an agent that died within one keepalive
+ * of connecting, which is the one case where the frozen stamp happens to still
+ * be current. PLAN-1096.01.
+ *
+ * WHAT DOES BOUND THE DEATH IS H3, NOT THIS DOCUMENT. The broker fires the will
+ * within one keepalive of the CONNECTION going quiet, so "recently disconnected"
+ * is knowable — from the arrival of the will, which is a fact about the
+ * subscriber's own clock and not a field in the payload. A reader wanting a time
+ * of death reads the age of the last live beat it saw, through `beatIsFresh`
+ * against `STALE_AFTER_MS`; a reader with no such beat (a fresh subscriber
+ * meeting only the retained will) knows the agent is gone and does not know
+ * when. `beatIsFresh` also happens to protect the naive reader here: a will's
+ * frozen `lastBeat` goes stale within 65 s of the connect time, so a consumer
+ * applying H3 stops believing the document almost immediately whatever `status`
+ * says — and on a will `status` is `offline` in any case.
+ *
+ * `lastBeat` IS STILL SET TO THE CONNECT TIME AND THE WIRE IS NOT CHANGING.
+ * The alternative considered was a deliberate sentinel, which would make the
+ * misreading impossible rather than merely documented; it was declined. The
+ * field is a REQUIRED `z.iso.datetime()` on `AgentHeartbeatSchema`, so a
+ * sentinel has to be a real timestamp, and three implementations plus three
+ * readers — `MqttProvider.jsx`, the shell's ledger and
+ * `agent_supervision.py` — parse it. Trading a documented frozen stamp for an
+ * undocumented fake one, across five files, to fix a field the corrected
+ * paragraph above now tells the reader not to use, is not the better half of
+ * that trade. If it is ever revisited it is a wire change and wants its own
+ * ruling, not a drive-by.
  *
  * `version` IS IN THE WILL, AND THE ARGUMENT AGAINST IT LOSES ON ONE FACT.
  * The objection was that a will is composed at CONNECT and delivered
