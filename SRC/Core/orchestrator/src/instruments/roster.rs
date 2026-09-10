@@ -124,7 +124,28 @@ fn probe_detail(root: &Path) -> HashMap<String, String> {
 /// resource THIS pass; `unknown` (kinda) otherwise. Not `offline`/`unresponsive`
 /// (dead): `ROSTER`'s own doc comment rules that a scan that misses a device is
 /// a fact about the scan, not a tested absence, and this merge is exactly that
-/// scan. A TESTED absence is `probe_bench_addresses.py`'s to state, and since
+/// scan.
+///
+/// EXCEPT FOR A ROW WITH NO ADDRESS AT ALL, which is `declared` (kinda) and is
+/// PLAN-2080.01. Eight rows of `bench.json` name a resource no transport claims
+/// -- two tape machines, a meter, the frame it sits in and four power resistors.
+/// Nothing can be ARPed, no port opened, no `*IDN?` sent, so the sweep will miss
+/// them on every pass for ever and `unknown` on them was permanent. That is the
+/// wrong word twice over: in this file `unknown` means GO AND LOOK, something
+/// changed, and beside a resistor it means nothing is wrong and nothing ever
+/// could be. Two rows one word apart meaning opposite things is what a column of
+/// nine identical `unknown`s cost an operator who had to know which eight to
+/// ignore. `declared` is state.json's existing amber for a claim nobody has
+/// checked, which is exactly what these are and all they will ever be, so no
+/// fourth word was minted and the vocabulary is asked nothing new.
+///
+/// THE ROSTER DECLARES IT; THIS READER ONLY OBEYS. `addressable: false` is a
+/// column of `bench.json`, not a prefix match on `ANALOG::`/`PASSIVE::` here --
+/// a rule hidden in a reader is not a record, and the prefix is not the rule
+/// anyway: `NMOS::WBS::32ME-N::DEV1` is no more VISA than these are and it is
+/// reachable at 44.44.44.164. Absent means addressable, so the other forty rows
+/// say nothing new. A row the SCAN appended cannot carry it: something answered
+/// to get there. A TESTED absence is `probe_bench_addresses.py`'s to state, and since
 /// PLAN-1025.01 its verdict rides along in `detail` where it can be had — but
 /// in the probe's vocabulary, in an advisory field, never promoted into
 /// `status`. The probe stays read-only and stays out of `check.sh`.
@@ -149,19 +170,33 @@ fn probe_detail(root: &Path) -> HashMap<String, String> {
 ///
 /// Only an `unknown` row gets one. An `identified` row was answered by a VISA
 /// transaction this pass, which is a stronger statement than any ARP result,
-/// and pinning a second verdict beside it could only ever disagree with it.
-fn write_state(root: &Path, out: &[Device], by_resource: &HashMap<String, Device>) {
+/// and pinning a second verdict beside it could only ever disagree with it --
+/// and a `declared` row has no address for the probe to have had an opinion
+/// about, so the probe's own vocabulary has no word for it either.
+fn write_state(
+    root: &Path,
+    out: &[Device],
+    by_resource: &HashMap<String, Device>,
+    unaddressable: &BTreeSet<String>,
+) {
     let detail = probe_detail(root);
     let devices: Vec<Value> = out
         .iter()
         .map(|d| {
             let identified = by_resource.contains_key(&d.resource);
+            let status = if identified {
+                "identified"
+            } else if unaddressable.contains(&d.resource) {
+                "declared"
+            } else {
+                "unknown"
+            };
             let mut row = json!({
                 "resource": d.resource,
-                "status": if identified { "identified" } else { "unknown" },
+                "status": status,
                 "checked": chrono::Utc::now().to_rfc3339(),
             });
-            if !identified {
+            if status == "unknown" {
                 if let Some(verdict) = detail.get(&d.resource) {
                     row["detail"] = json!(verdict);
                 }
@@ -175,7 +210,11 @@ fn write_state(root: &Path, out: &[Device], by_resource: &HashMap<String, Device
                      nothing else. `detail`, when present, is \
                      probe_bench_addresses.py's own verdict for an `unknown` \
                      row -- advisory, absent whenever the probe could not run. \
-                     See bench.json's _comment, PLAN-947.01 and PLAN-1025.01.",
+                     `declared` is a row bench.json marks `addressable: false`: \
+                     no transport claims its resource, so no sweep can ever \
+                     answer for it and `unknown` there would be permanent. \
+                     See bench.json's _comment, PLAN-947.01, PLAN-1025.01 and \
+                     PLAN-2080.01.",
         "devices": devices,
     });
     let path = state_path(root);
@@ -300,6 +339,9 @@ pub(super) fn merge_roster(root: &Path, found: &[Device]) -> Vec<Device> {
     // the index that identity already holds. A found device whose serial is
     // already on the bench takes THAT index rather than a fresh one.
     let mut held: HashMap<(String, String, String), u64> = HashMap::new();
+    // Resources `bench.json` says have no address at all. Filled from the roster
+    // rows below and read only by `write_state`.
+    let mut unaddressable: BTreeSet<String> = BTreeSet::new();
 
     for row in &rows {
         let (Some(resource), Some(dtype), Some(model)) = (
@@ -311,6 +353,13 @@ pub(super) fn merge_roster(root: &Path, found: &[Device]) -> Vec<Device> {
             continue;
         };
         listed.insert(resource.to_string());
+        // Declared UNREACHABLE by the record — PLAN-2080.01, and see
+        // `write_state`. Only `false` counts: a missing column and a `true` both
+        // mean an ordinary addressable row, so the forty that say nothing keep
+        // the behaviour they had.
+        if row.get("addressable").and_then(|v| v.as_bool()) == Some(false) {
+            unaddressable.insert(resource.to_string());
+        }
         let device = row.get("dev").and_then(|v| v.as_u64()).unwrap_or(0);
 
         // The instrument is the authority on what it IS; the roster is the
@@ -462,10 +511,10 @@ pub(super) fn merge_roster(root: &Path, found: &[Device]) -> Vec<Device> {
 
     if out.is_empty() {
         let fallback = found.to_vec();
-        write_state(root, &fallback, &by_resource);
+        write_state(root, &fallback, &by_resource, &unaddressable);
         return fallback;
     }
-    write_state(root, &out, &by_resource);
+    write_state(root, &out, &by_resource, &unaddressable);
     println!("[instrument-gui] roster: {} instrument(s) known, {} answered this scan",
              out.len(), found.len());
     out
