@@ -44,16 +44,14 @@
 //! open — exits 1, and it does so the way `trendnet-cli` does: `{"error": "…"}`
 //! on stderr.
 //!
-//! ONE PROCESS, ONE SWITCH. The inventory is not read here. Two switches are
+//! ONE PROCESS, ONE SWITCH — and `rig_up.sh` starts one per `trendnet` row in
+//! the inventory (PLAN-392.03), so two of these run side by side the day a
+//! second switch is racked. The inventory is not read here: two switches are
 //! two processes with two `--host` arguments, so an unreachable one cannot
 //! stall the other inside a shared loop and a supervisor can restart exactly
-//! the one that died. NOTHING ON THIS BENCH IS THAT SUPERVISOR YET —
-//! `agents.json` starts no per-switch agent and `rig_up.sh` starts no vendor
-//! binary, which is PLAN-392.01, carved against `netgear-agent` and true of
-//! this one the moment it existed. Until that plan closes, this runs from a
-//! shell or from compose and stops when the shell does.
+//! the one that died. Everything this process says therefore has to carry the
+//! host it is about — see the will below, and PLAN-959.02.
 
-use apkaudio_contracts::agent_state::{agent_topic, AgentReport, AGENT_LEAF_STATE};
 use apkaudio_contracts::topics::MQTT_DEFAULT_PORT;
 use apkaudio_trendnet::{mib, publish, snmp};
 use clap::Parser;
@@ -130,11 +128,23 @@ fn main() {
     if let Some((user, secret)) = apkaudio_contracts::broker_auth::credentials() {
         options.set_credentials(user, secret);
     }
-    // The will is the agent's own state and not the switch's: if this process
-    // dies, what stops being true is that anybody is asking. The switch's last
-    // known port table stays retained on purpose.
-    if let Ok(topic) = agent_topic(publish::PROTO, AGENT_LEAF_STATE) {
-        options.set_last_will(LastWill::new(topic, "unavailable", QoS::AtLeastOnce, true));
+    // THE WILL NAMES THIS SWITCH. It used to fire on
+    // `Protocols/trendnet/Agent/state`, which `agent_topic` builds with no host
+    // segment in it — so with two of these running, the first one to die
+    // announced the whole TRENDnet fleet `unavailable` while the others kept
+    // polling, and each tick's `detail` described whichever switch answered
+    // last. PLAN-959.01 measured exactly that race on three `netgear-agent`
+    // processes; this is the same move, before it can fire here.
+    //
+    // `Device/{host}/state` is where a switch that cannot be read already
+    // publishes `reachable: false`, so a will there says the same thing in the
+    // same shape, on a topic no sibling agent ever writes. The switch's other
+    // leaves stay retained: what stopped being true is that anybody is asking,
+    // not what the port table last said.
+    if let Ok(topic) = publish::device_topic(&cli.host, "state") {
+        let payload = publish::unreachable(&cli.host, now_ms(), "last will: agent process exited")
+            .to_string();
+        options.set_last_will(LastWill::new(topic, payload, QoS::AtLeastOnce, true));
     }
 
     let (client, mut connection) = Client::new(options, 32);
@@ -203,14 +213,12 @@ fn poll_once(client: &Client, host: &str, community: &str, timeout: Duration) {
         [("device", mib::device), ("ports", mib::ports)];
 
     let mut published: Vec<&str> = Vec::new();
-    let mut required_read = 0usize;
     let mut first_failure: Option<String> = None;
     for (leaf, read) in required {
         match read(&session) {
             Ok(body) => {
                 send(client, host, leaf, publish::envelope(host, leaf, at, body));
                 published.push(leaf);
-                required_read += 1;
             }
             Err(why) => {
                 eprintln!("⚠️  [TRENDNET] {host} {leaf}: {why}");
@@ -247,31 +255,22 @@ fn poll_once(client: &Client, host: &str, community: &str, timeout: Duration) {
         send(client, host, "state", publish::reachable(host, at, &published));
     }
 
-    // The agent's own account of itself, on the same leaves every other hunter
-    // uses, so `System/Protocols/+/Agent/+` sees this one too.
-    // COUNTED AGAINST THE REQUIRED READS, NOT AGAINST EVERYTHING PUBLISHED. A
-    // switch with no Q-BRIDGE-MIB answers both MIB-II reads and is `listening`;
-    // measuring against `published.len()` instead would report every such
-    // switch `partial` on every tick for as long as it is racked.
-    let detail = format!(
-        "{host}: {required_read} of {} required leaves, {} published",
-        required.len(),
-        published.len()
-    );
-    let report = if required_read == required.len() {
-        AgentReport::listening(publish::PROTO, &detail)
-    } else if published.is_empty() {
-        AgentReport::unavailable(publish::PROTO, &detail)
-    } else {
-        AgentReport::partial(publish::PROTO, &detail)
-    };
-    if let Ok(report) = report {
-        if let Ok(publications) = report.on([host]).publications() {
-            for (topic, payload, retain) in publications {
-                let _ = client.publish(topic, QoS::AtLeastOnce, retain, payload);
-            }
-        }
-    }
+    // NO `agent_state::AgentReport` HERE, and that is the same ruling as the
+    // will above (PLAN-959.02, following PLAN-959.01 on netgear). That shape is
+    // for ONE process reporting on its own host; these processes are one per
+    // remote switch and every one of them built the same hostless
+    // `Protocols/trendnet/Agent/*` topics, so their reports overwrote each
+    // other and `detail` described whichever switch polled last. `state` above
+    // already is this agent's liveness, host-scoped, for exactly this switch —
+    // and it distinguishes the three cases the report did: every required leaf
+    // read, some of them, or none.
+    //
+    // The count that fed that report is gone with it rather than left behind
+    // unread: `published` is what `state` carries and it names every leaf by
+    // name, so a reader can see which of the two required MIB-II reads answered
+    // without a tally beside it. The distinction the tally protected — a switch
+    // with no Q-BRIDGE-MIB is fully read, not partly read — survives because
+    // `vlans` is simply absent from that list rather than counted against it.
 }
 
 /// Retained, always — see `publish.rs`'s header for why. A topic that cannot be
@@ -283,5 +282,55 @@ fn send(client: &Client, host: &str, leaf: &str, payload: Value) {
             let _ = client.publish(topic, QoS::AtLeastOnce, true, payload.to_string());
         }
         Err(e) => eprintln!("❌ [TRENDNET] cannot address {host}/{leaf}: {e}"),
+    }
+}
+
+/// THE ONE THING THIS BINARY CAN BE ASKED WITHOUT A BROKER.
+///
+/// Everything above runs inside `main` against a live `Client`, so what a test
+/// can reach is the SOURCE — which is the honest instrument for this particular
+/// question anyway, because the defect was never a value, it was which function
+/// the will and the tick called. The lane that used to assert this shape
+/// (`check_trendnet_bus.py`) was deleted with `.apk.scripts/` on 2026-09-10 and
+/// nothing replaced it, so the assertion lives beside the code it holds.
+/// PLAN-959.02.
+#[cfg(test)]
+mod tests {
+    const AGENT_RS: &str = include_str!("agent.rs");
+
+    /// Every topic this process publishes carries the host it is about.
+    ///
+    /// `agent_state::agent_topic` builds `Protocols/trendnet/Agent/{leaf}`, with
+    /// no host segment anywhere in it. One process per switch, all building that
+    /// same string, is three processes overwriting one another's liveness — and
+    /// the first to die announcing the fleet `unavailable` while the rest keep
+    /// polling. PLAN-959.01 measured it on netgear; this keeps it from coming
+    /// back here.
+    #[test]
+    fn the_agent_says_nothing_on_a_topic_that_does_not_name_its_switch() {
+        // Comments stripped first: this file EXPLAINS the shape it removed, and
+        // a grep over the raw text would find the defect in the sentence saying
+        // it is gone.
+        // And the test module is cut off first, for the same reason: the three
+        // names it forbids are spelled in the array below, in this very file.
+        let (code, _mine) = AGENT_RS
+            .split_once("#[cfg(test)]")
+            .expect("this file carries exactly one test module");
+        let code: String = code
+            .lines()
+            .filter(|line| !line.trim_start().starts_with("//"))
+            .collect::<Vec<_>>()
+            .join("\n");
+
+        for hostless in ["agent_topic", "AgentReport", "AGENT_LEAF_STATE"] {
+            assert!(
+                !code.contains(hostless),
+                "{hostless} builds a topic with no host in it — see this test's header",
+            );
+        }
+        assert!(
+            code.contains("publish::device_topic(&cli.host, \"state\")"),
+            "the last will must fire on this switch's own state topic",
+        );
     }
 }
