@@ -24,6 +24,30 @@
 //! verb and says so, because guessing a host here would be inventing an
 //! answer nobody decided.
 //!
+//! ## The port is 8767, and the server is a container — PLAN-895.01
+//!
+//! **The number.** `8767` is the port a Cast device is expected to fetch a chime
+//! from on this bench. It was an argument that happened to work on one machine
+//! and is now written down, because the alternative is an operator and a
+//! firewall rule guessing separately. Nothing here binds it — this agent is a
+//! Cast controller, not a web server — so it is a declaration for whoever serves
+//! the file and whoever writes the rule, and those are the two readers who have
+//! to agree.
+//!
+//! **The shape that works, and why the obvious one does not.** Serve the chime
+//! from a container with a published port, not from a process bound on the
+//! host. The host runs `ufw` with `DEFAULT_INPUT_POLICY="DROP"` and no media
+//! rule; Docker's DNAT sits AHEAD of ufw's INPUT chain, so a published port is
+//! reachable from the device and a host-bound one is not. Measured 2026-09-07:
+//! a range-capable server on `0.0.0.0:8767` answered `200` and `206` to a curl
+//! from the host, and the speaker's four attempts appear in `/var/log/ufw.log`
+//! as `DPT=8767` drops. **Every layer said yes except the one nobody asked.**
+//!
+//! A host-bound server is legal if somebody adds the `ufw` rule for `8767`,
+//! scoped to the bench `/16` rather than to the world. That is a `sudo` change
+//! to this host's security posture and belongs to whoever owns it; it is not in
+//! this repository and this paragraph is not a claim that it has been made.
+//!
 //! # Shape
 //!
 //! One thread per device, because [`session`](apkaudio_google_cast::session)
@@ -122,7 +146,14 @@ fn main() {
     println!("   state   {TOPIC_ROOT}/<device>/<field>");
     println!("   command {TOPIC_ROOT}/<device>/cmd/<verb>");
     match config.chime_url.as_deref() {
-        Some(url) => println!("   chime   {url}"),
+        // SAID EVERY TIME, BECAUSE THE GUARD CANNOT CHECK THE THING THAT FAILS.
+        // See `refuse_chime_url`: a URL that passes has been proved to be not
+        // obviously this machine, and nothing more.
+        Some(url) => println!(
+            "   chime   {url}\n           NOT VERIFIED — only the device can prove it can fetch \
+             this. If a chime is silent with no error, check the SERVING host's firewall \
+             before the URL: an inbound DROP policy answers nothing and logs nothing here."
+        ),
         None => println!("   chime   not configured — cmd/chime will be refused"),
     }
 
@@ -504,13 +535,8 @@ fn parse_args() -> Result<Config, String> {
                 config.rediscover = Duration::from_secs_f32(secs.max(5.0));
             }
             "--chime-url" => {
-                // A cast device fetches this itself. A loopback address here is
-                // the device's own loopback, which is never this machine, and
-                // the failure would be a silent "nothing happened".
-                if value.starts_with("file:") || value.contains("//127.0.0.1") || value.contains("//localhost") {
-                    return Err(format!(
-                        "--chime-url {value:?} names this machine; a Cast device fetches the URL itself and must be able to reach the host"
-                    ));
+                if let Some(refusal) = refuse_chime_url(value) {
+                    return Err(refusal);
                 }
                 config.chime_url = Some(value.to_string())
             }
@@ -526,4 +552,81 @@ fn parse_args() -> Result<Config, String> {
         i += 2;
     }
     Ok(config)
+}
+
+/// Why a `--chime-url` is refused before the device ever sees it — or `None`.
+///
+/// **WHAT THIS CAN PROVE AND WHAT IT CANNOT, because the difference cost a bench
+/// session.** A Cast device fetches this URL itself, from its own place on the
+/// network. This process can only look at the string: it refuses the spellings
+/// that name THIS machine to itself, because the device would resolve them to
+/// its own loopback and the failure is a silent "nothing happened".
+///
+/// IT CANNOT PROVE THE URL IS REACHABLE, and it must not read as though it had.
+/// `PLAN-895.01` measured the case that gets through: a range-capable server on
+/// this host's own LAN address answered `200` and `206` to a curl from the host,
+/// passed a guard that only knew the word `localhost`, and the speaker's four
+/// attempts landed in `/var/log/ufw.log` as `DPT=8767` drops. Every layer said
+/// yes except the one nobody asked. The honest check would be a fetch from an
+/// OFF-HOST source address, which a process on the host cannot perform on its
+/// own behalf — so the startup banner says NOT VERIFIED rather than this
+/// function pretending, and names the firewall as the first place to look.
+///
+/// The loopback set is the whole `127.0.0.0/8`, not one address: `127.0.0.1`
+/// was the only spelling refused, and `127.0.1.1` is what a Debian host puts in
+/// its own `/etc/hosts`.
+fn refuse_chime_url(value: &str) -> Option<String> {
+    let names_this_machine = value.starts_with("file:")
+        || value.contains("//127.")
+        || value.contains("//localhost")
+        || value.contains("//[::1]")
+        || value.contains("//0.0.0.0");
+    names_this_machine.then(|| {
+        format!(
+            "--chime-url {value:?} names this machine; a Cast device fetches the URL itself \
+             and must be able to reach the host"
+        )
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The spellings that resolve to the DEVICE's own loopback rather than to
+    /// this host, which is the one failure a string can be checked for.
+    #[test]
+    fn a_url_naming_this_machine_is_refused() {
+        for url in [
+            "file:///tmp/chime.wav",
+            "http://127.0.0.1:8767/chime.wav",
+            // The address a Debian host writes into its own /etc/hosts, and the
+            // one the previous guard let through.
+            "http://127.0.1.1:8767/chime.wav",
+            "http://localhost:8767/chime.wav",
+            "http://[::1]:8767/chime.wav",
+            "http://0.0.0.0:8767/chime.wav",
+        ] {
+            assert!(refuse_chime_url(url).is_some(), "{url} should be refused");
+        }
+    }
+
+    /// AND THE ONE THAT PASSES IS NOT THEREBY PROVED TO WORK. This is the exact
+    /// URL PLAN-895.01 measured being dropped by the host firewall: it passes
+    /// here, correctly, because nothing in this process can tell. The banner is
+    /// what carries that caveat, not this function.
+    #[test]
+    fn a_lan_url_passes_and_that_is_not_a_guarantee() {
+        assert!(refuse_chime_url("http://44.44.44.156:8767/chime.wav").is_none());
+        assert!(refuse_chime_url("https://apk.audio/chime.wav").is_none());
+    }
+
+    /// A refusal names the URL it refused. A guard that says only "bad url"
+    /// sends an operator to read the agent instead of their own command line.
+    #[test]
+    fn a_refusal_quotes_the_url_it_refused() {
+        let refusal = refuse_chime_url("http://localhost/x.wav").expect("refused");
+        assert!(refusal.contains("http://localhost/x.wav"), "{refusal}");
+        assert!(refusal.contains("fetches the URL itself"), "{refusal}");
+    }
 }
