@@ -186,8 +186,8 @@ fn main() {
 
 /// One login, four reads, five retained publishes.
 ///
-/// A read that fails does NOT abort the tick: a switch that answers `ports` and
-/// refuses `poe` is a switch with a licensing difference, not a dead one, and
+/// A read that fails does NOT abort the tick: a switch that answers
+/// `ports-vendor` and refuses `poe` is a switch with a licensing difference, not a dead one, and
 /// dropping the three good tables because of the fourth is how a display goes
 /// blank for a reason nobody can see. The failures land in `state`.
 fn poll_once(client: &Client, host: &str, username: &str, password: &str) {
@@ -204,7 +204,10 @@ fn poll_once(client: &Client, host: &str, username: &str, password: &str) {
 
     let reads: [(&str, &str); 4] = [
         ("device", "/api/v1/device_info"),
-        ("ports", PORT_STATUS),
+        // `ports-vendor`, not `ports`: this crate republishes the M4350's body
+        // verbatim, and `ports` is the leaf name reserved for the decoded row
+        // described in `230_📐📡🤝 Standards and Protocols/SWITCH_PORTS_ROW.md`.
+        ("ports-vendor", PORT_STATUS),
         ("poe", "/api/v1/swcfg_poe"),
         ("neighbors", NEIGHBORS),
     ];

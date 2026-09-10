@@ -63,10 +63,10 @@ pub fn self_test(depth: Depth) -> Report {
         "a_device_topic_builds_for_a_dotted_host",
         Depth::Own,
         "192.168.1.2 does not become five topic levels",
-        match crate::publish::device_topic("192.168.1.2", "ports") {
+        match crate::publish::device_topic("192.168.1.2", "ports-vendor") {
             Ok(topic) => {
                 let topic: String = topic;
-                if topic.ends_with("/ports") && topic.matches('/').count() == 6 {
+                if topic.ends_with("/ports-vendor") && topic.matches('/').count() == 6 {
                     Ok(())
                 } else {
                     Err(format!("built {topic}"))

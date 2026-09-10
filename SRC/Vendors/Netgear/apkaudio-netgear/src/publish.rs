@@ -50,9 +50,20 @@ pub const DEVICE_HEAD: &str = "Device";
 ///
 /// A CLOSED set, in publication order. `state` is first deliberately: it is the
 /// only leaf that can be published when the switch is unreachable, and a reader
-/// that finds `ports` without `state` beside it has been told a port table with
-/// no idea how old it is.
-pub const LEAVES: [&str; 5] = ["state", "device", "ports", "poe", "neighbors"];
+/// that finds `ports-vendor` without `state` beside it has been told a port
+/// table with no idea how old it is.
+///
+/// `ports-vendor` IS SPELLED THAT WAY BECAUSE THIS CRATE DOES NOT DECODE. See
+/// `230_📐📡🤝 Standards and Protocols/SWITCH_PORTS_ROW.md`: a leaf named `ports`
+/// promises the decoded row `apkaudio-trendnet` builds out of MIB-II, where
+/// every key is a name this repository chose. What goes out here is the
+/// M4350's own body, whose keys NETGEAR chose and whose firmware may respell
+/// them without saying so, and two crates answering the same question in the
+/// same topic position with different words is the fault PLAN-759.01 named. The
+/// `-vendor` suffix is the whole of the promise: pass-through, read at your own
+/// risk. `device`, `poe` and `neighbors` are pass-throughs too and are NOT yet
+/// renamed — that document says so out loud rather than leaving it implied.
+pub const LEAVES: [&str; 5] = ["state", "device", "ports-vendor", "poe", "neighbors"];
 
 /// `APK.audio/System/Protocols/netgear/Device/{host}/{leaf}`.
 ///
@@ -91,8 +102,8 @@ pub fn envelope(host: &str, leaf: &str, at_ms: i64, data: Value) -> Value {
 }
 
 /// What the agent says about one switch when it could not log in. Published to
-/// the `state` leaf so a stale `ports` table is never the newest thing on the
-/// bus about a switch that has gone away.
+/// the `state` leaf so a stale `ports-vendor` table is never the newest thing on
+/// the bus about a switch that has gone away.
 pub fn unreachable(host: &str, at_ms: i64, why: &str) -> Value {
     json!({
         "host": host,
@@ -128,15 +139,15 @@ mod tests {
     /// does have to be declared and step 1 of that plan is back.
     #[test]
     fn parses_as_the_protocols_family() {
-        let topic = device_topic("10.201.100.164", "ports").unwrap();
+        let topic = device_topic("10.201.100.164", "ports-vendor").unwrap();
         assert_eq!(
             topic,
-            "APK.audio/System/Protocols/netgear/Device/10_201_100_164/ports"
+            "APK.audio/System/Protocols/netgear/Device/10_201_100_164/ports-vendor"
         );
         match parse(&topic) {
             ParsedTopic::Protocols { proto, path } => {
                 assert_eq!(proto, "netgear");
-                assert_eq!(path, vec!["Device", "10_201_100_164", "ports"]);
+                assert_eq!(path, vec!["Device", "10_201_100_164", "ports-vendor"]);
             }
             other => panic!("{topic} parsed as {other:?}, not the Protocols family"),
         }
@@ -179,7 +190,7 @@ mod tests {
     #[test]
     fn the_envelope_carries_the_body_unmodified() {
         let body = json!({ "resp": { "respCode": 0 }, "portStatus": [1, 2, 3] });
-        let wrapped = envelope("10.0.0.1", "ports", 1_757_000_000_000, body.clone());
+        let wrapped = envelope("10.0.0.1", "ports-vendor", 1_757_000_000_000, body.clone());
         assert_eq!(wrapped["data"], body);
         assert_eq!(wrapped["host"], "10.0.0.1");
         assert_eq!(wrapped["atMs"], 1_757_000_000_000i64);
@@ -191,5 +202,14 @@ mod tests {
             device_wildcard(),
             "APK.audio/System/Protocols/netgear/Device/+/+"
         );
+    }
+
+    /// The ruling in `SWITCH_PORTS_ROW.md` as a test rather than as prose: this
+    /// crate passes a vendor body through untouched, so it must not take the
+    /// leaf name that promises a decoded row.
+    #[test]
+    fn the_pass_through_leaf_does_not_claim_the_decoded_name() {
+        assert!(!LEAVES.contains(&"ports"), "{LEAVES:?}");
+        assert!(LEAVES.contains(&"ports-vendor"), "{LEAVES:?}");
     }
 }

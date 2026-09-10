@@ -8,6 +8,16 @@
 //! translation of the small integers SNMP answers with -- `ifOperStatus` 1 --
 //! into the words a display can render -- `"up"`.
 //!
+//! `ports` IS A CONTRACT WITH THE OTHER SWITCH AGENTS, NOT A LOCAL SHAPE.
+//! `230_📐📡🤝 Standards and Protocols/SWITCH_PORTS_ROW.md` is the ruling: a leaf
+//! named `ports` under `APK.audio/System/Protocols/{proto}/Device/{host}/`
+//! promises the decoded row `COLUMNS` below defines, where every key is a name
+//! this repository chose and this header defends. This crate is the one that
+//! conforms. `apkaudio-netgear` republishes an M4350's own JSON untouched and
+//! therefore publishes `ports-vendor` instead -- PLAN-759.01 found the two
+//! sharing the name and having nothing else in common. Widening or respelling a
+//! key here changes that document too; the two are one contract in two places.
+//!
 //! EVERY OID HERE IS A STANDARD MIB, AND NOTHING VENDOR-PRIVATE IS ASKED FOR.
 //! That is a decision rather than an omission: an OID under
 //! `1.3.6.1.4.1.<enterprise>` is a promise about one firmware's private tree,
