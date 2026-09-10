@@ -234,15 +234,38 @@ pub(crate) fn set_scan_state(client: &rumqttc::Client, state: &str) {
 pub(crate) fn scan_log(client: &rumqttc::Client, level: &str, message: impl AsRef<str>) {
     let message = message.as_ref();
     println!("   📡 [VISA SCAN] {message}");
-    let payload = serde_json::json!({
-        "level": level,       // "info" | "ok" | "warn" | "error"
-        "message": message,
-        "ts": std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_secs())
-            .unwrap_or(0),
-    })
-    .to_string();
+    let ts = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    // THE LEVEL IS A CONTRACT NOW, AND FOR ITS WHOLE LIFE IT WAS A COMMENT.
+    //
+    // This used to be a `serde_json::json!` literal whose only declaration of
+    // the level vocabulary was a trailing `// "info" | "ok" | "warn" | "error"`
+    // on the field. `ok` is in that comment, on the wire, and toned green by
+    // two front-end files -- and it was in NO vocabulary the contracts package
+    // exported, because `LOG_LEVELS` judges a topic SEGMENT of the `System/Log`
+    // family and this level rides in a PAYLOAD. So nothing anywhere could have
+    // caught a typo here. `apkaudio_contracts::scan_log_line` is that
+    // vocabulary, generated from the same zod schema the front end's shape
+    // comes from. PLAN-1040.01.
+    let line = match apkaudio_contracts::scan_log_line::line(level, message, ts) {
+        Ok(line) => line,
+        Err(fault) => {
+            // A refusal must not cost the sentence: this is live-event
+            // narration a human is watching, and losing the line entirely is a
+            // worse outcome than toning it neutrally. Say what was wrong in the
+            // container log -- the one reader that can act on it -- and send
+            // the line as `info`, which is what every consumer already falls
+            // back to for a level it cannot tone.
+            eprintln!("   ⚠️  [VISA SCAN] {fault}");
+            match apkaudio_contracts::scan_log_line::line("info", message, ts) {
+                Ok(line) => line,
+                Err(_) => return, // an empty message; there is nothing to narrate
+            }
+        }
+    };
+    let Ok(payload) = serde_json::to_string(&line) else { return };
     // QoS 0, non-retained: dropping a narration line under load is preferable to
     // slowing the scan down for it.
     let _ = client.publish(SCAN_LOG_TOPIC, rumqttc::QoS::AtMostOnce, false, payload.into_bytes());

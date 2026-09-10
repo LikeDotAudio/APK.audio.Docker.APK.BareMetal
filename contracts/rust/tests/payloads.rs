@@ -7,6 +7,7 @@
 use apkaudio_contracts::agent_counters::{rates_between, AgentCounters, Sampler};
 use apkaudio_contracts::device_record::{map_v40_visa_record, DeviceRecord, LegacyVisaRecordV0};
 use apkaudio_contracts::heartbeat::{AgentHeartbeat, LegacyFailoverHeartbeatV0};
+use apkaudio_contracts::scan_log_line::ScanLogLine;
 use apkaudio_contracts::{identity, time};
 use serde_json::Value;
 use std::fs;
@@ -273,4 +274,23 @@ fn iso_round_trips_through_unix_ms() {
     // Not ISO-8601 at large: an offset other than Z is refused, not read as UTC.
     assert_eq!(time::unix_ms_from_iso("2026-08-29T14:00:00+02:00"), None);
     assert_eq!(time::unix_ms_from_iso("yesterday"), None);
+}
+
+/// The scan narration line. Its `level` is the field PLAN-1040.01 found riding
+/// in a payload with no vocabulary anywhere — the topic grammar's `LOG_LEVELS`
+/// judges a topic SEGMENT of a different family and never looked at it. These
+/// two tests are the generated Rust reader held to the same corpus the zod
+/// reader is, so a level added on one side fails the other side's CI.
+#[test]
+fn scan_log_line_valid() {
+    for (name, json) in docs_in("ScanLogLine/valid") {
+        serde_json::from_str::<ScanLogLine>(&json).unwrap_or_else(|e| panic!("{name}: {e}"));
+    }
+}
+
+#[test]
+fn scan_log_line_invalid() {
+    for (name, json) in docs_in("ScanLogLine/invalid") {
+        assert!(serde_json::from_str::<ScanLogLine>(&json).is_err(), "{name} should fail");
+    }
 }

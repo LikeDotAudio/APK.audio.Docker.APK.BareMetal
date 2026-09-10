@@ -52,6 +52,12 @@ pub mod heartbeat;
 
 pub mod agent_counters;
 
+/// The scan narration line, and the level vocabulary that is NOT `LOG_LEVELS`.
+/// Here rather than in the orchestrator because the producer spells the level
+/// as a `&str` and two front-end files tone on it, and until PLAN-1040.01 the
+/// only declaration of the set anywhere was a comment on the line that wrote it.
+pub mod scan_log_line;
+
 /// The `Agent/state` topic every protocol hunter reports itself on. Here for
 /// the same reason `broker_auth` is: it was a convention held privately by two
 /// crates out of twenty-three, and a convention is what the third crate
