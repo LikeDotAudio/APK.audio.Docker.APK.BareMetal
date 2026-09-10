@@ -621,6 +621,121 @@ fn the_roster_keeps_a_bench_that_a_scan_missed() {
 }
 
 #[test]
+fn the_route_table_becomes_the_networks_this_host_is_on() {
+    // A fixture `/proc/net/route`, byte-for-byte as the kernel prints it on a
+    // little-endian host: the address fields are network byte order read back
+    // as a native word, so `00002C2C` is 44.44.0.0. A build host's real table
+    // says nothing about the bench, which is why the parse is split out.
+    const TABLE: &str = concat!(
+        "Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\tMask\t\tMTU\tWindow\tIRTT\n",
+        "enp12s0\t00000000\t012C2C2C\t0003\t0\t0\t100\t00000000\t0\t0\t0\n",
+        "enp12s0\t00002C2C\t00000000\t0001\t0\t0\t100\t0000FFFF\t0\t0\t0\n",
+        "docker0\t000011AC\t00000000\t0001\t0\t0\t0\t0000FFFF\t0\t0\t0\n",
+        "enp12s0\t0000A8C0\t00000000\t0001\t0\t0\t100\t0000FFFF\t0\t0\t0\n",
+        "enp12s0\t0064A8C0\t00000000\t0001\t0\t0\t100\t00FFFFFF\t0\t0\t0\n",
+    );
+
+    let networks = roster::parse_routes(TABLE);
+    // Four, not five: the first row is the DEFAULT route — RTF_GATEWAY, zero
+    // mask — and a network this host can reach is not a network it is on.
+    assert_eq!(networks.len(), 4, "{networks:?}");
+
+    // The bench, and the CIDR every addressed row in `bench.json` declares.
+    assert_eq!(roster::network_for("44.44.44.111", &networks).as_deref(), Some("44.44.0.0/16"));
+    assert_eq!(roster::network_for("172.17.0.9", &networks).as_deref(), Some("172.17.0.0/16"));
+
+    // LONGEST PREFIX WINS. 192.168.100.7 is inside both the /16 and the /24,
+    // and the /24 is the one a person would have written down.
+    assert_eq!(roster::network_for("192.168.100.7", &networks).as_deref(), Some("192.168.100.0/24"));
+    assert_eq!(roster::network_for("192.168.7.7", &networks).as_deref(), Some("192.168.0.0/16"));
+
+    // Reached through a gateway, or not an address at all: no answer, and the
+    // caller writes no `network` rather than a guessed one.
+    assert_eq!(roster::network_for("10.0.0.1", &networks), None);
+    assert_eq!(roster::network_for("bench-gpib.local", &networks), None);
+    assert_eq!(roster::network_for("GPIB0", &networks), None);
+    assert_eq!(roster::network_for("44.44.44", &networks), None);
+    assert_eq!(roster::network_for("44.44.44.256", &networks), None);
+}
+
+#[test]
+fn an_appended_row_declares_its_network_or_honestly_declares_none() {
+    let temporary = std::env::temp_dir().join(format!("oa-roster-net-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&temporary);
+    std::fs::create_dir_all(temporary.join("APK:BareMetal/Protocol-mqtt")).unwrap();
+    std::fs::write(temporary.join("APK:BareMetal/Protocol-mqtt/config.ini"), "[mqtt]
+").unwrap();
+    std::fs::create_dir_all(temporary.join("APK:BareMetal/Core/Database")).unwrap();
+    std::fs::write(
+        roster_path(&temporary),
+        serde_json::to_string_pretty(&json!({ "schemaVersion": 1, "devices": [] })).unwrap(),
+    ).unwrap();
+
+    let found = vec![
+        // A resource whose second `::` field is not an address at all.
+        Device {
+            serial: String::new(),
+            dtype: "DMM".into(), model: "34401A".into(),
+            resource: "GPIB0::22::INSTR".into(),
+            write_topic: "APK.audio/System/Protocols/visa/Device/DMM/34401A/Dev0/Write".into(),
+        },
+        // ...and one reached through a gateway rather than off an interface.
+        Device {
+            serial: String::new(),
+            dtype: "Load".into(), model: "6060B".into(),
+            resource: "TCPIP::203.0.113.9::gpib7,22::INSTR".into(),
+            write_topic: "APK.audio/System/Protocols/visa/Device/Load/6060B/Dev0/Write".into(),
+        },
+    ];
+    merge_roster(&temporary, &found);
+
+    let saved: Value = serde_json::from_str(
+        &std::fs::read_to_string(roster_path(&temporary)).unwrap()).unwrap();
+    let rows = saved["devices"].as_array().unwrap();
+    assert_eq!(rows.len(), 2, "{rows:?}");
+    for row in rows {
+        // TEST-NET-3 and a bare `GPIB0`: no interface on any host contains
+        // either, so the column is ABSENT. Never `null`, never a guess — a
+        // wrong CIDR passes "an addressed row declares a network" and fails
+        // "the network contains the host", which is the harder failure to read.
+        assert!(row.get("network").is_none(), "guessed a network: {row}");
+    }
+
+    // The other half, and it has to be asked of this host rather than of a
+    // fixture: the wiring. An address inside one of this host's own interface
+    // ranges must come back written down, under the key `bench.json` uses.
+    // Skipped where there is no such range — a container with no route table
+    // is the ordinary case for the orchestrator, and it is the case the
+    // assertions above already cover.
+    let networks = roster::local_networks();
+    // A range with room in it: a /31 or a host route has no address to build
+    // that is not the base itself, and this half of the test would then be
+    // asserting about an address outside every range — which is the other half.
+    let roomy = networks.iter().copied().find(|(_, mask)| mask.count_ones() <= 30);
+    if let Some((base, mask)) = roomy {
+        let inside = base | (!mask & 0xff).max(1);
+        let host = format!("{}.{}.{}.{}", inside >> 24 & 255, inside >> 16 & 255,
+                           inside >> 8 & 255, inside & 255);
+        let expected = roster::network_for(&host, &networks)
+            .expect("an address built inside a local range is inside it");
+        let near = vec![Device {
+            serial: String::new(),
+            dtype: "Scope".into(), model: "DSOX1204G".into(),
+            resource: format!("TCPIP::{host}::INSTR"),
+            write_topic: "APK.audio/System/Protocols/visa/Device/Scope/DSOX1204G/Dev0/Write".into(),
+        }];
+        merge_roster(&temporary, &near);
+        let saved: Value = serde_json::from_str(
+            &std::fs::read_to_string(roster_path(&temporary)).unwrap()).unwrap();
+        let row = saved["devices"].as_array().unwrap().iter()
+            .find(|r| r["model"] == json!("DSOX1204G")).expect("the scope was appended");
+        assert_eq!(row["network"], json!(expected), "{row}");
+    }
+
+    let _ = std::fs::remove_dir_all(&temporary);
+}
+
+#[test]
 fn the_merge_writes_state_json_beside_the_roster() {
     // `bench.json`'s own `_comment` names `state.json` and, until PLAN-947.01,
     // nothing wrote one — `ls` on the fixture's Database/ directory held only
@@ -822,6 +937,82 @@ fn a_second_box_of_the_same_model_cannot_take_an_index_that_is_taken() {
         assert!(g.write_topic.ends_with("/Generator/33210A/Dev0/Write"),
                 "one instrument at two addresses was split: {}", g.write_topic);
     }
+
+    let _ = std::fs::remove_dir_all(&temporary);
+}
+
+/// One resource named twice in ONE sweep is one row, and two are still two.
+///
+/// `merge_roster`'s append loop de-duplicates against `listed`, and `listed`
+/// has to GROW as that loop runs — it used to be filled only from the rows
+/// already on disk, so a resource the record had never seen that appeared twice
+/// in a single sweep was appended twice, each append taking a free index, which
+/// is two `Dev<n>` and two consoles for one box. 14 of the 52 rows in
+/// `bench.json` were one interface address written over and over. PLAN-650.01.
+///
+/// The line that fixes it reads naturally as a de-duplication against the FILE,
+/// which is what it used to be, so a refactor puts the old spelling back
+/// without anything going red. This is that red. PLAN-878.01.
+///
+/// ASSERTED ON THE WRITTEN ROSTER, not only on the returned vector: the file is
+/// what the next scan reads, and a merge that answered cleanly in memory while
+/// writing the repeat down would leave the collision for tomorrow. The negative
+/// is asserted beside it — two genuinely different addresses in one sweep are
+/// still two rows — so the guard cannot be satisfied by dropping the append.
+#[test]
+fn one_resource_twice_in_one_sweep_is_one_row_and_two_addresses_are_two() {
+    let temporary = std::env::temp_dir()
+        .join(format!("apkaudio-roster-repeat-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&temporary);
+    // The node fixture — `roster_path` resolves through `broker::node_directory`,
+    // which takes a candidate only when it holds a module crate.
+    std::fs::create_dir_all(temporary.join("APK:BareMetal/Protocol-mqtt")).unwrap();
+    std::fs::write(temporary.join("APK:BareMetal/Protocol-mqtt/config.ini"), "[mqtt]\n").unwrap();
+    std::fs::create_dir_all(temporary.join("APK:BareMetal/Core/Database")).unwrap();
+    // No roster on disk at all: every row below is one the record has never
+    // seen, which is the only case the append loop's own de-duplication can be
+    // measured in. A row already on file is caught by the earlier pass.
+    let sweep = |resource: &str| Device {
+        serial: String::new(),
+        dtype: "DMM".into(),
+        model: "34401A".into(),
+        resource: resource.to_string(),
+        write_topic: "APK.audio/System/Protocols/visa/Device/DMM/34401A/Dev0/Write".into(),
+    };
+    // The repeat is not adjacent to itself on purpose: a guard that only
+    // compared each row with the one before it would pass on a sorted sweep and
+    // fail on the enumeration order a real scan produces.
+    let found = vec![
+        sweep("TCPIP::44.44.44.222::gpib7"),
+        sweep("GPIB0::22::INSTR"),
+        sweep("TCPIP::44.44.44.222::gpib7"),
+    ];
+    let merged = merge_roster(&temporary, &found);
+
+    let saved: Value = serde_json::from_str(
+        &std::fs::read_to_string(roster_path(&temporary)).unwrap()).unwrap();
+    let rows = saved["devices"].as_array().unwrap();
+    let repeats: Vec<&Value> = rows
+        .iter()
+        .filter(|r| r["resource"] == json!("TCPIP::44.44.44.222::gpib7"))
+        .collect();
+    assert_eq!(repeats.len(), 1,
+               "one resource was written down {} times: {rows:#?}", repeats.len());
+
+    // The negative. Two addresses that are genuinely two boxes stay two rows,
+    // and they hold two different indices — one row each is not enough if both
+    // rows claim `Dev0`.
+    assert_eq!(rows.len(), 2, "the two distinct addresses did not both survive: {rows:#?}");
+    let indices: BTreeSet<u64> = rows
+        .iter()
+        .filter_map(|r| r["dev"].as_u64())
+        .collect();
+    assert_eq!(indices.len(), 2, "two boxes share one Dev index: {rows:#?}");
+
+    // And the same shape in the returned vector, which is what `build` stamps
+    // consoles from — one folder per row.
+    let addresses: BTreeSet<&str> = merged.iter().map(|d| d.resource.as_str()).collect();
+    assert_eq!(merged.len(), addresses.len(), "the merge returned a resource twice");
 
     let _ = std::fs::remove_dir_all(&temporary);
 }

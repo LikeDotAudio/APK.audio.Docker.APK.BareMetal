@@ -309,6 +309,122 @@ fn identity_of(serial: &str, resource: &str) -> String {
 /// to marry up by typing the serial into two rows. `real_serial` is what keeps
 /// that safe: eight 34401As on this bench all answer serial `0`, and joining on
 /// that would have made them one meter with seven silent panels behind it.
+// ---------------------------------------------------------------------------
+// Which network a found instrument sits on
+// ---------------------------------------------------------------------------
+
+/// The kernel's own routing table. THE SOURCE IS A FILE AND NEVER A PROBE.
+///
+/// `bench.json` asks every addressed row to declare the CIDR its `host` sits
+/// inside, and until PLAN-815.01 an appended row could not: it wrote an address
+/// and no network, which is precisely the thing that column exists to surface.
+/// The answer is already on this host — the sweep reached the instrument over
+/// one of its own interfaces — so it is read out of `/proc/net/route` rather
+/// than asked for over the wire. No packet, no DNS, no `ping`, and nothing that
+/// waits: a merge runs on every scan and must cost nothing on a host that
+/// happens to be far from the bench.
+const ROUTES: &str = "/proc/net/route";
+
+/// This host's directly-connected IPv4 networks as `(base, mask)`, or none at
+/// all. An empty answer is ordinary rather than a failure — the orchestrator
+/// usually runs in a container — and it lands as an absent `network` column,
+/// which is the honest thing to write when nothing here knows.
+pub(super) fn local_networks() -> Vec<(u32, u32)> {
+    std::fs::read_to_string(ROUTES)
+        .map(|table| parse_routes(&table))
+        .unwrap_or_default()
+}
+
+/// Split out from the read so the parsing can be tested against a fixture
+/// table: `/proc/net/route` on a build host says nothing about the bench.
+pub(super) fn parse_routes(table: &str) -> Vec<(u32, u32)> {
+    let mut networks: Vec<(u32, u32)> = Vec::new();
+    for line in table.lines().skip(1) {
+        let fields: Vec<&str> = line.split_whitespace().collect();
+        if fields.len() < 8 {
+            continue;
+        }
+        let (Some(destination), Ok(flags), Some(mask)) = (
+            route_hex(fields[1]),
+            u32::from_str_radix(fields[3], 16),
+            route_hex(fields[7]),
+        ) else {
+            continue;
+        };
+        // RTF_UP and NOT RTF_GATEWAY: a network this host is ON, as against one
+        // it merely knows a way to. An instrument behind a gateway is reached
+        // over a route, and this host cannot name the network at the far end of
+        // it -- which is why step 2 of PLAN-815.01 writes nothing there.
+        if flags & 0x1 == 0 || flags & 0x2 != 0 {
+            continue;
+        }
+        // The default route has a zero mask and is not a network.
+        if mask == 0 {
+            continue;
+        }
+        let entry = (destination & mask, mask);
+        if !networks.contains(&entry) {
+            networks.push(entry);
+        }
+    }
+    networks
+}
+
+/// One `/proc/net/route` address field. The kernel prints the address as it
+/// holds it -- network byte order reinterpreted as a native word -- so on a
+/// little-endian host the four bytes come out of `%08X` reversed.
+fn route_hex(field: &str) -> Option<u32> {
+    let raw = u32::from_str_radix(field, 16).ok()?;
+    Some(if cfg!(target_endian = "little") { raw.swap_bytes() } else { raw })
+}
+
+/// A dotted quad as a `u32`, or `None` for anything that is not one.
+///
+/// `None` is a real answer here and not an error: the second `::` field of a
+/// VISA resource is a hostname as often as an address, and `GPIB0` is neither.
+pub(super) fn parse_ipv4(text: &str) -> Option<u32> {
+    let mut octets = [0u32; 4];
+    let mut parts = text.split('.');
+    for slot in octets.iter_mut() {
+        let part = parts.next()?;
+        if part.is_empty() || part.len() > 3 || !part.chars().all(|c| c.is_ascii_digit()) {
+            return None;
+        }
+        let value: u32 = part.parse().ok()?;
+        if value > 255 {
+            return None;
+        }
+        *slot = value;
+    }
+    if parts.next().is_some() {
+        return None;
+    }
+    Some((octets[0] << 24) | (octets[1] << 16) | (octets[2] << 8) | octets[3])
+}
+
+/// The CIDR from `networks` that contains `host`, or `None`.
+///
+/// LONGEST PREFIX WINS, the same rule the kernel routes by: a host inside both
+/// a /16 and a /24 belongs to the /24, and answering with the /16 would be a
+/// CIDR that is true and not the one a person would have written.
+pub(super) fn network_for(host: &str, networks: &[(u32, u32)]) -> Option<String> {
+    let address = parse_ipv4(host)?;
+    networks
+        .iter()
+        .filter(|(base, mask)| (address & mask) == *base)
+        .max_by_key(|(_, mask)| mask.count_ones())
+        .map(|(base, mask)| {
+            format!(
+                "{}.{}.{}.{}/{}",
+                base >> 24 & 255,
+                base >> 16 & 255,
+                base >> 8 & 255,
+                base & 255,
+                mask.count_ones()
+            )
+        })
+}
+
 pub(super) fn merge_roster(root: &Path, found: &[Device]) -> Vec<Device> {
     let path = roster_path(root);
     let mut document = read_panel(&path).unwrap_or_else(|| json!({
@@ -424,6 +540,10 @@ pub(super) fn merge_roster(root: &Path, found: &[Device]) -> Vec<Device> {
     // `TCPIP::44.44.44.222::gpib7` written over and over under four models.
     // PLAN-650.01.
     let mut appended = Vec::new();
+    // Read once for the whole merge rather than per appended row: it is a file
+    // read either way, and a sweep that finds nine new instruments should not
+    // open `/proc/net/route` nine times.
+    let networks = local_networks();
     for d in found {
         if !listed.insert(d.resource.clone()) {
             continue;
@@ -476,13 +596,30 @@ pub(super) fn merge_roster(root: &Path, found: &[Device]) -> Vec<Device> {
             d.dtype, d.model
         );
         out.push(placed);
+        let host = d.resource.split("::").nth(1).unwrap_or("");
         let mut row = json!({
             "resource": d.resource,
             "type": d.dtype,
             "model": d.model,
             "dev": device,
-            "host": d.resource.split("::").nth(1).unwrap_or(""),
+            "host": host,
         });
+        // NO `network` RATHER THAN A GUESSED ONE. A wrong CIDR is a row that
+        // passes "an addressed row declares a network" and fails "the network
+        // contains the host", which is louder than the absence and harder to
+        // read. So the absence is written, and said out loud, and a person
+        // fills it in -- PLAN-815.01 step 2.
+        match network_for(host, &networks) {
+            Some(cidr) => {
+                row["network"] = json!(cidr);
+            }
+            None => println!(
+                "[instrument-gui] {} {} at {} — no interface on this host contains \
+                 '{host}', so its new roster row carries no `network`; add the CIDR \
+                 to bench.json by hand",
+                d.dtype, d.model, d.resource
+            ),
+        }
         // Written down only when it is real: a `serial: ""` column on 38 rows
         // reads as "asked and answered nothing", which is the opposite of what
         // an absent column says, and `real_serial` would drop it on read anyway.
