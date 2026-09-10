@@ -90,7 +90,7 @@ that were absent from this table entirely while being workspace members.
 
 | Folder | Crate | Member? | Lane naming it | Verdict |
 |---|---|---|---|---|
-| `Apple/Discovery:AppleTV` | `apkaudio-appletv` | **yes** | none | **Stays.** A five-file Rust crate with a `Cargo.toml` and a `config.ini`. It *is* the shipping AppleTV crate, and it is compiled by `comprotocols` as a workspace member — but no lane's trigger path names it and nothing imports it, so nothing is holding the folder. |
+| `Apple/Discovery:AppleTV` | `apkaudio-appletv` | **yes** | none | **Stays.** A five-file Rust crate with a `Cargo.toml` and a `config.ini`. It *is* the shipping AppleTV crate, and it is compiled by `comprotocols` as a workspace member. No lane's trigger path names it — but **something does import it**: `Core/orchestrator/Cargo.toml:28` path-depends on it and `workers/discovery.rs:93,98` launches both its agents, which is the second exit signal, not the first. Measured 2026-09-09 under `PLAN-1041.01`; the verdict is `PLAN-1123.01`'s, not this row's. |
 | `Google/Chromecast` | `apkaudio-google-cast` | **no** — own `[workspace]` | none | **Stays.** The larger of the two by some way (3,144 Rust lines and 31 `#[test]`s on 2026-09-09 — `cargo test` is the current number, this one is not), and still no member row and no caller: research by the rule above. `PLAN-661.01` settled which of the two Chromecast crates owns Cast control; see *Two Chromecast implementations* below. |
 | `Google/Discovery:ChromeCast` | `apkaudio-chromecast` | **yes** | none | **Stays here for now, and it is the one row this table cannot settle.** It has a caller — the orchestrator spawns it — which is the second exit signal, so it owes a move to a `Discovery:` sibling at the node root. Nothing about the move is decided here. |
 | `kiCad/` | — not a crate | n/a | none, **now** | **Stays.** `Research/Node rendering - ki cad/` is what is left after `spice_engine` moved out on 2026-09-05, and it is research by the rule: `.cir` netlists, saved `.htm` pages and a scratch `generate_matrix.js`. Nothing names it. |
@@ -98,8 +98,8 @@ that were absent from this table entirely while being workspace members.
 | `Netbox/apkaudio-netbox` | `apkaudio-netbox` | **yes** | **`netbox`** | **Owes a move.** A lane names `src/api.rs` directly, which is the first exit signal, unambiguously. |
 | `Netgear/apkaudio-netgear` | `apkaudio-netgear` | **yes** | **`netgear`, `switch-assumed`** | **Owes a move.** Two lanes, one of them naming three source files by path. |
 | `PI/` | — not a crate | n/a | none | **Stays.** Not in this table until 2026-09-05 — it arrived while the count above said eight, which is the drift this file no longer tries to track by hand. |
-| `Sony/Discovery:PlayStation` | `apkaudio-playstation` | **yes** | none | **Stays.** Member, compiled by `comprotocols`, but no lane trigger path and no importer. |
-| `TRENDnet/apkaudio-trendnet` | `apkaudio-trendnet` | **yes** | none | **Stays.** Same shape as PlayStation. `check_trendnet_bus.py` exists and is an *exempted* unwired probe, so no lane names this folder. |
+| `Sony/Discovery:PlayStation` | `apkaudio-playstation` | **yes** | none | **Verdict withdrawn.** Member, compiled by `comprotocols`, and no lane trigger path — but `Core/orchestrator/Cargo.toml:48` path-depends on it and `self_test.rs:104` calls into it, so "no importer" was false when it was written. `PLAN-1123.01`. |
+| `TRENDnet/apkaudio-trendnet` | `apkaudio-trendnet` | **yes** | none | **Verdict withdrawn.** Same shape as PlayStation, including the same error: `Core/orchestrator/Cargo.toml:52` path-depends on it and `self_test.rs:113` calls into it. `check_trendnet_bus.py` exists and is an *exempted* unwired probe, so no lane *names* this folder — but a lane naming it was never the only signal. `PLAN-1123.01`. |
 
 **`Netbox` and `Netgear` make `check.sh vendors-exit` RED, and it was red before
 this table was rewritten.** The baseline is `{"owing": {}, "total": 0}` and the
@@ -113,6 +113,26 @@ move is `PLAN-1041.01`, and the baseline must not be re-seeded to hide it.
 that lane compiles and tests six of them on every run. The first exit signal —
 *"a `check.sh` lane runs it"* — is therefore enforced as *"a lane names its path"*,
 which is a strictly narrower question. `PLAN-1042.01` holds the gap.
+
+**And the second exit signal is enforced by nothing at all.** *"Another crate imports
+it → Move it"* is a row in the table above and there is no lane behind it.
+`Core/orchestrator/Cargo.toml` declares **30** `path` dependencies; **6** of them
+reach into this folder, and they are the only 6 of the 30 that do not name a
+node-root family folder:
+
+    apkaudio-chromecast    :24    Vendors/Google/Discovery:ChromeCast
+    apkaudio-appletv       :28    Vendors/Apple/Discovery:AppleTV
+    apkaudio-netbox        :46    Vendors/Netbox/apkaudio-netbox
+    apkaudio-netgear       :47    Vendors/Netgear/apkaudio-netgear
+    apkaudio-playstation   :48    Vendors/Sony/Discovery:PlayStation
+    apkaudio-trendnet      :52    Vendors/TRENDnet/apkaudio-trendnet
+
+All six are called from `Core/orchestrator/src/self_test.rs`'s `REGISTRY`, and
+AppleTV and ChromeCast are additionally launched from `workers/discovery.rs`.
+This is **not** the membership question `PLAN-1042.01` holds — an import is a
+`path` row and a `use`, not a `members` row — and three rows of the verdict table
+above asserted "nothing imports it" against a manifest that does. Corrected in
+place 2026-09-09; the verdict those rows can no longer carry is `PLAN-1123.01`.
 
 `Bimstore.com/` was here and is gone. It held zero files and git had never
 tracked it, so there was nothing to lose from history: an empty directory is not
