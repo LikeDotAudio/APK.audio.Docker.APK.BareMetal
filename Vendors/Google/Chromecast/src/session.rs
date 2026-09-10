@@ -1265,6 +1265,107 @@ mod tests {
         false
     }
 
+    // --- the chime's outcome, asserted without a speaker ----------------
+    //
+    // The two cases the plan's close condition names are hardware-only to
+    // PRODUCE — a URL a device cannot fetch, and one it can — and pure
+    // arithmetic to INTERPRET. `verdict_of` is that interpretation, lifted out
+    // so these tests need no device, and the strings fed to it are upstream's
+    // own four `IdleReason` spellings (`rust_cast-0.21.0`'s `FromStr`, at
+    // `src/channels/media.rs:433`), not invented ones.
+
+    /// A `Chime` with only the outcome fields set, for the whole-struct tests.
+    fn chime_reporting(idle_reason: Option<&str>, still_playing: bool) -> Chime {
+        Chime {
+            player_state: PlayerState::Idle,
+            rang_at: DEFAULT_CHIME_LEVEL,
+            found_level: Some(0.5),
+            found_muted: Some(false),
+            restored: true,
+            idle_reason: idle_reason.map(str::to_string),
+            still_playing,
+        }
+    }
+
+    // The whole point of PLAN-896.01: these two were the same `Ok` with the
+    // same fields, and now they are not.
+    #[test]
+    fn a_chime_that_made_no_sound_does_not_report_what_one_that_rang_reports() {
+        let failed = chime_reporting(Some("ERROR"), false);
+        let rang = chime_reporting(Some("FINISHED"), false);
+
+        assert_eq!(failed.verdict(), ChimeVerdict::Failed);
+        assert_eq!(rang.verdict(), ChimeVerdict::Rang);
+        assert_ne!(failed.verdict(), rang.verdict());
+        // And the field they used to agree on still agrees, which is why the
+        // verdict had to be added rather than the old field reinterpreted.
+        assert_eq!(failed.player_state, rang.player_state);
+    }
+
+    #[test]
+    fn a_sender_taking_the_device_mid_chime_is_neither_a_ring_nor_a_failure() {
+        assert_eq!(verdict_of(Some("CANCELLED"), false), ChimeVerdict::Interrupted);
+        assert_eq!(
+            verdict_of(Some("INTERRUPTED"), false),
+            ChimeVerdict::Interrupted
+        );
+    }
+
+    // A sound longer than `settle` is still going when the restore session
+    // looks. That is a normal outcome and must not read as the silent one.
+    #[test]
+    fn a_sound_still_going_at_the_restore_is_sounding_and_not_unknown() {
+        assert_eq!(verdict_of(None, true), ChimeVerdict::Sounding);
+        assert_eq!(verdict_of(None, false), ChimeVerdict::Unknown);
+    }
+
+    // The reason is the outcome; a stale `still_playing` sampled in the same
+    // breath must not overrule it. An `ERROR` that reads as `Sounding` is the
+    // original defect wearing a new field.
+    #[test]
+    fn a_reason_outranks_a_state_sampled_in_the_same_breath() {
+        assert_eq!(verdict_of(Some("ERROR"), true), ChimeVerdict::Failed);
+        assert_eq!(verdict_of(Some("FINISHED"), true), ChimeVerdict::Rang);
+    }
+
+    // Two producers, one reason: `status.rs` uppercases upstream's Debug and
+    // `Session::load` did not until PLAN-896.01. Case-blind so a third producer
+    // cannot silently turn every verdict into Unknown.
+    #[test]
+    fn the_reason_is_read_whichever_way_the_crate_spelled_it() {
+        assert_eq!(verdict_of(Some("Error"), false), ChimeVerdict::Failed);
+        assert_eq!(verdict_of(Some("Finished"), false), ChimeVerdict::Rang);
+        assert_eq!(verdict_of(Some("finished"), false), ChimeVerdict::Rang);
+    }
+
+    // Silence is never a pass. A reason nobody has a variant for, and a restore
+    // that read nothing at all, are both the ABSENCE of the answer.
+    #[test]
+    fn an_answer_nobody_understands_is_unknown_and_never_a_success() {
+        assert_eq!(verdict_of(Some("SUBTITLES_OFF"), false), ChimeVerdict::Unknown);
+        assert_eq!(verdict_of(Some(""), false), ChimeVerdict::Unknown);
+        let read_nothing = Restored::nothing_read();
+        assert_eq!(
+            verdict_of(read_nothing.idle_reason.as_deref(), read_nothing.still_playing),
+            ChimeVerdict::Unknown
+        );
+        assert!(!read_nothing.ok, "a restore that read nothing is not restored");
+    }
+
+    // The five spellings `NowPlaying::player_state` can hold, read off
+    // upstream's two Display impls. PAUSED is not sounding: a paused chime is
+    // making no noise, and calling it Sounding is the same lie in a smaller
+    // font.
+    #[test]
+    fn only_the_states_that_make_noise_count_as_sounding() {
+        assert!(state_is_sounding("PLAYING"));
+        assert!(state_is_sounding("BUFFERING"));
+        assert!(state_is_sounding("LOADING"));
+        assert!(!state_is_sounding("PAUSED"));
+        assert!(!state_is_sounding("IDLE"));
+        assert!(!state_is_sounding(""));
+    }
+
     // Every state the receiver states outright is passed through untouched.
     #[test]
     fn a_state_the_receiver_stated_is_never_rewritten() {

@@ -404,12 +404,19 @@ class LinuxDesktopMonitorProbe:
         else:
             self.client = mqtt.Client(client_id=self.client_id)
         
-        lwt_payload = json.dumps({
-            "status": "offline",
-            "hostname": self.hostname,
-            "disconnected_at": datetime.now().isoformat(),
-            "reason": "unexpected_disconnect"
-        })
+        # THE WILL IS THE STATUS WITH `status` FLIPPED, built by the same
+        # `status_payload` the other two writers use, and it carries NO `at`.
+        # It was four hand-written keys until PLAN-1012.01, one of which was
+        # `disconnected_at` stamped right here -- before the `connect` below,
+        # and therefore before the connection whose death it claimed to time.
+        #
+        # `self.connected_at` is stamped on the line above the Will rather
+        # than in `on_connect`, because the Will has to carry it and the Will
+        # is composed first. paho reads a Will only before CONNECT, so there
+        # is no re-arming this on the live session.
+        self.connected_at = datetime.now().isoformat()
+        lwt_payload = json.dumps(
+            self.status_payload("offline", reason="connection_lost"))
         self.client.will_set(self.status_topic, lwt_payload, qos=1, retain=True)
 
         self.client.on_connect = self.on_connect
@@ -437,12 +444,16 @@ class LinuxDesktopMonitorProbe:
             print(f"❌ Monitor probe error: {e}")
         finally:
             if self.client:
-                offline_payload = json.dumps({
-                    "status": "offline",
-                    "hostname": self.hostname,
-                    "disconnected_at": datetime.now().isoformat(),
-                    "reason": "graceful_shutdown"
-                })
+                # THE ONE OFFLINE DOCUMENT THAT CAN BE STAMPED. This runs at
+                # the actual moment of shutdown, so `at` here is a truthful
+                # time of death -- which is exactly why the Will above gets
+                # none. Same key, same builder, and the difference between the
+                # two documents is now the difference between a producer that
+                # knew it was leaving and one that did not.
+                offline_payload = json.dumps(
+                    self.status_payload("offline",
+                                        at=datetime.now().isoformat(),
+                                        reason="graceful_shutdown"))
                 self.client.publish(self.status_topic, offline_payload, qos=1, retain=True)
                 self.client.loop_stop()
                 self.client.disconnect()

@@ -35,6 +35,8 @@ import { deviceIdFor, fnv1a64 } from './identity.js'
 import { TOPIC_FAMILIES } from './topics/tree.js'
 import { fromUnixSeconds, timeOfDayHz, timeOfDayMicroHz } from './time.js'
 import { TimeMarkSchema, disciplineOffsetMs } from './time-mark.js'
+import { SCAN_LOG_LEVELS, ScanLogLineSchema, isScanLogLevel } from './scan-log-line.js'
+import { LOG_LEVELS } from './topics/grammar.js'
 
 const VECTORS_DIR = join(dirname(fileURLToPath(import.meta.url)), '../vectors')
 
@@ -72,6 +74,7 @@ suite('ControlValue', ControlValueSchema, LegacyControlValueV0Schema)
 suite('AgentCounters', AgentCountersSchema)
 suite('BareMetalTelemetry', BareMetalTelemetrySchema)
 suite('TimeMark', TimeMarkSchema)
+suite('ScanLogLine', ScanLogLineSchema)
 
 describe('BareMetalTelemetry columns', () => {
   /**
@@ -101,6 +104,48 @@ describe('BareMetalTelemetry columns', () => {
     for (const family of ['bareMetal', 'bareMetalCommand', 'bareMetalStream'] as const) {
       expect(TOPIC_FAMILIES[family].payload).toBe('-')
     }
+  })
+})
+
+describe('ScanLogLine — a payload level is not a topic level', () => {
+  /**
+   * The defect PLAN-1040.01 names, asserted rather than described. `ok` was
+   * emitted on the wire by `visa.rs`, toned green by two front-end files, and
+   * declared by a trailing Rust comment — while the only level vocabulary in
+   * the package, `LOG_LEVELS`, did not contain it. This is the sentence that
+   * would have caught it: the two sets are DIFFERENT SETS on purpose, and
+   * `ok` is the difference.
+   */
+  it('carries `ok`, which the topic-segment vocabulary does not', () => {
+    expect(SCAN_LOG_LEVELS).toContain('ok')
+    expect(LOG_LEVELS as readonly string[]).not.toContain('ok')
+  })
+
+  /**
+   * The other half of the same ruling, and the reason merging the two sets is
+   * not the fix: a scan narrates to a human watching a page, so a rung nothing
+   * emits and nothing renders would be a branch every consumer owes for
+   * nobody's benefit.
+   */
+  it('does not carry the two rungs a scan never narrates', () => {
+    expect(SCAN_LOG_LEVELS as readonly string[]).not.toContain('trace')
+    expect(SCAN_LOG_LEVELS as readonly string[]).not.toContain('debug')
+  })
+
+  /**
+   * Every consumer of this field falls back to `info` on an unknown string —
+   * `ScanActivity.jsx`'s `OA_ACTIVITY_LEVELS[line.level] || …info`, and
+   * `MqttProvider.jsx`'s two icon maps. That fallback is only safe if `info`
+   * is itself in the set.
+   */
+  it('contains the value every consumer falls back to', () => {
+    expect(SCAN_LOG_LEVELS).toContain('info')
+  })
+
+  it('guards a string the same way the schema does', () => {
+    for (const level of SCAN_LOG_LEVELS) expect(isScanLogLevel(level)).toBe(true)
+    expect(isScanLogLevel('debug')).toBe(false)
+    expect(isScanLogLevel('OK')).toBe(false)
   })
 })
 

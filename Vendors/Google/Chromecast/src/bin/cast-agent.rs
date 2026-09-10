@@ -43,8 +43,8 @@ use apkaudio_google_cast::mqtt::{
     self, AGENT_ONLINE_TOPIC, Command, TOPIC_ROOT, parse_command, parse_command_topic,
 };
 use apkaudio_google_cast::session::{
-    self, BoundedStatus, CastError, DEFAULT_CHIME_SETTLE, DEFAULT_CONNECT_TIMEOUT,
-    DEFAULT_STATUS_CEILING, PlayerState, Session,
+    self, BoundedStatus, CastError, ChimeVerdict, DEFAULT_CHIME_SETTLE, DEFAULT_CONNECT_TIMEOUT,
+    DEFAULT_STATUS_CEILING, Session,
 };
 use apkaudio_google_cast::{device_segment, status::DeviceStatus};
 

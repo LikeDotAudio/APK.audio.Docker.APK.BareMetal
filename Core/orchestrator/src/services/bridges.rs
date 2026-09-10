@@ -78,22 +78,8 @@ pub(crate) fn spawn_all(root: &std::path::Path, mqtt_host: String, mqtt_port: u1
     let (midi_mqtt_host, midi_mqtt_port) = (mqtt_host.clone(), mqtt_port);
     tokio::spawn(async move {
         println!("🚀 [AGENT] Launching Native MIDI Agent...");
-        
+
         let (dev_host, dev_port) = (midi_mqtt_host.clone(), midi_mqtt_port);
-        let devices_task = tokio::task::spawn_blocking(move || {
-            let inputs = apkaudio_midi::scan::scan_inputs();
-            let outputs = apkaudio_midi::scan::scan_outputs();
-            if !inputs.is_empty() || !outputs.is_empty() {
-                let _ = apkaudio_midi::mqtt_publish::publish_devices_mqtt(
-                    &dev_host,
-                    dev_port,
-                    "APK.audio/System/Protocols/midi/Device", 
-                    inputs, 
-                    outputs
-                );
-            }
-        });
-        
         let midi_agent = std::sync::Arc::new(apkaudio_midi::MidiAgent::new(None)); 
         let (midi_tx, mut midi_rx) = tokio::sync::mpsc::channel(100);
         
@@ -164,11 +150,41 @@ pub(crate) fn spawn_all(root: &std::path::Path, mqtt_host: String, mqtt_port: u1
             }
         });
 
+        // `start_with` SUPERVISES. It re-enumerates the ports for as long as
+        // this channel has a receiver, so a keyboard plugged in after boot is
+        // seen -- until PLAN-1017.01 `start` asked the system for its ports
+        // exactly once and returned `Ok(())`, which is why there is no error to
+        // handle here any more and why the empty-bench case is no longer
+        // permanent.
+        //
+        // THE DEVICE SCAN IS THE SAME PASS NOW. It used to be a SECOND one-shot
+        // -- a `spawn_blocking` calling `scan_inputs`/`scan_outputs` once,
+        // awaited above -- so the retained family under
+        // `APK.audio/System/Protocols/midi/Device` was a boot-time snapshot
+        // beside a boot-time attachment. The callback fires on a CHANGE in the
+        // port set, never once per poll, so the retained topics do not become a
+        // poll log.
         tokio::spawn(async move {
-            let _ = devices_task.await;
-            if let Err(e) = midi_agent.start(midi_tx).await {
-                eprintln!("🎹❌ [MIDI AGENT] Failed to start: {:?}", e);
-            }
+            midi_agent
+                .start_with(midi_tx, move |ports: &apkaudio_midi::PortSet| {
+                    if ports.is_empty() {
+                        return;
+                    }
+                    // `publish_devices_mqtt` opens a client and sleeps half a
+                    // second to flush it, so it does not run on a tokio worker.
+                    let (host, port) = (dev_host.clone(), dev_port);
+                    let (inputs, outputs) = (ports.inputs.clone(), ports.outputs.clone());
+                    tokio::task::spawn_blocking(move || {
+                        let _ = apkaudio_midi::mqtt_publish::publish_devices_mqtt(
+                            &host,
+                            port,
+                            "APK.audio/System/Protocols/midi/Device",
+                            inputs,
+                            outputs,
+                        );
+                    });
+                })
+                .await;
         });
         
         while let Some(midi_event) = midi_rx.recv().await {
