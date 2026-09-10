@@ -102,6 +102,18 @@ pub struct IncomingMessage {
     pub model: Option<String>,
     pub device: Option<String>,
     
+    /// The GUI topic this press arrived on — the control's address.
+    ///
+    /// Filled by `mqtt.rs` from the packet, not by the panel, and NOT the
+    /// `full_id` the payload carries: that is one random GUID per page load,
+    /// stamped identically on every widget in the tab so self-echoes can be
+    /// dropped, so it names the browser and never the slider. A refusal has to
+    /// say WHICH control it is about, and this topic is the thing a widget
+    /// binds to. Empty when the message was not built from a live packet.
+    /// PLAN-1113.01.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub source_topic: String,
+
     // Capture any additional fields, such as the actual value to set (e.g. hz_value)
     #[serde(flatten)]
     pub extra: Value,

@@ -36,7 +36,7 @@ pub async fn handle(client: &AsyncClient, config: &Config, msg: &IncomingMessage
             // shares verbs::refuse with the other three, which also gets it
             // the missing/ambiguous distinction it never made.
             super::refuse(client, config, "DO", &komand.command, target_model,
-                          super::classify_lookup_miss(repo, &komand.command)).await;
+                          super::classify_lookup_miss(repo, &komand.command), Some(msg.source_topic.as_str())).await;
             return;
         }
     };

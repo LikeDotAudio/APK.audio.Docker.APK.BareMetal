@@ -67,7 +67,7 @@ pub async fn handle(client: &AsyncClient, config: &Config, msg: &IncomingMessage
                     // resolved, so the refusal is reported under the name the
                     // panel actually published.
                     super::refuse(client, config, "SET", &komand.command, target_model,
-                                  super::classify_lookup_miss(repo, &komand.command)).await;
+                                  super::classify_lookup_miss(repo, &komand.command), Some(msg.source_topic.as_str())).await;
                     return;
                 }
             }
@@ -81,7 +81,7 @@ pub async fn handle(client: &AsyncClient, config: &Config, msg: &IncomingMessage
         Ok(filled) => filled,
         Err(missing) => {
             super::refuse(client, config, "SET", &komand.command, target_model,
-                          super::Refusal::Unfilled(&missing)).await;
+                          super::Refusal::Unfilled(&missing), Some(msg.source_topic.as_str())).await;
             return;
         }
     };
@@ -93,5 +93,6 @@ pub async fn handle(client: &AsyncClient, config: &Config, msg: &IncomingMessage
     super::dispatch(client, config, komand, &scpi_command, &scpi_command, "SET").await;
 
     // Close the loop: ask what actually stuck (see KomandHandler::readback).
-    super::dispatch_readback(client, config, komand, repo, target_model).await;
+    super::dispatch_readback(client, config, komand, repo, target_model,
+                             Some(msg.source_topic.as_str())).await;
 }

@@ -591,9 +591,14 @@ pub async fn restore_armed_clocks(
                     komand_handler: None,
                     model: None,
                     device: None,
+                    source_topic: String::new(),
                     extra: serde_json::json!({ "value": arm.word.clone() }),
                 },
             };
+        // The armed control's own topic, whether the snapshot round-tripped or
+        // was rebuilt: a clock tick that refuses must name the control it is
+        // ticking for, exactly as a press does. PLAN-1113.01.
+        msg.source_topic = arm.topic.clone();
         if let Some(live) = topic_configs.get(&arm.topic) {
             msg.model = live.model.clone();
             msg.device = live.model.clone();
@@ -646,6 +651,7 @@ mod tests {
             komand_handler: None,
             model: None,
             device: None,
+            source_topic: String::new(),
             extra: serde_json::json!({ "value": word }),
         }
     }
@@ -716,6 +722,7 @@ mod tests {
             }),
             model: Some("33500B".to_string()),
             device: Some("33500B".to_string()),
+            source_topic: "APK.audio/Gui/Bench/Gen1/Freq".to_string(),
             extra: serde_json::json!({ "value": "tod:1h", "amp": 2, "offset": 0 }),
         };
         ledger.arm("APK.audio/Gui/Bench/Gen1/Freq", Tier::Hour, 0, armed.clone());

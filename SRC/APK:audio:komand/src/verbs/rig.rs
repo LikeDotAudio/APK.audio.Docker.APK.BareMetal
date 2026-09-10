@@ -34,7 +34,7 @@ pub async fn handle(client: &AsyncClient, config: &Config, msg: &IncomingMessage
         None => {
             // On the bus, not only on stderr — see verbs::refuse.
             super::refuse(client, config, "RIG", &komand.command, target_model,
-                          super::classify_lookup_miss(repo, &komand.command)).await;
+                          super::classify_lookup_miss(repo, &komand.command), Some(msg.source_topic.as_str())).await;
             return;
         }
     };
@@ -52,7 +52,7 @@ pub async fn handle(client: &AsyncClient, config: &Config, msg: &IncomingMessage
             // most, and the one the panel most needs named: the missing
             // placeholder IS the sibling widget that did not arrive.
             super::refuse(client, config, "RIG", &komand.command, target_model,
-                          super::Refusal::Unfilled(&missing)).await;
+                          super::Refusal::Unfilled(&missing), Some(msg.source_topic.as_str())).await;
             return;
         }
     };
@@ -72,5 +72,6 @@ pub async fn handle(client: &AsyncClient, config: &Config, msg: &IncomingMessage
     super::dispatch(client, config, komand, &scpi_string, &payload, "RIG").await;
 
     // Close the loop: ask what actually stuck (see KomandHandler::readback).
-    super::dispatch_readback(client, config, komand, repo, target_model).await;
+    super::dispatch_readback(client, config, komand, repo, target_model,
+                             Some(msg.source_topic.as_str())).await;
 }

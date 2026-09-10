@@ -31,7 +31,7 @@ pub async fn handle(client: &AsyncClient, config: &Config, msg: &IncomingMessage
         None => {
             // On the bus, not only on stderr — see verbs::refuse.
             super::refuse(client, config, "NAB", &komand.command, target_model,
-                          super::classify_lookup_miss(repo, &komand.command)).await;
+                          super::classify_lookup_miss(repo, &komand.command), Some(msg.source_topic.as_str())).await;
             return;
         }
     };
@@ -65,5 +65,6 @@ pub async fn handle(client: &AsyncClient, config: &Config, msg: &IncomingMessage
     //
     // Same field and same splitting rule as a SET's readback, because it is the
     // same act: this is what else to ask while you are here.
-    super::dispatch_readback(client, config, komand, repo, target_model).await;
+    super::dispatch_readback(client, config, komand, repo, target_model,
+                             Some(msg.source_topic.as_str())).await;
 }

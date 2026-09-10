@@ -53,10 +53,30 @@ use crate::models::KomandHandler;
 /// Non-retained, QoS 0: this is an event stream. A page opened an hour from now
 /// must not be shown a `*RST` as though it were happening right then.
 pub async fn narrate(client: &AsyncClient, config: &Config, level: &str, message: String) {
+    narrate_about(client, config, level, message, None).await;
+}
+
+/// `narrate`, plus the address of the control the line is ABOUT.
+///
+/// The activity feed is a scrolling log, and a log line is enough for narration
+/// — a scan reports on nothing in particular. A REFUSAL is different: it is
+/// about one control, and the panel cannot act on it while the only thing
+/// naming that control is English inside `message`. `control_topic` carries the
+/// GUI topic the press arrived on, which is what a widget binds to, so a
+/// listener can match the refusal to the widget that caused it without parsing
+/// prose. Omitted entirely when there is nothing to name, so every existing
+/// consumer of this payload reads exactly what it read before. PLAN-1113.01.
+pub async fn narrate_about(
+    client: &AsyncClient,
+    config: &Config,
+    level: &str,
+    message: String,
+    control_topic: Option<&str>,
+) {
     let topic = format!("{}/Activity", config.topic);
     let servername = std::env::var("SERVER_NAME").unwrap_or_else(|_| "APK-Shop".to_string());
     let root = std::env::var("TOPIC_ROOT").unwrap_or_else(|_| "APK.audio/System".to_string());
-    let line = serde_json::json!({
+    let mut line = serde_json::json!({
         "servername": servername,
         "root": root,
         "topic": topic,
@@ -68,6 +88,11 @@ pub async fn narrate(client: &AsyncClient, config: &Config, level: &str, message
             .map(|d| d.as_secs_f64())
             .unwrap_or(0.0),
     });
+    if let Some(control) = control_topic.filter(|t| !t.is_empty()) {
+        if let Some(obj) = line.as_object_mut() {
+            obj.insert("control_topic".to_string(), serde_json::Value::from(control));
+        }
+    }
     let _ = client
         .publish(&topic, rumqttc::QoS::AtMostOnce, false, line.to_string().into_bytes())
         .await;
@@ -159,6 +184,13 @@ pub fn refusal_line(verb: &str, command: &str, target_model: &str, why: &Refusal
 ///
 /// `do_cmd` already did this for one of the three refusals; the other three
 /// verbs did it for none. Now all four go through here.
+///
+/// It also carries `control_topic` — the GUI topic the press arrived on. The
+/// sentence names the komand, but as prose; a panel that wants to mark or
+/// revert the control that just failed needs it as an addressable field, and
+/// the press payload's `full_id` is not it (one GUID per page load, the same on
+/// every widget in the tab). PLAN-1113.01. What the widget then DOES about it
+/// is not decided here.
 pub async fn refuse(
     client: &AsyncClient,
     config: &Config,
@@ -166,10 +198,11 @@ pub async fn refuse(
     command: &str,
     target_model: &str,
     why: Refusal<'_>,
+    control_topic: Option<&str>,
 ) {
     let line = refusal_line(verb, command, target_model, &why);
     eprintln!("   ❌ [KOMAND {verb}] {line}");
-    narrate(client, config, "error", line).await;
+    narrate_about(client, config, "error", line, control_topic).await;
 }
 
 /// Fire a control's declared readback query, if it declared one.
@@ -183,6 +216,7 @@ pub async fn dispatch_readback(
     komand: &KomandHandler,
     repo: &crate::repository::KomandRepository,
     target_model: &str,
+    control_topic: Option<&str>,
 ) {
     if komand.readback.is_empty() {
         return;
@@ -203,7 +237,7 @@ pub async fn dispatch_readback(
             // beside it sits at its authored default for ever with nothing
             // anywhere saying why.
             refuse(client, config, "READBACK", name, target_model,
-                   classify_lookup_miss(repo, name)).await;
+                   classify_lookup_miss(repo, name), control_topic).await;
             continue;
         };
         // Instance constants only: a query takes no widget value.
@@ -510,8 +544,13 @@ mod refusal_tests {
         }
     }
 
+    /// The GUI topic every press in these tests arrives on — one real widget's
+    /// address, so an assertion about it cannot pass by accident.
+    const PRESS_TOPIC: &str = "APK.audio/Gui/Bench/Gen1/Frequency";
+
     fn message(verb: &str, command: &str, model: &str, extra: serde_json::Value) -> IncomingMessage {
         let mut body = serde_json::json!({
+            "source_topic": PRESS_TOPIC,
             "komand_handler": {
                 "enable": true,
                 "komand_type": verb,
@@ -718,6 +757,58 @@ mod refusal_tests {
         let line: serde_json::Value = serde_json::from_str(&payload).unwrap();
         assert_eq!(line["level"], "ok", "a command that resolved was narrated as a failure");
         assert!(line["message"].as_str().unwrap_or_default().contains("*RST"));
+    }
+
+    /// A refusal says WHICH control it is about, as a field.
+    ///
+    /// The line already named the komand in prose, which is enough to read and
+    /// not enough to act on: the panel cannot mark or revert the slider that
+    /// caused a refusal while the only thing identifying it is English. The
+    /// press payload's `full_id` is not the answer — `MqttProvider.jsx` mints
+    /// one GUID per page load and stamps it on every widget in the tab, so it
+    /// names the browser, never the control. The GUI topic is what a widget
+    /// binds to, so that is what rides along. PLAN-1113.01.
+    #[tokio::test]
+    async fn a_refusal_names_the_control_it_is_about_and_not_only_the_command() {
+        let bench = Bench::new("addressed", &[]);
+        let repository = bench.repository();
+        for verb in ["set", "nab", "rig", "do"] {
+            let press = message(verb, "Set_Nothing_At_All", "SMB100A", serde_json::json!({
+                "value": 1,
+                // The self-echo GUID rides on every real press. It must not be
+                // mistaken for the control's identity.
+                "full_id": "DEADBEEFDEADBEEF:WEB:1757000000000",
+            }));
+            assert_eq!(press.source_topic, PRESS_TOPIC,
+                       "the fixture no longer carries the press topic this test is about");
+            let (_, payload) = published(verb, &repository, &press).await
+                .expect("a refusal on the bus");
+            let line: serde_json::Value = serde_json::from_str(&payload).unwrap();
+            assert_eq!(line["control_topic"], PRESS_TOPIC,
+                       "{verb}'s refusal does not address the control that caused it: {payload}");
+            assert_ne!(line["control_topic"], line["full_id"],
+                       "{verb} put the session GUID where the control's address belongs");
+        }
+    }
+
+    /// Narration that is about nothing in particular still reads exactly as it
+    /// did — the field is added, never substituted for something, and never
+    /// present as an empty string a listener would have to test for.
+    #[tokio::test]
+    async fn an_ordinary_narration_carries_no_control_and_no_empty_one() {
+        let bench = Bench::new("plain", &[
+            ("Generator", "33220A", serde_json::json!({
+                "model": "33220A",
+                "do": { "Do_Reset": { "scpi": "*RST" } }
+            })),
+        ]);
+        let repository = bench.repository();
+        let press = message("do", "Do_Reset", "33220A", serde_json::json!({}));
+        let (_, payload) = published("do", &repository, &press).await.expect("something on the bus");
+        let line: serde_json::Value = serde_json::from_str(&payload).unwrap();
+        assert_eq!(line["level"], "ok");
+        assert!(line.get("control_topic").is_none(),
+                "a plain narration grew a control address it has no business carrying: {payload}");
     }
 
     /// The three refusals do not read the same, and none of them reads as the

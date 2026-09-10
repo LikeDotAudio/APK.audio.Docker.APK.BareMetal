@@ -531,6 +531,12 @@ pub async fn start_mqtt_client(config: Config, repo: Arc<KomandRepository>) -> R
                                 komand_handler: Some(komand.clone()),
                                 model: model_str.clone(),
                                 device: model_str,
+                                // The control's address, taken from the packet
+                                // rather than from the payload — a refusal that
+                                // cannot name the control it is about leaves the
+                                // operator correlating prose against whatever
+                                // they last touched. PLAN-1113.01.
+                                source_topic: p.topic.to_string(),
                                 extra: parsed_json,
                             };
 
