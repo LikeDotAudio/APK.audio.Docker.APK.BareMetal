@@ -103,9 +103,88 @@ pub fn configured_target() -> Result<(String, u16), String> {
     }
 }
 
+/// The topic prefix every event from this agent is published under, out of its
+/// own `config.ini`.
+///
+/// THE SAME DEFECT AS THE ADDRESS, ONE FIELD OVER, AND FOUND LATER BECAUSE
+/// NOTHING HAD EVER PUBLISHED. `bridges.rs` built the prefix inline as
+/// `"APK.audio/Protocol/AES70/"` while this file declares
+/// `APK.audio/System/Protocols/aes70` — two topic families naming one agent,
+/// neither knowing about the other. The orchestrator publishes THIS string
+/// retained as the agent's address (`mqtt.rs`, `module_topic`), the MIDI bridge
+/// in that same file publishes under `System/Protocols/`, and the live AES70
+/// data went somewhere no subscriber and no contract declared. It did not
+/// matter until PLAN-662.01 taught the OCP.1 parser to read a conformant frame;
+/// from then on four address shapes landed there. PLAN-796.01, and PLAN-836.01
+/// is the same story about `host` and `port`.
+///
+/// The fallback matches `module_topic`'s, deliberately: that function supplies
+/// `APK.audio/System/Protocols/{token}` for a section with no `topic` key, and
+/// a second answer here would put the retained config and the live data back on
+/// two addresses the moment the key is deleted.
+pub fn configured_topic() -> String {
+    for line in CONFIG_INI.lines() {
+        let Some((key, value)) = line.split_once('=') else {
+            continue;
+        };
+        if key.trim() == "topic" {
+            let topic = value.trim().trim_end_matches('/');
+            if !topic.is_empty() {
+                return topic.to_string();
+            }
+        }
+    }
+    "APK.audio/System/Protocols/aes70".to_string()
+}
+
+/// How long a connected peer may say NOTHING before the session is given up on.
+///
+/// A LIVE SOCKET THAT NEVER SPEAKS IS NOT AN ENDING, AND THAT IS THE TRAP.
+/// `read` on a peer that completed the handshake and then went quiet simply
+/// never resolves: the session stays open, the supervisor stays parked on the
+/// await, and the bridge publishes nothing while the process looks healthy —
+/// the exact symptom PLAN-836.01 closed for the four endings that DO arrive.
+/// `ReaderFault::Stalled` does not cover it: that fires when the buffer passes
+/// `MAX_BUFFERED_BYTES`, so a peer that sends a partial frame under the cap and
+/// stops, or sends nothing at all, never reaches `push` again to be judged.
+/// Stalled is about too many bytes; this is about too much time. A half-open
+/// connection is the ordinary way it arrives — a device power-cycled without a
+/// FIN, or a NAT dropping the flow.
+///
+/// FROM `config.ini`, BESIDE `host` AND `port`, for the reason those two are
+/// there: a literal here would be the second statement of a fact the operator
+/// is the only one who can settle. AES70-3's own answer is the KeepAlive PDU,
+/// which this crate already parses and reports in milliseconds — expecting one
+/// within the interval the DEVICE announces is the contract, and this timeout
+/// is the floor under it. The floor is what stops the hang; the contract is a
+/// later movement and needs a device that announces one.
+///
+/// 30 s when the key is absent or unreadable, which is long enough that no
+/// conformant peer trips it — OCP.1 KeepAlive intervals are seconds — and short
+/// enough that a wedged bridge is noticed in a shift rather than a week.
+pub fn configured_idle_timeout() -> Duration {
+    for line in CONFIG_INI.lines() {
+        let Some((key, value)) = line.split_once('=') else {
+            continue;
+        };
+        if key.trim() == "idle_timeout_ms" {
+            if let Ok(ms) = value.trim().parse::<u64>() {
+                if ms > 0 {
+                    return Duration::from_millis(ms);
+                }
+            }
+        }
+    }
+    Duration::from_secs(30)
+}
+
 pub struct Aes70Agent {
     pub target_ip: String,
     pub target_port: u16,
+    /// How long the peer may be silent before `session` ends as `Idle` — see
+    /// `configured_idle_timeout`. A field rather than a call inside the read
+    /// loop so a test can stand up a silent listener and not wait 30 s for it.
+    pub idle_timeout: Duration,
 }
 
 /// Why one AES70 session ended.
@@ -126,6 +205,11 @@ pub enum SessionEnd {
     Reader(ReaderFault),
     /// A transport error on the read.
     Transport(std::io::Error),
+    /// The peer accepted the connection and then said nothing for
+    /// `idle_timeout`. NOT a `Transport`: the socket is fine, which is the
+    /// whole finding — a silent peer and an errored one need different
+    /// sentences in the log, and `start` paces the variants apart on purpose.
+    Idle(Duration),
     /// The event channel has no receiver left. Nothing is wrong with the peer;
     /// there is simply nobody to publish for, and this is the one ending that
     /// stops the supervisor rather than pacing it.
@@ -147,7 +231,18 @@ impl Aes70Agent {
         Self {
             target_ip,
             target_port,
+            idle_timeout: configured_idle_timeout(),
         }
+    }
+
+    /// The same agent, with the silence deadline overridden.
+    ///
+    /// For tests and for nothing else so far: a silent-peer case that waited
+    /// the configured 30 s would be a suite nobody runs. The configured value
+    /// stays the only one any caller in the tree uses.
+    pub fn with_idle_timeout(mut self, idle_timeout: Duration) -> Self {
+        self.idle_timeout = idle_timeout;
+        self
     }
 
     /// The agent pointed at the address in this crate's own `config.ini`.
@@ -247,6 +342,20 @@ impl Aes70Agent {
                         delivered > 0,
                         format!("the read failed after {delivered} event(s): {e}"),
                     ),
+                    // NEVER `proven`, whatever arrived first. A peer that is
+                    // reconnected to and goes silent again is the accept-and-
+                    // hang-up hot loop wearing a longer coat, and the deadline
+                    // is what bounds the churn — resetting the curve for it
+                    // would mean reconnecting to a wedged device for ever at
+                    // the fastest rate the curve allows.
+                    SessionEnd::Idle(after) => (
+                        false,
+                        false,
+                        format!(
+                            "the peer said nothing for {after:?} after {delivered} event(s) — \
+                             the socket is open and silent"
+                        ),
+                    ),
                 },
             };
 
@@ -293,7 +402,18 @@ impl Aes70Agent {
         let mut events = Vec::new();
         let mut delivered = 0usize;
         loop {
-            match stream.read(&mut buf).await {
+            // THE DEADLINE IS ON THE READ, not on the session: a device that
+            // speaks once a second is not idle after an hour of it, and a
+            // whole-session limit would drop exactly the peers that are
+            // working. Each read starts the clock again. See
+            // `configured_idle_timeout` for why silence needs a clock at all.
+            let read = match tokio::time::timeout(self.idle_timeout, stream.read(&mut buf)).await {
+                Ok(result) => result,
+                Err(_elapsed) => {
+                    return Ok(Session { end: SessionEnd::Idle(self.idle_timeout), delivered })
+                }
+            };
+            match read {
                 Ok(0) => return Ok(Session { end: SessionEnd::RemoteClosed, delivered }),
                 Ok(size) => {
                     // The events parsed before a fault are delivered whatever

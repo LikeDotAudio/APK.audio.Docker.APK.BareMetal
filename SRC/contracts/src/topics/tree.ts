@@ -403,6 +403,17 @@ export const TOPIC_FAMILIES = {
    * NOWHERE — the same defect as the capture points above, an order of
    * magnitude larger. Depth below {proto} is open: each agent owns its own
    * sub-keys (config, sub, pub, ignore, status, …).
+   *
+   * THE OPEN DEPTH IS WHY AES70'S FOUR ADDRESS SHAPES NEED NO FAMILY OF THEIR
+   * OWN, and that is a decision rather than an omission. The bridge publishes
+   * `.../aes70/ONO/{ono}/Method/{index}`, `.../aes70/ONO/{ono}/Event/{index}`,
+   * `.../aes70/Handle/{handle}/Status/{status}` and `.../aes70/KeepAlive` —
+   * four leaf shapes under one `{proto}`, admitted by `{...path}` above. They
+   * used to land under `APK.audio/Protocol/AES70/`, a family of one that this
+   * table did not declare and no subscriber read, while the retained config the
+   * orchestrator publishes said `System/Protocols/aes70`. Minting a fifth
+   * family for them would put a second undeclared family INSIDE this one, which
+   * is the shape this row's own history is about. PLAN-796.01.
    */
   protocols: {
     pattern: 'APK.audio/System/Protocols/{proto}/{...path}',

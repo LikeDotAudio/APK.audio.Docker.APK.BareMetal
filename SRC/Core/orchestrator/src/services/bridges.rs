@@ -424,8 +424,20 @@ pub(crate) fn spawn_all(root: &std::path::Path, mqtt_host: String, mqtt_port: u1
         });
 
         let mut aes_failures = PublishTally::new("AES70");
+        // THE PREFIX COMES FROM THE CRATE'S OWN `config.ini`, NOT FROM A LITERAL
+        // HERE. It was `"APK.audio/Protocol/AES70/"`, a family of one: the crate
+        // declares `APK.audio/System/Protocols/aes70`, `mqtt.rs` publishes THAT
+        // string retained as this agent's address, and the MIDI bridge fifty
+        // lines up publishes under `System/Protocols/` too — so the retained
+        // config said one thing and every event said another. Harmless while the
+        // OCP.1 parser could not read a conformant frame; PLAN-662.01 ended that,
+        // and four address shapes have been landing under an undeclared family
+        // since. Read once, outside the loop: it is a compile-time constant in
+        // that crate and cannot change while this runs. PLAN-796.01 — the same
+        // correction PLAN-836.01 made to `host` and `port`, one field over.
+        let aes70_prefix = apkaudio_aes70::configured_topic();
         while let Some(aes70_event) = aes70_rx.recv().await {
-            let topic = format!("APK.audio/Protocol/AES70/{}", aes70_event.address);
+            let topic = format!("{}/{}", aes70_prefix, aes70_event.address);
             let payload = aes70_event.value.to_string();
             let sent = aes_mqtt.publish(topic.clone(), rumqttc::QoS::AtLeastOnce, false, payload.as_bytes());
             if aes_failures.record(&topic, sent) {

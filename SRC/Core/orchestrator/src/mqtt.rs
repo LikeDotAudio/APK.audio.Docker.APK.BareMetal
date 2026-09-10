@@ -390,4 +390,68 @@ mod tests {
         }
         assert!(published >= 18, "only {published} modules would be published");
     }
+
+    /// THE RETAINED CONFIG AND THE LIVE DATA MUST NAME ONE ADDRESS.
+    ///
+    /// `publish_protocol_configs` puts `Audio:AES70`'s topic on the bus retained
+    /// as where that agent is; `bridges.rs` publishes every OCP.1 event under a
+    /// prefix of its own. Those were two strings —
+    /// `APK.audio/System/Protocols/aes70` retained and
+    /// `APK.audio/Protocol/AES70/` live — a family of one that no subscriber and
+    /// no contract declared, and it went unnoticed because until PLAN-662.01 the
+    /// parser could not read a conformant frame, so the loop published nothing.
+    /// Both sides now read the crate's own `config.ini`; this is what says they
+    /// still do. PLAN-796.01.
+    #[test]
+    fn the_aes70_bridge_publishes_where_the_retained_config_says_it_does() {
+        let root = crate::repository_root();
+        let folder = crate::broker::module_dirs(&root)
+            .into_iter()
+            .find(|path| path.file_name().and_then(|n| n.to_str()) == Some("Audio:AES70"))
+            .expect("Audio:AES70 is not among the module crates");
+        let configuration = Ini::load_from_file(folder.join("config.ini")).unwrap();
+        let (_token, retained) = module_topic(&configuration, "AES70")
+            .expect("Audio:AES70/config.ini declares no section this folder names");
+
+        // What `bridges.rs` prefixes every event with. Compiled in from the same
+        // file, so a change to it moves both or neither.
+        assert_eq!(
+            apkaudio_aes70::configured_topic(),
+            retained,
+            "the AES70 bridge publishes under a prefix the retained config does not name"
+        );
+        assert!(
+            !retained.ends_with('/'),
+            "the prefix carries its own separator, so `{retained}/<address>` would double it"
+        );
+
+        // AND THE BRIDGE STILL ASKS. The equality above holds by construction
+        // once both sides read one file — which is the fix — so on its own it
+        // would go on passing the day somebody types a prefix back into the
+        // publish. This half is what notices: it reads the shipped source, the
+        // way the repository's other parity tests do, and it fails NAMING what
+        // it looked for rather than skipping.
+        let bridges = std::fs::read_to_string(
+            root.join("APK:DOCKERS/APK:BareMetal/SRC/Core/orchestrator/src/services/bridges.rs"),
+        )
+        .expect("services/bridges.rs is not where this test looked for it");
+        assert!(
+            bridges.contains("apkaudio_aes70::configured_topic()"),
+            "bridges.rs no longer takes the AES70 prefix from the crate's config.ini"
+        );
+        // The CONSTRUCTION, not the prose: this file's own comments explain the
+        // family of one by naming it, and a check that forbade the characters
+        // anywhere would forbid explaining what was fixed.
+        //
+        // AND AES70 SPECIFICALLY, not `APK.audio/Protocol/` at large. The OSC
+        // bridge in that same file formats `APK.audio/Protocol/GuiOsc/`, which
+        // is the same shape of undeclared family and is NOT this plan's to
+        // change — a check that failed on it would be this test grading another
+        // agent's decision. PLAN-796.01 names it and leaves it.
+        assert!(
+            !bridges.contains("format!(\"APK.audio/Protocol/AES70"),
+            "a literal `APK.audio/Protocol/AES70` prefix is being formatted in bridges.rs again — \
+             that is the family of one PLAN-796.01 removed"
+        );
+    }
 }
