@@ -173,6 +173,38 @@ fn probe_detail(root: &Path) -> HashMap<String, String> {
 /// and pinning a second verdict beside it could only ever disagree with it --
 /// and a `declared` row has no address for the probe to have had an opinion
 /// about, so the probe's own vocabulary has no word for it either.
+///
+/// NOTHING IN THE BROWSER CAN READ THIS FILE, AND THE BUS IS THE ONLY ROUTE TO
+/// IT. Written here it lands under `Core/Database/` inside the BareMetal
+/// container, and the front end is served by a different container entirely.
+/// Measured on this bench 2026-09-10, `docker inspect` on every running
+/// container:
+///
+///   · `Node-BareMetal` mounts exactly two volumes -- `baremetal-state` at
+///     `/var/lib/apkaudio` and `gui-frames` at `/app/FrontEnd/Gui_Frames` --
+///     and `Core/Database/` is in NEITHER.
+///   · No other running container mounts either volume, and `Storage-Portal`,
+///     which serves the front end, has NO MOUNTS AT ALL.
+///   · The one thing the two share is the broker: `Storage-Broker` is the only
+///     one of the four on this bench bound to all interfaces (`0.0.0.0:1883`
+///     and `0.0.0.0:9001`; the other three are loopback-only on 1884/1885 and
+///     9002/9003), so this process reaches it at `127.0.0.1:1883` on the host
+///     network and a browser reaches the same broker over websockets on 9001.
+///
+/// So a future bridge to the instrument strip is a RETAINED PUBLICATION of these
+/// rows, not a fetch: the HTTP direction PLAN-1076.01 offered as its other
+/// option asked `build_capture_points.py` to fold `status`/`checked` into
+/// `interfaces.index.json`, and that generator went with `.apk.scripts/` in
+/// `2240c51e5` while the index it built is not on disk under any name. That
+/// direction is gone; this one is the one that exists.
+///
+/// WHAT IT WOULD STILL COST, so nobody starts it thinking it is free: a topic
+/// family declared in `contracts/src/topics/tree.ts` (publishing one that is not
+/// declared there is the whole of PLAN-133.01), and a rule for joining the RAW
+/// VISA resource string this file writes -- `TCPIP::44.44.44.111::gpib7,11::INSTR`
+/// -- to the slugged `44-44-44-111-gpib7-11` the front end has always seen. The
+/// `resource_key()` that used to own that normalisation is deleted too, so the
+/// rule has to be written down somewhere rather than reused.
 fn write_state(
     root: &Path,
     out: &[Device],
