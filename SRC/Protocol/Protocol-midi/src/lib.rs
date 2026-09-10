@@ -65,8 +65,16 @@ pub struct MidiAgent {
     pub target_port_name: Option<String>,
     // Hold onto the input connections to keep them alive
     _conn_in: Arc<Mutex<Vec<MidiInputConnection<()>>>>,
-    // Hold onto the output connections so we can send messages
-    pub conn_out: Arc<Mutex<Vec<midir::MidiOutputConnection>>>,
+    /// The output connections, ONE SLOT PER ENUMERATED PORT, `None` where no
+    /// connection was made. It is a sparse vector rather than a packed one
+    /// because `Dev{n}` on the bus is an ENUMERATION index -- `publish_devices_mqtt`
+    /// numbers the whole output list -- while `attach` only connects the ports
+    /// that pass `wanted()`, and skips one that vanished between the two. A
+    /// packed vector made those two numbers the same only when nothing was
+    /// filtered: with one of three filtered out, a `Note On` addressed at
+    /// `Dev2` was played by whatever ended up third. PLAN-1102.01, and the
+    /// same confusion PLAN-1017.01 fixed on the input side.
+    pub conn_out: Arc<Mutex<Vec<Option<midir::MidiOutputConnection>>>>,
 }
 
 impl MidiAgent {
@@ -360,7 +368,11 @@ impl MidiAgent {
             connections.push(connection_in);
         }
 
-        let mut out_connections = Vec::new();
+        // SIZED TO THE ENUMERATION, filled at the enumerated index. Pushing in
+        // attach order was the defect: it closed the gap a filtered port left,
+        // and `send` then delivered `Dev{n}` to the n-th SURVIVOR.
+        let mut out_connections: Vec<Option<midir::MidiOutputConnection>> =
+            ports.outputs.iter().map(|_| None).collect();
         for (i, name) in ports.outputs.iter().enumerate() {
             if !self.wanted(name) {
                 continue;
@@ -378,11 +390,13 @@ impl MidiAgent {
             let connection_out = midi_out
                 .connect(&live[idx], &format!("APK.audio-Output-Connection-{}", i))
                 .map_err(|e| e.to_string())?;
-            out_connections.push(connection_out);
+            out_connections[i] = Some(connection_out);
         }
 
         let inputs = connections.len();
-        let outputs = out_connections.len();
+        // The COUNT is still how many attached, not how many slots there are --
+        // it is what the supervisor logs and what "2 of 3 outputs" means.
+        let outputs = out_connections.iter().filter(|slot| slot.is_some()).count();
         // Both assignments drop the previous connections. No `await` is reached
         // while either lock is held, and neither guard outlives this function.
         *self._conn_in.lock().map_err(|e| e.to_string())? = connections;
@@ -390,12 +404,42 @@ impl MidiAgent {
         Ok((inputs, outputs))
     }
 
+    /// Play `data` on the port the bus calls `Dev{port_index}`.
+    ///
+    /// `port_index` IS THE ENUMERATED INDEX and indexes `conn_out` directly,
+    /// which is the whole reason that vector is sparse; see its declaration.
+    ///
+    /// AN UNATTACHED PORT IS AN ERROR, NOT A NO-OP. This used to be
+    /// `if port_index < out_lock.len() { … }` with no else, so a send to a port
+    /// that was filtered out, unplugged, or never existed was swallowed in
+    /// silence -- and the case that silence was hiding is the worse one: the
+    /// guard PASSED for an in-range index and the wrong instrument played.
+    /// Saying which index had nothing behind it is what makes a mis-addressed
+    /// `Note On` findable. PLAN-1102.01 step 3.
     pub fn send(&self, port_index: usize, data: &[u8]) -> Result<(), Box<dyn Error + Send + Sync>> {
         let mut out_lock = self.conn_out.lock().unwrap();
-        if port_index < out_lock.len() {
-            out_lock[port_index].send(data).map_err(|e| -> Box<dyn Error + Send + Sync> { e.to_string().into() })?;
-        }
+        let slots = out_lock.len();
+        let Some(Some(connection)) = out_lock.get_mut(port_index) else {
+            return Err(format!(
+                "MIDI output Dev{port_index} is not attached ({slots} port(s) enumerated); \
+                 nothing was sent"
+            )
+            .into());
+        };
+        connection
+            .send(data)
+            .map_err(|e| -> Box<dyn Error + Send + Sync> { e.to_string().into() })?;
         Ok(())
+    }
+
+    /// Which enumerated outputs `attach` would connect, as one flag per port.
+    ///
+    /// The shape of `conn_out`, without the hardware: `attach` cannot run in a
+    /// test because `midir::MidiOutput::connect` wants a real port, and the
+    /// proposition worth holding is not about midir at all -- it is that the
+    /// slot for `Dev{n}` is `n` whatever the filter does. PLAN-1102.01.
+    fn output_slots(&self, outputs: &[String]) -> Vec<bool> {
+        outputs.iter().map(|name| self.wanted(name)).collect()
     }
 }
 
@@ -632,5 +676,46 @@ mod tests {
         assert!(agent.wanted("M-Audio Keystation 49"));
         assert!(!agent.wanted("Midi Through Port-0"));
         assert!(MidiAgent::new(None).wanted("anything at all"));
+    }
+
+    /// The defect this plan is about, in the shape a test can hold: filter out
+    /// the FIRST of three outputs and `Dev2` must still be the THIRD enumerated
+    /// port. Packed push order put it second.
+    #[test]
+    fn a_filtered_output_leaves_a_hole_rather_than_shifting_the_ones_after_it() {
+        let outputs: Vec<String> = ["Midi Through Port-0", "Piano A", "Piano B"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+
+        let agent = MidiAgent::new(Some("Piano".to_string()));
+        let slots = agent.output_slots(&outputs);
+        assert_eq!(slots, vec![false, true, true]);
+        assert_eq!(slots.len(), outputs.len(), "one slot per ENUMERATED port");
+        // `Dev2` is `outputs[2]`, and the slot it addresses is slot 2 -- which
+        // is the assertion the packed vector could not make: with the first
+        // filtered out it held two entries, and `conn_out[2]` did not exist
+        // while `conn_out[1]` was Piano B.
+        assert!(slots[2], "Dev2 must address Piano B");
+        assert_eq!(outputs[2], "Piano B");
+
+        // No filter, no hole -- the case that made the defect invisible, since
+        // `bridges.rs` constructs `MidiAgent::new(None)`.
+        assert_eq!(
+            MidiAgent::new(None).output_slots(&outputs),
+            vec![true, true, true]
+        );
+    }
+
+    /// A send to a port with nothing behind it SAYS SO.
+    #[test]
+    fn a_send_to_an_unattached_output_is_an_error_naming_the_index() {
+        let agent = MidiAgent::new(None);
+        let err = agent
+            .send(2, &[0x90, 60, 100])
+            .expect_err("an unattached port must not report success");
+        let text = err.to_string();
+        assert!(text.contains("Dev2"), "{text}");
+        assert!(text.contains("not attached"), "{text}");
     }
 }
