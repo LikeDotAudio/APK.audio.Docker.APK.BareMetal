@@ -46,13 +46,18 @@ ENV CARGO_TARGET_DIR=/src/target
 # dependency left the node and came back.
 #
 # `apkaudio-data-migration` is the first one that does. It was extracted from
-# `oaRustCore` on 2026-09-06 (0d21d9b58) to `APK:audio:WebPortal/APK:Softapps/`,
-# so `Core` reaches it OUT with `../../APK:audio:WebPortal/…` and it reaches
-# contracts BACK with `../../../APK:BareMetal/contracts/rust`. Under the old
-# spelling the outbound leg landed on a directory no COPY created and the build
-# died loading the manifest, minutes in; naming the tree as the checkout names
-# it fixes the return leg too. Satisfying both the old way would have meant a
-# SECOND copy of contracts at a second path, which cargo compiles as a second
+# `oaRustCore` on 2026-09-06 (0d21d9b58), and the source/Docker split later that
+# day put both trees under `APK:DOCKERS/` with a `SRC/` level of their own. So
+# `Core` reaches it OUT with `../../../APK:audio:WebPortal/SRC/APK:Softapps/…`
+# and it reaches contracts BACK with `../../../../APK:BareMetal/SRC/contracts/
+# rust` — four levels, counted from the repo root, not from here.
+#
+# THE DESTINATION THEREFORE CARRIES `APK:DOCKERS/` AND `SRC/` TOO. It did not
+# until 2026-09-10: the node landed at `/src/APK:BareMetal`, one level under
+# WORKDIR, so the outbound `../../../` walked off the top of the tree and cargo
+# reported `failed to read /APK:audio:WebPortal/SRC/…/Cargo.toml`, minutes in.
+# Shortening the destination to satisfy one leg breaks the other, and giving
+# each its own copy of contracts means cargo compiles a second
 # `apkaudio-contracts` — the same crate name, a different package, and a type
 # mismatch wherever the two meet.
 #
@@ -81,7 +86,7 @@ COPY rust-toolchain.toml ./
 # JSON-array form because the tree contains directories with spaces
 # (`Monitor Probes`, and `MQTT Data base` until today). Docker's shell form
 # splits on whitespace and would read those as several sources.
-COPY ["APK:DOCKERS/APK:BareMetal/SRC", "./APK:BareMetal"]
+COPY ["APK:DOCKERS/APK:BareMetal/SRC", "./APK:DOCKERS/APK:BareMetal/SRC"]
 
 # `contracts/tokens` rides along in the COPY above, and it must: `tokens.rs`
 # compiles the brand token in with `include_str!` rather than reading it at run
@@ -102,7 +107,7 @@ COPY APK:DOCKERS/APK:BareMetal/SRC/Instruments:VISA/_komand/knownDevices.json ./
 # back for contracts as `../../../APK:BareMetal/contracts/rust`, so both legs
 # resolve only if this lands at its real relative position. 3.2 MB, most of it
 # the `test_data/` the four `test_*` runners read through CARGO_MANIFEST_DIR.
-COPY ["APK:DOCKERS/APK:audio:WebPortal/SRC/APK:Softapps/DataMigration", "./APK:audio:WebPortal/APK:Softapps/DataMigration"]
+COPY ["APK:DOCKERS/APK:audio:WebPortal/SRC/APK:Softapps/DataMigration", "./APK:DOCKERS/APK:audio:WebPortal/SRC/APK:Softapps/DataMigration"]
 
 # Four binaries, three workspaces, one build stage. komand is its own workspace
 # (its Cargo.toml says why), so it needs its own invocation rather than a -p;
@@ -110,13 +115,13 @@ COPY ["APK:DOCKERS/APK:audio:WebPortal/SRC/APK:Softapps/DataMigration", "./APK:a
 # it did not while the orchestrator still spawned it in-process as a library.
 # It is a roster entry now — see agents.json and the crate's src/main.rs.
 RUN cargo build --release \
-      --manifest-path "APK:BareMetal/Core/Cargo.toml" \
+      --manifest-path "APK:DOCKERS/APK:BareMetal/SRC/Core/Cargo.toml" \
       -p apkaudio-orchestrator \
       -p apkaudio-heartbeat \
  && cargo build --release \
-      --manifest-path "APK:BareMetal/APK:audio:komand/Cargo.toml" \
+      --manifest-path "APK:DOCKERS/APK:BareMetal/SRC/APK:audio:komand/Cargo.toml" \
  && cargo build --release \
-      --manifest-path "APK:BareMetal/Cargo.toml" \
+      --manifest-path "APK:DOCKERS/APK:BareMetal/SRC/Cargo.toml" \
       -p apkaudio-playstation
 
 # The protocol config.ini files, and ONLY those, staged into the layout
@@ -133,7 +138,7 @@ RUN cargo build --release \
 # folder's `<Kind><sep><token>` and the section that names it, so
 # `Discovery:PlayStation` resolves to `[playstation]` at either depth.
 RUN set -eu; \
-    for crate in "/src/APK:BareMetal/"*/ "/src/APK:BareMetal/Vendors/"*/*/; do \
+    for crate in "/src/APK:DOCKERS/APK:BareMetal/SRC/"*/ "/src/APK:DOCKERS/APK:BareMetal/SRC/Vendors/"*/*/; do \
       [ -f "${crate}config.ini" ] || continue; \
       [ -f "${crate}Cargo.toml" ] || continue; \
       staged="/staged/APK:DOCKERS/APK:BareMetal/$(basename "$crate")"; \
