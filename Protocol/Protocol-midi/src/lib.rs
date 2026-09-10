@@ -28,12 +28,12 @@ pub struct MidiEvent {
 /// registry's identity is the port NAME even though the topic carries the
 /// index.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct PortSet {
+pub struct MidiPorts {
     pub inputs: Vec<String>,
     pub outputs: Vec<String>,
 }
 
-impl PortSet {
+impl MidiPorts {
     /// Nothing is plugged in. Not an error — the ordinary state of a bench
     /// whose keyboard is still in its case.
     pub fn is_empty(&self) -> bool {
@@ -49,10 +49,10 @@ impl PortSet {
 /// different curve from an empty port list. `scan::scan_inputs` erases exactly
 /// that distinction (it returns `vec![]` for both), which is why it is not
 /// reused here.
-pub fn enumerate_ports() -> Result<PortSet, String> {
+pub fn enumerate_ports() -> Result<MidiPorts, String> {
     let midi_in = MidiInput::new("APK.audio MIDI Input List").map_err(|e| e.to_string())?;
     let midi_out = midir::MidiOutput::new("APK.audio MIDI Output List").map_err(|e| e.to_string())?;
-    Ok(PortSet {
+    Ok(MidiPorts {
         inputs: midi_in.ports().iter().filter_map(|p| midi_in.port_name(p).ok()).collect(),
         outputs: midi_out.ports().iter().filter_map(|p| midi_out.port_name(p).ok()).collect(),
     })
@@ -98,12 +98,12 @@ impl MidiAgent {
     /// the same fact, so it is now derived from the same pass.
     pub async fn start_with<C>(&self, tx: mpsc::Sender<MidiEvent>, on_change: C)
     where
-        C: FnMut(&PortSet),
+        C: FnMut(&MidiPorts),
     {
         self.supervise(
             tx,
             enumerate_ports,
-            |ports: &PortSet, tx: &mpsc::Sender<MidiEvent>| self.attach(ports, tx),
+            |ports: &MidiPorts, tx: &mpsc::Sender<MidiEvent>| self.attach(ports, tx),
             on_change,
         )
         .await
@@ -148,14 +148,14 @@ impl MidiAgent {
         mut attach: A,
         mut on_change: C,
     ) where
-        E: FnMut() -> Result<PortSet, String>,
-        A: FnMut(&PortSet, &mpsc::Sender<MidiEvent>) -> Result<(usize, usize), String>,
-        C: FnMut(&PortSet),
+        E: FnMut() -> Result<MidiPorts, String>,
+        A: FnMut(&MidiPorts, &mpsc::Sender<MidiEvent>) -> Result<(usize, usize), String>,
+        C: FnMut(&MidiPorts),
     {
         let mut backoff = apkaudio_contracts::broker_backoff::Backoff::new();
         // What is currently attached. `None` until the first successful attach,
         // so the first enumeration is always a change and always publishes.
-        let mut attached: Option<PortSet> = None;
+        let mut attached: Option<MidiPorts> = None;
         // The last thing said out loud. A condition that has just CHANGED is
         // news; a condition that is merely persisting is not, and a poll loop
         // that reports every pass is the 15,187-identical-lines failure.
@@ -261,7 +261,7 @@ impl MidiAgent {
     ///
     /// Returns how many inputs and outputs were actually attached, which is not
     /// `ports.inputs.len()` whenever a filter or a race dropped one.
-    fn attach(&self, ports: &PortSet, tx: &mpsc::Sender<MidiEvent>) -> Result<(usize, usize), String> {
+    fn attach(&self, ports: &MidiPorts, tx: &mpsc::Sender<MidiEvent>) -> Result<(usize, usize), String> {
         let mut connections = Vec::new();
         for (i, name) in ports.inputs.iter().enumerate() {
             if !self.wanted(name) {
@@ -284,7 +284,7 @@ impl MidiAgent {
             println!("🎹 [MIDI AGENT] Connecting to port {}: {}", i, name);
 
             let tx_clone = tx.clone();
-            let conn_in = midi_in
+            let connection_in = midi_in
                 .connect(
                     &live[idx],
                     &format!("APK.audio-Input-Connection-{}", i),
@@ -317,7 +317,7 @@ impl MidiAgent {
                 )
                 .map_err(|e| e.to_string())?;
 
-            connections.push(conn_in);
+            connections.push(connection_in);
         }
 
         let mut out_connections = Vec::new();
@@ -335,10 +335,10 @@ impl MidiAgent {
             else {
                 continue;
             };
-            let conn_out = midi_out
+            let connection_out = midi_out
                 .connect(&live[idx], &format!("APK.audio-Output-Connection-{}", i))
                 .map_err(|e| e.to_string())?;
-            out_connections.push(conn_out);
+            out_connections.push(connection_out);
         }
 
         let inputs = connections.len();
@@ -393,14 +393,14 @@ mod tests {
     /// A scripted platform: the answers `enumerate` will give, in order, and a
     /// record of every port set `attach` was handed.
     struct Bench {
-        script: Vec<Result<PortSet, String>>,
+        script: Vec<Result<MidiPorts, String>>,
         next: Cell<usize>,
-        attached: RefCell<Vec<PortSet>>,
-        announced: RefCell<Vec<PortSet>>,
+        attached: RefCell<Vec<MidiPorts>>,
+        announced: RefCell<Vec<MidiPorts>>,
     }
 
     impl Bench {
-        fn new(script: Vec<Result<PortSet, String>>) -> Rc<Self> {
+        fn new(script: Vec<Result<MidiPorts, String>>) -> Rc<Self> {
             Rc::new(Self {
                 script,
                 next: Cell::new(0),
@@ -412,14 +412,14 @@ mod tests {
         /// The answers run out by repeating the last one for ever, so a test
         /// that wants many polls of an unchanged set does not need to spell
         /// them all out.
-        fn enumerate(&self) -> Result<PortSet, String> {
+        fn enumerate(&self) -> Result<MidiPorts, String> {
             let i = self.next.get();
             self.next.set(i + 1);
             self.script
                 .get(i)
                 .or_else(|| self.script.last())
                 .cloned()
-                .unwrap_or_else(|| Ok(PortSet::default()))
+                .unwrap_or_else(|| Ok(MidiPorts::default()))
         }
 
         fn polls(&self) -> usize {
@@ -427,8 +427,8 @@ mod tests {
         }
     }
 
-    fn ports(inputs: &[&str], outputs: &[&str]) -> PortSet {
-        PortSet {
+    fn ports(inputs: &[&str], outputs: &[&str]) -> MidiPorts {
+        MidiPorts {
             inputs: inputs.iter().map(|s| s.to_string()).collect(),
             outputs: outputs.iter().map(|s| s.to_string()).collect(),
         }
@@ -460,14 +460,14 @@ mod tests {
         };
         let attach = {
             let bench = bench.clone();
-            move |p: &PortSet, _tx: &mpsc::Sender<MidiEvent>| {
+            move |p: &MidiPorts, _tx: &mpsc::Sender<MidiEvent>| {
                 bench.attached.borrow_mut().push(p.clone());
                 Ok((p.inputs.len(), p.outputs.len()))
             }
         };
         let on_change = {
             let bench = bench.clone();
-            move |p: &PortSet| bench.announced.borrow_mut().push(p.clone())
+            move |p: &MidiPorts| bench.announced.borrow_mut().push(p.clone())
         };
 
         agent.supervise(tx, enumerate, attach, on_change).await;
@@ -480,7 +480,7 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn a_port_that_appears_after_the_first_enumeration_is_connected() {
         let bench = Bench::new(vec![
-            Ok(PortSet::default()),
+            Ok(MidiPorts::default()),
             Ok(ports(&["M-Audio Keystation 49"], &[])),
         ]);
         run(&bench, None, 4).await;
@@ -498,13 +498,13 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn the_empty_boot_set_is_attached_before_the_keyboard_arrives() {
         let bench = Bench::new(vec![
-            Ok(PortSet::default()),
+            Ok(MidiPorts::default()),
             Ok(ports(&["Keystation"], &[])),
         ]);
         run(&bench, None, 4).await;
         assert_eq!(
             bench.attached.borrow()[0],
-            PortSet::default(),
+            MidiPorts::default(),
             "the first attach should be the empty boot set"
         );
     }
@@ -532,13 +532,13 @@ mod tests {
         let bench = Bench::new(vec![
             Ok(ports(&["Keystation"], &[])),
             Ok(ports(&["Keystation"], &[])),
-            Ok(PortSet::default()),
+            Ok(MidiPorts::default()),
         ]);
         run(&bench, None, 6).await;
 
         let announced = bench.announced.borrow();
         assert_eq!(announced.len(), 2, "expected plug and unplug: {announced:?}");
-        assert_eq!(announced[1], PortSet::default(), "the unplug was not announced");
+        assert_eq!(announced[1], MidiPorts::default(), "the unplug was not announced");
     }
 
     /// The MIDI subsystem being absent is not the same fact as no ports being

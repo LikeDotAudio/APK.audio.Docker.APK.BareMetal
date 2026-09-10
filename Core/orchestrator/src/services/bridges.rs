@@ -166,7 +166,7 @@ pub(crate) fn spawn_all(root: &std::path::Path, mqtt_host: String, mqtt_port: u1
         // poll log.
         tokio::spawn(async move {
             midi_agent
-                .start_with(midi_tx, move |ports: &apkaudio_midi::PortSet| {
+                .start_with(midi_tx, move |ports: &apkaudio_midi::MidiPorts| {
                     if ports.is_empty() {
                         return;
                     }
