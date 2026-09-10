@@ -145,6 +145,19 @@ impl AgentState {
 }
 
 /// `APK.audio/System/Protocols/{proto}/Agent/{leaf}`.
+///
+/// NO HOST LEVEL, ON PURPOSE, AND ONLY FOR A ONE-PROCESS-PER-HOST PUBLISHER.
+/// `apkaudio-ptp` and `apkaudio-AVB-Milan` fit that shape; a vendor agent
+/// watching a fleet of REMOTE devices does not (PLAN-959.01, measured at
+/// three `apkaudio-netgear` processes against one inventory, all three
+/// building this same string). Growing a host segment here was rejected
+/// rather than reverted: it would make every single-host publisher a
+/// two-shape contract for no reason of its own, and the fleet case already
+/// has a host-scoped topic to answer from — `Device/{host}/state`, which
+/// every crate under `Vendors/` publishes with a `reachable` field.
+/// `apkaudio-netgear`'s `agent.rs` moved its liveness there; `apkaudio-trendnet`
+/// has not and still shares this one the moment a second TRENDnet switch
+/// joins `switches.json`.
 pub fn agent_topic(proto: &str, leaf: &str) -> Result<String, TopicError> {
     if !is_segment(proto) {
         return Err(TopicError { what: "proto", value: proto.to_string() });

@@ -37,17 +37,6 @@
 //! three processes with three `--host` arguments, so an unreachable one cannot
 //! stall the other two inside a shared loop, and so a supervisor can restart
 //! exactly the one that died.
-//!
-//! THIS AGENT DOES NOT PUBLISH `Protocols/netgear/Agent/*`, and that is a
-//! ruling rather than an oversight (PLAN-959.01). `agent_state::agent_topic`
-//! carries no host, so three of these processes writing to it is three
-//! writers of one retained word — `detail` and `interface` describe whichever
-//! switch polled last, and the LAST WILL is worse: the first agent to die
-//! would announce the whole fleet `unavailable` while the other two kept
-//! polling. `agent_state.rs` is the shape for a hunter watching ITS OWN host;
-//! a vendor agent watches a REMOTE one that `Device/{host}/state` already
-//! addresses, `reachable` field and all, so that is where this agent's
-//! liveness — ticked and willed alike — is said instead.
 
 use apkaudio_contracts::topics::MQTT_DEFAULT_PORT;
 use apkaudio_netgear::{api, publish};
@@ -141,10 +130,14 @@ fn main() {
     if let Some((user, secret)) = apkaudio_contracts::broker_auth::credentials() {
         options.set_credentials(user, secret);
     }
-    // The will names THIS switch, not the shared Agent/ topic — see the header.
-    // `Device/{host}/state` is where a failed login already publishes
-    // `reachable: false`; a will that fires there says exactly the same thing
-    // a login failure would, into a topic no sibling agent ever writes.
+    // The will names THIS switch. Three of these run side by side against one
+    // inventory (PLAN-959.01), and `agent_state::agent_topic` -- the shared
+    // `Protocols/netgear/Agent/state` every one of them would otherwise build
+    // -- carries no host, so a will there would announce the whole fleet
+    // `unavailable` the moment the FIRST of the three died. `Device/{host}/state`
+    // is where a failed login already publishes `reachable: false`; a will
+    // that fires there says exactly the same thing, into a topic no sibling
+    // agent ever writes.
     if let Ok(topic) = publish::device_topic(&cli.host, "state") {
         let payload = publish::unreachable(&cli.host, now_ms(), "last will: agent process exited")
             .to_string();
@@ -228,6 +221,12 @@ fn poll_once(client: &Client, host: &str, username: &str, password: &str) {
     }
 
     send(client, host, "state", publish::reachable(host, at, &published));
+
+    // No `agent_state::AgentReport` here on purpose (PLAN-959.01): this agent
+    // does not publish `Protocols/netgear/Agent/*` at all -- that shape is for
+    // one process watching its own host, and three of these watch three
+    // different remote ones while building the same topic. `state` above
+    // already is this agent's liveness, host-scoped, for exactly this switch.
 }
 
 /// Retained, always — see `publish.rs`'s header for why. A topic that cannot be
