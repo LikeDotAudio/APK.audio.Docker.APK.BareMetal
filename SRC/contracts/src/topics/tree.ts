@@ -476,7 +476,12 @@ export const TOPIC_FAMILIES = {
    * desktop probes and the two single devices `mqtt_agent.py` speaks for.
    *
    * 443 distinct topics are declared under this root by the manifests in
-   * `APK:BareMetal/{ESP32,PI}/`, and two more are live on the wire right now,
+   * `APK:BareMetal/SRC/Modules:ESP32/` (187) and `APK:BareMetal/SRC/Vendors/PI/`
+   * (256) -- the pair this comment and grammar.ts both called
+   * `APK:BareMetal/{ESP32,PI}/` until 2026-09-10, which is a directory that
+   * exists under neither spelling; the two commands that re-derive the split are
+   * in `BAREMETAL_TARGETS`, and both still give these numbers. Two more are live
+   * on the wire right now,
    * while NO family declared it: every one of them parsed `{ kind: 'unknown' }`
    * — no retain class, no payload schema, and outside the egress guard, which
    * can only iterate what is declared here. PLAN-133.01.

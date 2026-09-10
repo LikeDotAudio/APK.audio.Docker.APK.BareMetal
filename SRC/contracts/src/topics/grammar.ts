@@ -90,8 +90,18 @@ export type MidiChannel = (typeof MIDI_CHANNELS)[number]
  * the whole point — 443 declared topics and two live probes parsed `unknown`
  * for as long as no family declared this root at all.
  *
- * All six are measured, not guessed. `ESP32` (187) and `PI` (256) are the
- * distinct topics the manifests under `APK:BareMetal/{ESP32,PI}/` declare;
+ * All six are measured, not guessed, AND THE MEASUREMENT IS RE-RUNNABLE --
+ * which it was not until 2026-09-10, because this paragraph named a directory
+ * pair `APK:BareMetal/{ESP32,PI}/` that does not exist under either spelling.
+ * The two manifest trees are `APK:BareMetal/SRC/Modules:ESP32/` (124 manifests)
+ * and `APK:BareMetal/SRC/Vendors/PI/` (139), and re-measuring them from the
+ * repository root gives the same two numbers this comment has always stated:
+ *
+ *   grep -rhoE 'APK\.audio/System/BareMetal/[^"[:space:]]+' \
+ *     'APK:DOCKERS/APK:BareMetal/SRC/Modules:ESP32' | sort -u | wc -l   # 187
+ *   grep -rhoE 'APK\.audio/System/BareMetal/[^"[:space:]]+' \
+ *     'APK:DOCKERS/APK:BareMetal/SRC/Vendors/PI'    | sort -u | wc -l   # 256
+ *
  * `HID` and `MonitorProbes` are the two probe roots that are publishing right
  * now (`Monitor Probes/SpaceNavigator/spacenavigator_probe.py`, `Monitor
  * Probes/Linux Desktop Monitor/linux_desktop_monitor.py`,
@@ -99,9 +109,9 @@ export type MidiChannel = (typeof MIDI_CHANNELS)[number]
  * `HAL_Fader` are the two entries in `MQTT Data base/mqtt_agent.py`'s MANAGERS
  * table, which publishes `{target}/config` RETAINED on every start.
  *
- * What mints a seventh is a target root in that MANAGERS table or a manifest
- * tree under `APK:BareMetal/`. Adding one means editing this list, and that is
- * deliberate rather than an oversight.
+ * What mints a seventh is a target root in that MANAGERS table or a THIRD
+ * manifest tree beside those two. Adding one means editing this list, and that
+ * is deliberate rather than an oversight.
  */
 export const BAREMETAL_TARGETS = [
   'ESP32',
