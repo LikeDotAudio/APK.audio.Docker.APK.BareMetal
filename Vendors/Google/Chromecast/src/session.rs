@@ -116,15 +116,24 @@ pub const DEFAULT_STATUS_CEILING: Duration = Duration::from_secs(10);
 /// Not the level the device was found at: a bench speaker left at full scale
 /// overnight would ring the hour at full scale, and a chime that startles the
 /// room is a chime somebody unplugs. The level found is restored afterwards —
-/// see [`Session::chime`] — so this is borrowed, not imposed.
+/// see [`chime`], which is a free function and not a `Session` method — so this
+/// is borrowed, not imposed.
 pub const DEFAULT_CHIME_LEVEL: f32 = 0.35;
 
 /// Longest a chime is allowed to hold a device before its volume is put back.
 ///
-/// A ceiling, not a duration: [`Session::chime`] returns as soon as the player
-/// goes idle. It exists because the restore must happen even when the device
-/// never reports finishing — a stream that stalls must not leave the speaker
-/// parked at the chime's level forever.
+/// A CEILING AND, TODAY, ALSO THE DURATION. This said "a ceiling, not a
+/// duration: `Session::chime` returns as soon as the player goes idle", and
+/// [`chime`] has never done that — it sleeps the whole wait with no socket
+/// held, because nothing watches the device while the sound plays and the only
+/// early exit available would be the blocking poll the module header measures
+/// as unsafe on a stalled device. The receiver's own reported duration does
+/// shorten the wait when it gave one, capped by this. Corrected against the
+/// code by PLAN-896.01; `PLAN-896.02` holds the early exit itself.
+///
+/// It exists because the restore must happen even when the device never reports
+/// finishing — a stream that stalls must not leave the speaker parked at the
+/// chime's level forever.
 pub const DEFAULT_CHIME_SETTLE: Duration = Duration::from_secs(20);
 
 /// Added to a receiver-reported duration before the volume is put back, so the
@@ -551,7 +560,7 @@ pub struct Loaded {
 /// the same fields — which is the defect this type's [`Chime::verdict`] closes.
 ///
 /// `idle_reason` and `still_playing` come from the **restore session**, and
-/// they cost nothing: [`restore`] already reads a status back, because
+/// they cost nothing: the private `restore` already reads a status back, because
 /// `restored` is a read-back rather than an intention, and that status has
 /// always carried a `now_playing.idle_reason`. It was being fetched and thrown
 /// away. By the time that session opens, the device has had the whole length of
@@ -1304,7 +1313,10 @@ mod tests {
 
     #[test]
     fn a_sender_taking_the_device_mid_chime_is_neither_a_ring_nor_a_failure() {
-        assert_eq!(verdict_of(Some("CANCELLED"), false), ChimeVerdict::Interrupted);
+        assert_eq!(
+            verdict_of(Some("CANCELLED"), false),
+            ChimeVerdict::Interrupted
+        );
         assert_eq!(
             verdict_of(Some("INTERRUPTED"), false),
             ChimeVerdict::Interrupted
@@ -1342,14 +1354,23 @@ mod tests {
     // that read nothing at all, are both the ABSENCE of the answer.
     #[test]
     fn an_answer_nobody_understands_is_unknown_and_never_a_success() {
-        assert_eq!(verdict_of(Some("SUBTITLES_OFF"), false), ChimeVerdict::Unknown);
+        assert_eq!(
+            verdict_of(Some("SUBTITLES_OFF"), false),
+            ChimeVerdict::Unknown
+        );
         assert_eq!(verdict_of(Some(""), false), ChimeVerdict::Unknown);
         let read_nothing = Restored::nothing_read();
         assert_eq!(
-            verdict_of(read_nothing.idle_reason.as_deref(), read_nothing.still_playing),
+            verdict_of(
+                read_nothing.idle_reason.as_deref(),
+                read_nothing.still_playing
+            ),
             ChimeVerdict::Unknown
         );
-        assert!(!read_nothing.ok, "a restore that read nothing is not restored");
+        assert!(
+            !read_nothing.ok,
+            "a restore that read nothing is not restored"
+        );
     }
 
     // The five spellings `NowPlaying::player_state` can hold, read off
