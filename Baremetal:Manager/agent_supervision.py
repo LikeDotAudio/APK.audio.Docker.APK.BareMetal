@@ -1041,6 +1041,27 @@ def publish_presence(supervisor: Supervisor) -> None:
     def beat():
         client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2) \
             if hasattr(mqtt, "CallbackAPIVersion") else mqtt.Client()
+        # `lastBeat` HERE IS THE CONNECT TIME, AND THAT IS THE CONTRACT, NOT A
+        # BUG IN THIS FILE. PLAN-1012.01 arrived to delete it -- a Will is
+        # composed once at CONNECT and fired arbitrarily later, so an agent
+        # beating for six hours dies reporting its last beat as its first --
+        # and deleting it is the one thing that may not happen here:
+        # `contracts/src/heartbeat.ts` declares `lastBeat` a REQUIRED
+        # `z.iso.datetime()` on AgentHeartbeatSchema, and its own `heartbeatLwt`
+        # helper sets `lastBeat: connectedAtIso` exactly as this line does.
+        # `contracts/rust/src/heartbeat.rs` carries the identical twin. Three
+        # implementations agree; changing only the Python one would put this
+        # node off-contract and off-parity to fix a stamp nobody reads alone.
+        #
+        # WHAT SAVES THE READER is not this document -- it is H3. A consumer
+        # applying `beatIsFresh` against STALE_AFTER_MS (65s, versus this
+        # file's 10s beat) calls a Will's frozen `lastBeat` stale within a
+        # minute and stops believing `status` regardless of what it says. The
+        # contract's own docstring nevertheless promises more than this line
+        # can deliver -- "died no later than keepalive after lastBeat" is false
+        # for any agent that ran longer than its keepalive -- and correcting
+        # that spans TypeScript, Rust and the browser. Carved as PLAN-1096.01,
+        # deliberately NOT folded in here. PLAN-1012.01 is the ruling.
         client.will_set(presence_topic, json.dumps({
             "schemaVersion": 1, "agent": agent_name, "status": "offline",
             "startedAt": connected_at, "lastBeat": connected_at,
