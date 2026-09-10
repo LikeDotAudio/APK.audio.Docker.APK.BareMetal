@@ -386,6 +386,54 @@ impl KomandRepository {
     /// and `tests::the_donor_is_the_same_model_on_every_boot` asserts on it.
     fn donor(&self, model_name: &str, command_name: &str)
              -> Result<(&str, &Command), LookupRefusal> {
+        let answer = self.resolve_donor(model_name, command_name);
+        match &answer {
+            Err(LookupRefusal::Ambiguous { donors, spellings }) => {
+                let first = donors.first().map(String::as_str).unwrap_or("?");
+                let first_scpi = spellings.first().map(String::as_str).unwrap_or("?");
+                // Recomputed rather than taken off the payload, so this line
+                // names exactly the donors the RULE found disagreeing -- a
+                // donor that differs only in the short form counts, and the
+                // payload carries long forms alone. The payload is what the
+                // panel draws (PLAN-1045.01); this is what stderr says.
+                let head = donors.first().and_then(|m| self.models.get(m))
+                    .and_then(|c| c.get(command_name));
+                let rest: Vec<&str> = donors
+                    .iter()
+                    .skip(1)
+                    .filter(|m| match (head, self.models.get(*m).and_then(|c| c.get(command_name))) {
+                        (Some(a), Some(b)) => a.scpi != b.scpi || a.scpi_fast != b.scpi_fast,
+                        _ => true,
+                    })
+                    .map(String::as_str)
+                    .collect();
+                eprintln!(
+                    "   ❌ [KOMAND REPO] '{}' is not declared for model '{}', and the models that do \
+                     declare it do not agree on the SCPI — refusing rather than guessing. \
+                     {} says {:?}; {} disagree. Declare '{}' in {}'s own table.",
+                    command_name, model_name, first, first_scpi,
+                    rest.join(", "), command_name, model_name
+                );
+            }
+            Ok((first_model, _)) => {
+                eprintln!("   ⚠️ [KOMAND REPO] '{}' not found for model '{}' — falling back to {}'s",
+                          command_name, model_name, first_model);
+            }
+            Err(_) => {}
+        }
+        answer
+    }
+
+    /// The donor rule itself, and NOTHING SAID OUT LOUD.
+    ///
+    /// Split out of `donor` under PLAN-1115.01 so the 44 unresolvable pairs can
+    /// be ENUMERATED rather than counted: walking every (model, command) miss
+    /// to find them calls this thousands of times, and a rule that printed a
+    /// line per call would bury its own answer. `donor` is this plus the two
+    /// messages, so there is still one implementation of the rule and the
+    /// message cannot describe a decision the code did not make.
+    fn resolve_donor(&self, model_name: &str, command_name: &str)
+                     -> Result<(&str, &Command), LookupRefusal> {
         let mut donors: Vec<(&str, &Command)> = self
             .models
             .iter()
@@ -419,13 +467,6 @@ impl KomandRepository {
             .map(|(m, _)| *m)
             .collect();
         if !disagreeing.is_empty() {
-            eprintln!(
-                "   ❌ [KOMAND REPO] '{}' is not declared for model '{}', and the models that do \
-                 declare it do not agree on the SCPI — refusing rather than guessing. \
-                 {} says {:?}; {} disagree. Declare '{}' in {}'s own table.",
-                command_name, model_name, first_model, first.scpi,
-                disagreeing.join(", "), command_name, model_name
-            );
             // THE SAME FINDING, HANDED BACK RATHER THAN ONLY PRINTED. Everything
             // above this line went to the agent's stderr, where the bench
             // engineer holding the panel cannot read it. Every donor is named —
@@ -444,9 +485,172 @@ impl KomandRepository {
             });
         }
 
-        eprintln!("   ⚠️ [KOMAND REPO] '{}' not found for model '{}' — falling back to {}'s",
-                  command_name, model_name, first_model);
         Ok((first_model, first))
+    }
+
+    /// Every `(family, command)` pair the donor rule REFUSES, with the donors
+    /// and each donor's own spelling.
+    ///
+    /// PLAN-811.01 measured 44 of these and PLAN-1045.01 made each one loud on
+    /// the panel that trips it. Neither produced the LIST, so the repair had a
+    /// number and no input; this is that list, derived rather than written
+    /// down, so it cannot go stale against the tables it describes.
+    ///
+    /// KEYED BY FAMILY AND NOT BY MODEL, because that is the granularity of the
+    /// decision: rule 2 narrows to the asking model's own family, so every
+    /// model in a family that does not declare the command gets the same
+    /// refusal for the same reason, and listing them one per model would report
+    /// one defect many times. The `asking` model is a witness — a model that
+    /// really is refused this command today — not the only one.
+    ///
+    /// The cure is the one the refusal message names: declare the command in
+    /// the asking model's own table.
+    pub fn unresolvable_pairs(&self) -> Vec<UnresolvablePair> {
+        use std::collections::{BTreeMap, BTreeSet};
+
+        // family -> its models, sorted, so the witness is the same on every run.
+        let mut by_family: BTreeMap<String, Vec<&String>> = BTreeMap::new();
+        for model in self.models.keys() {
+            by_family
+                .entry(self.families.get(model).cloned().unwrap_or_default())
+                .or_default()
+                .push(model);
+        }
+        for models in by_family.values_mut() {
+            models.sort();
+        }
+
+        let mut names: BTreeSet<&str> = BTreeSet::new();
+        for commands in self.models.values() {
+            for name in commands.keys() {
+                names.insert(name.as_str());
+            }
+        }
+
+        let mut out: Vec<UnresolvablePair> = Vec::new();
+        for (family, models) in &by_family {
+            for name in &names {
+                // Rule 2's narrowing, done here rather than through
+                // `resolve_donor`: that function needs a model to ask on behalf
+                // of, and most of these 44 have nobody asking. The comparison
+                // below is rule 3 on the narrowed set -- `scpi` and `scpi_fast`,
+                // first against the rest, donors sorted by model name -- and
+                // `reachable` re-asks the real rule wherever there IS an asker,
+                // so the two cannot claim different things about the same pair.
+                let donors: Vec<(&str, &Command)> = models
+                    .iter()
+                    .filter_map(|m| self.models[*m].get(*name).map(|c| (m.as_str(), c)))
+                    .collect();
+                if donors.len() < 2 {
+                    // THE FAMILY MUST OWN THE COMMAND TWICE OVER FOR THIS TO BE
+                    // ONE OF THE 44. With no in-family donor at all, rule 2
+                    // cannot narrow and every donor in the tree stays a
+                    // candidate -- a spectrum analyser asking a scope for
+                    // `waveform_1` is refused, and rightly, but the cure there
+                    // is not "the donors disagree", it is that the command does
+                    // not belong to that family. That population is an order of
+                    // magnitude larger and is other ground; this is the 44
+                    // PLAN-811.01 measured, where a family's OWN tables
+                    // disagree with each other.
+                    continue;
+                }
+                let (_, first) = donors[0];
+                if !donors.iter().skip(1)
+                    .any(|(_, c)| c.scpi != first.scpi || c.scpi_fast != first.scpi_fast)
+                {
+                    continue;
+                }
+                // Who, if anyone, actually trips it. `donor` runs only on a
+                // MISS, so a command every model in the family declares is a
+                // disagreement no press can reach -- still owed a repair,
+                // because the next model added to the family inherits whichever
+                // spelling sorts first, but not a defect on the bench today.
+                let reachable = models
+                    .iter()
+                    .find(|m| !self.models[**m].contains_key(*name))
+                    .filter(|m| matches!(self.resolve_donor(m, name), Err(LookupRefusal::Ambiguous { .. })))
+                    .map(|m| (*m).clone());
+                out.push(UnresolvablePair {
+                    family: family.clone(),
+                    command: (*name).to_string(),
+                    reachable,
+                    donors: donors.iter().map(|(m, _)| (*m).to_string()).collect(),
+                    spellings: donors.iter().map(|(_, c)| c.scpi.clone()).collect(),
+                });
+            }
+        }
+        out
+    }
+}
+
+/// WHICH PILE A REFUSAL IS IN, and the two piles are not the same job.
+///
+/// PLAN-1115.01 step 2: some of the 44 are one command spelled two ways for
+/// genuinely different instruments, and each of those is owed a real
+/// declaration in the asking model's own table. Some are a placeholder renamed
+/// in one donor and nothing else -- the same SCPI, the same keywords, the same
+/// arguments in the same places -- and one of the two tables can simply be
+/// corrected once somebody with the manual says which.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RefusalKind {
+    /// The spellings are identical once every `<placeholder>` is blanked. A
+    /// rename in one table, not two instruments. Cheap to fix and impossible to
+    /// fix by guessing: `<x_value>` and `<hz_value>` are both defensible names
+    /// for a marker position and only the manual says which this model means.
+    PlaceholderOnly,
+    /// The keywords themselves differ -- `:MEASure:VPP?` against
+    /// `:MEASure:ITEM? VPP,CHANnel1`. Two instruments that answer the same
+    /// question differently, and the asking model owes its own declaration.
+    DifferentCommands,
+}
+
+/// One refusal, as data. See [`KomandRepository::unresolvable_pairs`].
+#[derive(Debug, Clone)]
+pub struct UnresolvablePair {
+    /// The device family that cannot resolve the command.
+    pub family: String,
+    pub command: String,
+    /// The model that actually trips this today, when there is one: a model in
+    /// `family` that does not declare the command and is therefore refused it.
+    /// `None` means every model in the family declares it, so no press reaches
+    /// the disagreement -- until the next model is added to the family and
+    /// inherits whichever spelling sorts first.
+    pub reachable: Option<String>,
+    /// The models that DO declare it, in the order the rule considered them.
+    pub donors: Vec<String>,
+    /// Each donor's own SCPI, index for index with `donors`. Two spellings that
+    /// differ only in a placeholder name are a rename in one table; two that
+    /// differ in the command word are two instruments and owe two declarations.
+    pub spellings: Vec<String>,
+}
+
+impl UnresolvablePair {
+    /// Blank every `<placeholder>` and ask whether the spellings still differ.
+    ///
+    /// Deliberately blunt. It answers "is this only a name?" and nothing else;
+    /// it does not know which name is right, and neither does anything else in
+    /// this tree -- the manual does.
+    pub fn kind(&self) -> RefusalKind {
+        fn blanked(scpi: &str) -> String {
+            let mut out = String::with_capacity(scpi.len());
+            let mut inside = false;
+            for c in scpi.chars() {
+                match c {
+                    '<' => { inside = true; out.push_str("<>"); }
+                    '>' => inside = false,
+                    _ if inside => {}
+                    _ => out.push(c),
+                }
+            }
+            out
+        }
+        let mut shapes = self.spellings.iter().map(|s| blanked(s));
+        let first = shapes.next().unwrap_or_default();
+        if shapes.all(|s| s == first) {
+            RefusalKind::PlaceholderOnly
+        } else {
+            RefusalKind::DifferentCommands
+        }
     }
 }
 
@@ -539,6 +743,69 @@ mod tests {
             "the donor changed across {} boots: {:?}", BOOTS, sorted_answers,
         );
         assert_eq!(sorted_answers.iter().next().unwrap().as_deref(), Some("33220A"));
+    }
+
+    /// THE 44, AS A LIST AND AS A CEILING.
+    ///
+    /// PLAN-811.01 counted them, PLAN-1045.01 made each one loud on the panel
+    /// that trips it, and PLAN-1115.01 found that nothing had been repaired and
+    /// nothing held the number. This is the ratchet: the count may fall, and a
+    /// table edit that adds a disagreement pushes it up and turns this red.
+    ///
+    /// IT IS ALSO THE ENUMERATION. `cargo test --offline unresolvable -- --nocapture`
+    /// prints every pair with its donors and each donor's spelling, which is the
+    /// input the repair needs and which nothing in this tree produced before.
+    /// Derived from the tables on every run rather than committed as a file, so
+    /// it cannot describe a table that has since changed.
+    ///
+    /// A MISSING TREE IS A FAILURE, NOT A SKIP -- the same rule
+    /// `no_model_may_lose_commands` states. A ratchet that quietly passes when
+    /// it cannot find the thing it ratchets is worse than no ratchet.
+    #[test]
+    fn the_unresolvable_donor_pairs_can_only_fall() {
+        /// Measured 2026-09-10 against the 16 models in `Instruments:VISA`.
+        /// Lower it when a repair lands; raising it is a decision, in a plan.
+        const CEILING: usize = 44;
+
+        let root = crate::tools::komand_root().expect(
+            "no Instruments tree found -- the pairs cannot be enumerated, and a ratchet \
+             that cannot look is not a ratchet that passes",
+        );
+        let repository = KomandRepository::new(root.to_str().unwrap_or_default());
+        let pairs = repository.unresolvable_pairs();
+
+        for pair in &pairs {
+            let who = pair.reachable.as_deref().unwrap_or("-- nobody asks");
+            let kind = match pair.kind() {
+                RefusalKind::PlaceholderOnly => "placeholder",
+                RefusalKind::DifferentCommands => "two commands",
+            };
+            eprintln!("   {:<12} {:<34} {:<12} tripped by {:<12} donors:",
+                      pair.family, pair.command, kind, who);
+            for (model, scpi) in pair.donors.iter().zip(pair.spellings.iter()) {
+                eprintln!("        {model:<12} {scpi:?}");
+            }
+        }
+        let reachable = pairs.iter().filter(|p| p.reachable.is_some()).count();
+        let placeholder = pairs.iter().filter(|p| p.kind() == RefusalKind::PlaceholderOnly).count();
+        eprintln!("   {} unresolvable (family, command) pair(s), {reachable} reachable today; \
+                   {placeholder} are a placeholder rename and {} are two different commands; \
+                   ceiling {CEILING}", pairs.len(), pairs.len() - placeholder);
+
+        // The one PLAN-811.01 and this file's own header both name. If it stops
+        // being in the list the repair landed, and the ceiling comes down with it.
+        assert!(
+            pairs.iter().any(|p| p.command == "Set_Marker_X_position"),
+            "the known instance is gone from the list but the ceiling was not lowered",
+        );
+
+        assert!(
+            pairs.len() <= CEILING,
+            "{} unresolvable donor pairs, up from {CEILING}. A command declared two ways in two \
+             tables is refused on every press -- see the list above, and declare it in the \
+             asking model's own table.",
+            pairs.len(),
+        );
     }
 
     #[test]
