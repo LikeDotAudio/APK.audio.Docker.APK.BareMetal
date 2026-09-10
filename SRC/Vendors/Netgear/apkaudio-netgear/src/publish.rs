@@ -63,7 +63,20 @@ pub const DEVICE_HEAD: &str = "Device";
 /// `-vendor` suffix is the whole of the promise: pass-through, read at your own
 /// risk. `device`, `poe` and `neighbors` are pass-throughs too and are NOT yet
 /// renamed — that document says so out loud rather than leaving it implied.
-pub const LEAVES: [&str; 5] = ["state", "device", "ports-vendor", "poe", "neighbors"];
+/// Every leaf this agent publishes under a switch. `agent.rs`'s `reads` table
+/// is where they are fetched; this is the list a consumer may expect, and the
+/// two are held to each other by `leaves_match_the_reads_table` below.
+pub const LEAVES: [&str; 9] = [
+    "state",
+    "device",
+    "ports-vendor",
+    "ports-config",
+    "poe",
+    "neighbors",
+    "lag",
+    "networks",
+    "profile-templates",
+];
 
 /// `APK.audio/System/Protocols/netgear/Device/{host}/{leaf}`.
 ///
@@ -150,6 +163,85 @@ mod tests {
                 assert_eq!(path, vec!["Device", "10_201_100_164", "ports-vendor"]);
             }
             other => panic!("{topic} parsed as {other:?}, not the Protocols family"),
+        }
+    }
+
+    /// LEAVES AND THE READS TABLE ARE ONE LIST IN TWO PLACES, and this is the
+    /// one that says so. `agent.rs` fetches; this file declares what a consumer
+    /// may expect. A leaf fetched and not declared is a topic nothing documents;
+    /// a leaf declared and not fetched is a topic that never arrives, and a
+    /// display waiting on it waits forever. `state` is the one declared leaf
+    /// with no read behind it, because `poll_once` publishes it itself.
+    #[test]
+    fn leaves_match_the_reads_table() {
+        let agent = include_str!("agent.rs");
+        let table = agent
+            .split_once("let reads: [(&str, &str); ")
+            .expect("agent.rs no longer declares a `reads` table")
+            .1;
+        let table = table.split_once("];").expect("unterminated `reads` table").0;
+
+        let mut fetched: Vec<&str> = vec![];
+        for line in table.lines() {
+            let line = line.trim();
+            if !line.starts_with("(\"") {
+                continue; // a comment, or the array's own header
+            }
+            let name = line[2..].split('"').next().expect("malformed reads entry");
+            fetched.push(name);
+        }
+        assert!(fetched.len() >= 8, "only {} read(s) parsed out of agent.rs", fetched.len());
+
+        for leaf in fetched.iter() {
+            assert!(
+                LEAVES.contains(leaf),
+                "agent.rs fetches `{leaf}` and LEAVES does not declare it"
+            );
+        }
+        for leaf in LEAVES {
+            assert!(
+                leaf == "state" || fetched.contains(&leaf),
+                "LEAVES declares `{leaf}` and agent.rs fetches nothing for it"
+            );
+        }
+    }
+
+    /// AND THE DISPLAY READS THEM. `OS.SWITCH_BUS_READS` in
+    /// `APK:OS/Network/switch-bus/switch-bus.js` maps each leaf to the action
+    /// the store files it under, and `switchBusApply` DROPS a leaf the map does
+    /// not name — deliberately, so the store never holds a shape no renderer
+    /// knows. That makes a leaf added on the Rust side and not the JavaScript
+    /// side silent: it arrives and is discarded. The cross-language checker
+    /// that held the pair was deleted with its folder on 2026-09-10, so the
+    /// assertion lives here now, where `cargo test` runs it. PLAN-792.01.
+    #[test]
+    fn leaves_are_read_by_the_display() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../../../..")
+            .canonicalize()
+            .expect("no checkout above this crate");
+        let path = root.join(
+            "APK:DOCKERS/APK:audio:WebPortal/SRC/APK:OS/Network/switch-bus/switch-bus.js",
+        );
+        let source = std::fs::read_to_string(&path)
+            .unwrap_or_else(|e| panic!("switch-bus.js is not at {}: {e}", path.display()));
+        let map = source
+            .split_once("OS.SWITCH_BUS_READS = {")
+            .expect("switch-bus.js no longer declares OS.SWITCH_BUS_READS")
+            .1;
+        let map = map.split_once("};").expect("unterminated SWITCH_BUS_READS").0;
+
+        for leaf in LEAVES {
+            // `state` is the agent's liveness and is read by `switchBusApply`'s
+            // own branch, not through the leaf map.
+            if leaf == "state" {
+                continue;
+            }
+            assert!(
+                map.contains(&format!("'{leaf}'")),
+                "the agent publishes `{leaf}` and switch-bus.js drops it — \
+                 add it to OS.SWITCH_BUS_READS"
+            );
         }
     }
 

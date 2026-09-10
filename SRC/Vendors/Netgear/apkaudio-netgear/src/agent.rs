@@ -202,14 +202,42 @@ fn poll_once(client: &Client, host: &str, username: &str, password: &str) {
         }
     };
 
-    let reads: [(&str, &str); 4] = [
+    // EIGHT READS, ONE LOGIN, AND EVERY LEAF NAMED FOR ITS ENDPOINT.
+    //
+    // It was four, and the Network display reads eight — so four of the
+    // display's tabs had no leaf to subscribe to and each fell back to spawning
+    // a `netgear-cli` process and a fresh login per tab. PLAN-391.01 measured
+    // that from the browser: the Ports tab, which is the one the window opens
+    // on, still cost two POSTs, and every one of them is an empty panel behind
+    // a five-second connect timeout when the switch is off. The four added here
+    // cost nothing extra at the switch — they ride the login this loop already
+    // holds. PLAN-792.01.
+    //
+    // THE LEAF IS NAMED FOR THE ENDPOINT AND NEVER FOR THE CLI SUBCOMMAND, and
+    // `ports` is the case that forces the rule: `netgear-cli ports` is
+    // `/api/v1/swcfg_port`, the port CONFIGURATION table, while the leaf the
+    // agent already published is `/api/v1/swcfg_ports_status`. Two different
+    // payloads, one obvious name; naming the new one `ports` is how the two get
+    // swapped.
+    let reads: [(&str, &str); 8] = [
         ("device", "/api/v1/device_info"),
         // `ports-vendor`, not `ports`: this crate republishes the M4350's body
         // verbatim, and `ports` is the leaf name reserved for the decoded row
         // described in `230_📐📡🤝 Standards and Protocols/SWITCH_PORTS_ROW.md`.
         ("ports-vendor", PORT_STATUS),
+        ("ports-config", "/api/v1/swcfg_port"),
         ("poe", "/api/v1/swcfg_poe"),
         ("neighbors", NEIGHBORS),
+        ("lag", "/api/v1/sw_lag_cfg"),
+        // THE VLAN AND QoS TABS ARE COMPOSITIONS AND GET NO LEAF OF THEIR OWN.
+        // `netgear-cli vlans` is `/api/v1/profile/list` + the port status table;
+        // `qos` is `/api/v1/profile` + both of those. Publishing either as one
+        // leaf would put `swcfg_ports_status` on the bus a SECOND time under a
+        // second name — the exact collision the rule above exists to prevent —
+        // so the two endpoints they add are published on their own and the
+        // display composes what it draws. PLAN-792.01.
+        ("networks", "/api/v1/profile/list"),
+        ("profile-templates", "/api/v1/profile"),
     ];
 
     let mut published: Vec<&str> = Vec::new();
