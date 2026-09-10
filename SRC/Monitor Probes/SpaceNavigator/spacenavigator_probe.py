@@ -575,7 +575,8 @@ def find_puck():
 
 class SpaceNavigatorProbe:
     def __init__(self, broker=None, port=None, topic_base=None, client_id=None,
-                 rate=20, deadband=4, node=None, synthetic=False, take_over=False):
+                 rate=20, deadband=4, node=None, synthetic=False, take_over=False,
+                 grab=False):
         self.hostname = socket.gethostname()
         self.broker = broker
         self.port = port
@@ -641,16 +642,38 @@ class SpaceNavigatorProbe:
         # otherwise, and `settings_from` is published in the status so a window
         # can tell a bench that was tuned from one that is stock — which is the
         # first thing worth knowing about a configuration you did not write.
-        # The two flags this probe has always had seed the declared defaults,
-        # so `--rate 50` is visible as `pacing.rate_hz` in the status rather
-        # than contradicting it. A configuration arriving on the bus outranks
-        # both, which is the right way round: the flag is what this process was
+        # The flags that name a setting SEED the declared defaults, so
+        # `--rate 50` is visible as `pacing.rate_hz` in the status rather than
+        # contradicting it. A configuration arriving on the bus outranks all of
+        # them, which is the right way round: the flag is what this process was
         # started with, the topic is what the bench decided.
+        #
+        # `--grab` joined them under PLAN-854.03. It was the one setting with no
+        # flag, so the only way to answer "give this console the puck and
+        # nothing else" was to stand up a broker, publish a retained JSON
+        # document and restart the probe -- while `--rate` and `--deadband`,
+        # which the same config topic also carries, both had one. Seeded here
+        # and not applied here: `apply_grab` is still the single place the
+        # ioctl is issued, so the flag and the topic reach the device down one
+        # path rather than two.
         self.settings = merge(DEFAULT_SETTINGS, {
             "pacing": {"rate_hz": self.rate},
             "axes": {name: {"deadband": self.deadband} for name in AXIS_NAMES},
+            "transport": {"grab": bool(grab)},
         })
         self.settings_from = "default"
+        # WHEN THE TUNING IN THE STATUS WAS LAST SET, and the answer to the one
+        # question `settings_from` was being read as answering. A Will is handed
+        # to the broker in the CONNECT packet and paho reads it only there, so
+        # every tuning field on a Will is whatever this probe STARTED with,
+        # permanently, for the life of that connection — a bench retuned to
+        # `heartbeat_s: 10` runs for a week saying so and then dies leaving a
+        # retained document that says 2. A staleness guard reading it declares
+        # the probe stale five times sooner than the bench was configured for.
+        # Stamped here at construction and again in `honour_settings`; paired
+        # with `tuning_frozen` below, which is what makes it PLAIN rather than a
+        # comparison the consumer has to think of making. PLAN-852.03.
+        self.settings_at = datetime.now().isoformat()
         self.smoothed = {name: 0.0 for name in AXIS_NAMES}
         self.moving_at = 0.0
         self.published_at = 0.0
@@ -894,6 +917,7 @@ class SpaceNavigatorProbe:
             # this docstring promises cannot happen. See PLAN-368.01.
             self.settings = DEFAULT_SETTINGS
             self.settings_from = "default"
+            self.settings_at = datetime.now().isoformat()
             print("⚙️ [SpaceNavigator] configuration cleared — back to defaults")
         else:
             try:
@@ -909,6 +933,7 @@ class SpaceNavigatorProbe:
 
             self.settings = merge(DEFAULT_SETTINGS, incoming)
             self.settings_from = doc.get("by") or "bus"
+            self.settings_at = datetime.now().isoformat()
 
             # What arrived that this probe cannot act on, said once and by name. A
             # setting accepted and quietly not applied is worse than one refused,
@@ -1043,9 +1068,40 @@ class SpaceNavigatorProbe:
             # cannot disagree -- which is the only condition under which two
             # spellings of one number are allowed to coexist here.
             "rate_hz": self.rate,
+            # WHETHER THIS PROCESS HAS THE PUCK TO ITSELF, both as asked and as
+            # held. `grab` is the setting -- `--grab` seeds it, the config topic
+            # outranks it -- and `grabbed` is whether the EVIOCGRAB actually
+            # took. They are two keys and not one because `apply_grab` treats a
+            # failed grab as a warning and carries on, so a status carrying only
+            # the setting would claim exclusivity this probe does not have.
+            #
+            # Before PLAN-854.03 neither was published, and the grab was the one
+            # setting with no flag either -- so an operator could not ask for it
+            # from the command line and could not see it once it was on. On a
+            # WILL `grabbed` is always False, for the same reason the paragraph
+            # above gives about the tuning: the document is composed at CONNECT
+            # and `apply_grab` does not run until the retained config arrives.
+            "transport": {
+                "grab": bool(self.settings.get("transport", {}).get("grab", False)),
+                "grabbed": bool(self.grabbed),
+            },
             # Where the tuning came from. A window can tell a bench that was
             # configured from one that is stock without diffing the documents.
             "settings_from": self.settings_from,
+            # WHEN THAT TUNING WAS SET, and WHETHER IT CAN STILL BE TRUSTED.
+            # `settings_from` was the only tell a consumer had, and reading a
+            # provenance string as a freshness marker is not a thing this
+            # repository has ever asked anyone to do — see the paragraph above
+            # on what a Will cannot promise. These two say it outright: on a
+            # live `online` status `tuning_frozen` is False and `tuning_as_of`
+            # is when the settings last changed; on a Will it is True and the
+            # stamp is the moment of CONNECT, because that is when the tuning in
+            # that document stopped moving. A staleness guard can then use
+            # `pacing.heartbeat_s` from a live status and know to distrust it
+            # from a Will, instead of being five times early and unable to tell.
+            # PLAN-852.03.
+            "tuning_as_of": self.settings_at,
+            "tuning_frozen": False,
             "config_topic": self.config_topic,
             # WHICH CODE WROTE THIS DOCUMENT. `client_id` above says which
             # connection; this says which SOURCE that connection is running,
@@ -1451,7 +1507,19 @@ class SpaceNavigatorProbe:
         # `pacing.heartbeat_s`, which the Will now carries. PLAN-694.01 put
         # that pacing on the status for exactly this reader.
         will = self.status_payload("offline")
-        will["connected_at"] = datetime.now().isoformat()
+        connected_at = datetime.now().isoformat()
+        will["connected_at"] = connected_at
+        # THE TUNING ON THIS DOCUMENT IS FROZEN HERE AND SAYS SO. Everything
+        # else on a Will survives a death truthfully; the tuning fields cannot,
+        # because the retained `config` arrives on a subscription made in
+        # `on_connect` — after this packet is already lodged with the broker —
+        # and `will_set` on a live session changes nothing. Re-arming would mean
+        # a reconnect per settings change, which `subject_holder` and
+        # PLAN-781.01's eviction logic both have opinions about, and narrowing
+        # the document would re-open what PLAN-852.01 fixed. So the Will keeps
+        # the tuning and labels it. PLAN-852.03.
+        will["tuning_frozen"] = True
+        will["tuning_as_of"] = connected_at
         self.client.will_set(self.status_topic, json.dumps(will),
                              qos=1, retain=True)
 
@@ -1722,6 +1790,15 @@ def main():
                         help="Walk the six axes with a hand on the puck and report observed "
                              "against AXIS_CONVENTION. Touches no broker, and does NOT set "
                              "sense_confirmed -- see PLAN-368.01.")
+    parser.add_argument("--grab", action="store_true",
+                        help="Take EVIOCGRAB on the event node: this process reads the puck "
+                             "and NOTHING ELSE DOES. The desktop stops seeing it, `evtest` "
+                             "stops seeing it, and that is the whole effect -- so it is off "
+                             "unless asked for, here or on the config topic. It is NOT how two "
+                             "probes are separated: that is the per-node lock `take_node_lock` "
+                             "holds, which refuses the second probe by name before it opens a "
+                             "socket. A grab is applied only after the broker connection, and "
+                             "its EBUSY names nobody. PLAN-854.03.")
     parser.add_argument("--synthetic", action="store_true",
                         help="Publish generated axes with no puck attached. The subscribers "
                              "cannot tell the difference and that is the point -- see PLAN-105.03.")
@@ -1751,7 +1828,7 @@ def main():
                                 topic_base=args.topic_base, node=args.node,
                                 client_id=args.client_id, take_over=args.take_over,
                                 rate=args.rate, deadband=args.deadband,
-                                synthetic=args.synthetic)
+                                synthetic=args.synthetic, grab=args.grab)
     return probe.run(run_once=args.once)
 
 
