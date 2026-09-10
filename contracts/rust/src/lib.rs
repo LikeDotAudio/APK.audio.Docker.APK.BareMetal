@@ -36,7 +36,7 @@ pub mod broker_auth;
 /// The brand's visual constants, read from `contracts/tokens/brand.json`.
 /// Here for the same reason `broker_auth` is: more than one top-level directory
 /// must agree on the value exactly, and this is the only layer all three
-/// languages already import. See `002_Philosophy/Styles/where a design token
+/// languages already import. See `002_🏛⚖📜 Philosophy/Styles/where a design token
 /// lives.md` for the decision and the category error it tolerates.
 pub mod tokens;
 

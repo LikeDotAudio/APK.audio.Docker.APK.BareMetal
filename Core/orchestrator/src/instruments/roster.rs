@@ -53,6 +53,70 @@ pub(super) fn state_path(root: &Path) -> PathBuf {
     crate::broker::node_directory(root).join(STATE)
 }
 
+/// The read-only probe that can tell a switched-off box from a missing one.
+///
+/// Not a lane and never will be — its own header rules that out, and the rule
+/// is about GATING. This is not a gate: `state.json` is reported and never
+/// asserted, exactly the posture the probe already holds, so its verdict is
+/// allowed here where it is not allowed in `check.sh`.
+const PROBE: &str = ".apk.scripts/probe_bench_addresses.py";
+
+/// `resource -> verdict` from the probe, or empty when it cannot be run.
+///
+/// Empty is the ordinary answer, not the failure: the orchestrator usually runs
+/// in a container with no checkout mounted and no ARP visibility, and a merge
+/// there must cost nothing and say nothing extra. So every step is a graceful
+/// absence — no script, not executable, no interpreter, a non-zero exit, output
+/// that is not the JSON expected — and each one returns the empty map rather
+/// than logging a complaint on a path that is normal.
+///
+/// Run under `timeout` when the coreutil is there, because this sits on the
+/// merge and a probe that pings waits as long as the network does. Measured
+/// 2026-09-10 against the 39 frames this tree draws: 12s wall.
+fn probe_detail(root: &Path) -> HashMap<String, String> {
+    let mut detail = HashMap::new();
+    let script = root.join(PROBE);
+    let Ok(metadata) = std::fs::metadata(&script) else {
+        return detail;
+    };
+    if !metadata.is_file() {
+        return detail;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        if metadata.permissions().mode() & 0o111 == 0 {
+            return detail;
+        }
+    }
+    let run = std::process::Command::new("timeout")
+        .arg("120")
+        .arg(&script)
+        .arg("--json")
+        .output()
+        .or_else(|_| std::process::Command::new(&script).arg("--json").output());
+    let Ok(output) = run else {
+        return detail;
+    };
+    if !output.status.success() {
+        return detail;
+    }
+    let Ok(report) = serde_json::from_slice::<Value>(&output.stdout) else {
+        return detail;
+    };
+    let Some(rows) = report["instruments"].as_array() else {
+        return detail;
+    };
+    for row in rows {
+        if let (Some(resource), Some(verdict)) =
+            (row["resource"].as_str(), row["verdict"].as_str())
+        {
+            detail.insert(resource.to_string(), verdict.to_string());
+        }
+    }
+    detail
+}
+
 /// One row per resource this merge knows about, `status` drawn from
 /// `contracts/tokens/state.json`'s vocabulary and nothing else.
 ///
@@ -60,32 +124,58 @@ pub(super) fn state_path(root: &Path) -> PathBuf {
 /// resource THIS pass; `unknown` (kinda) otherwise. Not `offline`/`unresponsive`
 /// (dead): `ROSTER`'s own doc comment rules that a scan that misses a device is
 /// a fact about the scan, not a tested absence, and this merge is exactly that
-/// scan — the file for a TESTED absence is `probe_bench_addresses.py`'s report,
-/// which stays read-only on purpose (see its header) and is not this.
+/// scan. A TESTED absence is `probe_bench_addresses.py`'s to state, and since
+/// PLAN-1025.01 its verdict rides along in `detail` where it can be had — but
+/// in the probe's vocabulary, in an advisory field, never promoted into
+/// `status`. The probe stays read-only and stays out of `check.sh`.
 ///
 /// `checked` is an ISO-8601 stamp taken NOW, every call, so a consumer can tell
 /// a live answer from one this merge is just carrying forward — PLAN-803.01
 /// measured what reading state with no age costs.
+///
+/// `detail` is the one thing here that is NOT from the token — PLAN-1025.01.
+/// `unknown` was five situations wearing one word: this scan missed a box that
+/// answered a minute ago; the gateway in front of fifteen of them is down; the
+/// box is off; the box is gone; the address is on a segment nothing here is
+/// attached to. Each wants a different next action and the file could not tell
+/// them apart. `probe_bench_addresses.py` already can, so its verdict is
+/// carried verbatim in its own six-word vocabulary — `answers`, `gateway-only`,
+/// `silent`, `absent`, `off-network`, `no-transport` — rather than a fourth
+/// vocabulary being minted to hold it.
+///
+/// It is advisory and it is OPTIONAL: absent whenever the probe could not run,
+/// which is every container. `status` stays the load-bearing column and stays
+/// the token's two words, so `check.sh statewords` is asked nothing new.
+///
+/// Only an `unknown` row gets one. An `identified` row was answered by a VISA
+/// transaction this pass, which is a stronger statement than any ARP result,
+/// and pinning a second verdict beside it could only ever disagree with it.
 fn write_state(root: &Path, out: &[Device], by_resource: &HashMap<String, Device>) {
+    let detail = probe_detail(root);
     let devices: Vec<Value> = out
         .iter()
         .map(|d| {
-            let status = if by_resource.contains_key(&d.resource) {
-                "identified"
-            } else {
-                "unknown"
-            };
-            json!({
+            let identified = by_resource.contains_key(&d.resource);
+            let mut row = json!({
                 "resource": d.resource,
-                "status": status,
+                "status": if identified { "identified" } else { "unknown" },
                 "checked": chrono::Utc::now().to_rfc3339(),
-            })
+            });
+            if !identified {
+                if let Some(verdict) = detail.get(&d.resource) {
+                    row["detail"] = json!(verdict);
+                }
+            }
+            row
         })
         .collect();
     let document = json!({
         "_comment": "GENERATED on every merge — not hand-edited, not tracked. \
                      `status` is contracts/tokens/state.json's vocabulary and \
-                     nothing else. See bench.json's _comment and PLAN-947.01.",
+                     nothing else. `detail`, when present, is \
+                     probe_bench_addresses.py's own verdict for an `unknown` \
+                     row -- advisory, absent whenever the probe could not run. \
+                     See bench.json's _comment, PLAN-947.01 and PLAN-1025.01.",
         "devices": devices,
     });
     let path = state_path(root);

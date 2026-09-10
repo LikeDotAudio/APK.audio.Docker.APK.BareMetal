@@ -5,6 +5,25 @@
     V="APK:DOCKERS/APK:BareMetal/Protocol/Protocol-visa/Test"
     python3 "$V/visa_tester.py" list
     python3 "$V/visa_tester.py" idn [--resource RSRC]
+
+`list` IS THE DEFAULT ACTION, AND ON A BENCH WITH THE RUST BACKEND LOADED IT
+DOES MORE THAN LIST. It retained-publishes what it found, starts the MQTT
+Write/Read daemon, and then monitors the bus. Two things it used to do without
+being asked now need a flag, because neither is a listing (PLAN-1011.02):
+
+    --reset          send `*RST` to every online instrument before the status
+                     sweep. DEFAULT OFF. Without it the sweep still runs and
+                     still reports `*STB?` and `:SYST:ERR?`; the instruments
+                     simply keep the state you left them in.
+    --duration N     seconds to live-monitor Write/Read after the sweep, then
+                     exit 0 on its own. DEFAULT 0, which means forever, i.e.
+                     exactly today's `signal.pause()` -- preserved, but now as
+                     an explicit choice rather than the only one. Any N > 0
+                     makes this callable from a script or a check lane.
+
+WHERE the publish/daemon tail belongs -- `list` or `publish` -- is a separate,
+open ruling held by PLAN-1011.01 (BLOCKED, decision). Neither flag above moves
+it, and neither should be taken as having settled it.
 """
 import pathlib, sys
 import os
@@ -15,7 +34,7 @@ import os
 # it builds a path that is simply not there, the import below falls through to
 # the stub, and every ini value is silently defaulted.
 #
-# The helpers live in `APK:Documentation/230_Standards and Protocols/Protocols/`.
+# The helpers live in `APK:Documentation/230_📐📡🤝 Standards and Protocols/Protocols/`.
 # Reaching them is necessary and not sufficient: `_proto_util.py`'s `COMPROTOCOLS`
 # constant points at an `apkaudio-<proto>/config.ini` beneath a crate tree spelled
 # with an underscore, under a `backend` level that dissolved, resolved relative to
@@ -27,7 +46,7 @@ import os
 _REPOSITORY_ROOT = pathlib.Path(__file__).resolve().parents[5]
 sys.path.insert(
     0,
-    str(_REPOSITORY_ROOT / "APK:Documentation" / "230_Standards and Protocols" / "Protocols"),
+    str(_REPOSITORY_ROOT / "APK:Documentation" / "230_📐📡🤝 Standards and Protocols" / "Protocols"),
 )
 import argparse
 try:
@@ -43,6 +62,22 @@ if __name__ == "__main__":
     ap.add_argument("action", nargs="?", default="list", choices=["list", "idn", "publish"])
     ap.add_argument("--resource", default=configuration.get("resource", ""))
     ap.add_argument("--timeout", type=int, default=int(configuration.get("timeout_ms", 5000)))
+    # `*RST` IS AN OPT-IN, NOT A SIDE EFFECT OF ASKING WHAT IS PLUGGED IN.
+    # PLAN-1011.02. The `list` tail used to reset every instrument that answered
+    # `*IDN?`, on the default action, with no mention of it in the USAGE lines --
+    # so the command a person runs to see the bench also wiped the state of every
+    # box on it. Sending a reset is not a listing under any reading of the word,
+    # and that is true whichever way PLAN-1011.01 rules on where the tail lives.
+    ap.add_argument("--reset", action="store_true",
+                    help="send *RST to every online instrument before the status "
+                         "sweep (default: off, instruments keep their state)")
+    # A TESTER THAT ONLY EVER ENDS BY Ctrl+C CANNOT BE CALLED BY ANYTHING.
+    # PLAN-1011.02. The live monitor was a bare `signal.pause()`, so no script,
+    # no CI step and no check.sh lane could run this file to completion. 0 keeps
+    # the old behaviour exactly, and now it is a choice somebody made.
+    ap.add_argument("--duration", type=int, default=0, metavar="N",
+                    help="seconds to live-monitor Write/Read before exiting 0; "
+                         "0 (the default) monitors until Ctrl+C, as before")
     a = ap.parse_args()
     # The backend is chosen ONCE here and its name is bound to `backend_name`, so
     # that nothing further down can announce a backend this run did not load. It
@@ -128,13 +163,21 @@ if __name__ == "__main__":
         #   2. starts the MQTT Write/Read daemon,
         #   3. sends `*RST` to EVERY online instrument it just found, and
         #   4. blocks on `signal.pause()` and never returns.
-        # None of that is in the USAGE lines at the top of this file, and there
-        # is a separate `publish` action above whose whole job is (1).
-        # Whether `list` should do any of this is an owner's ruling, not an
+        #
+        # (3) AND (4) ARE FIXED. PLAN-1011.02 put the reset behind `--reset`
+        # (default off) and gave the monitor `--duration N` (0 = forever, the
+        # old behaviour, now as an explicit choice), and the USAGE lines at the
+        # top of this file describe both. So the default action no longer resets
+        # anything and can be run to completion by a script.
+        #
+        # (1) AND (2) ARE STILL HERE, AND WHERE THEY BELONG IS STILL OPEN.
+        # There is a separate `publish` action above whose whole job is (1).
+        # Whether `list` should do any of it is an owner's ruling, not an
         # agent's: a bench workflow may depend on the current behaviour. The
         # ruling is held by PLAN-1011.01, which is BLOCKED on exactly it.
-        # Until it is settled, this comment is the warning the USAGE lines do
-        # not carry -- do not delete it without closing that plan.
+        # Until it is settled, this comment is the map of what the default
+        # action still does beyond listing -- do not delete it without closing
+        # that plan.
         # ---------------------------------------------------------------------
         print(f"\n🚀 PUBLISHING CONNECTION TO DETAILS TO MQTT:   [VISA] Using {backend_name}")
         if hasattr(rm, "publish_devices_mqtt"):
@@ -191,16 +234,24 @@ if __name__ == "__main__":
                         topic_prefix = f"{base_topic.rstrip('/')}/{cat}/{model}/Dev{count}"
                         device_topics.append((resource, topic_prefix))
                 
-                # --- Reset all online devices via MQTT Write ---
-                print("\n🔄 Resetting all online devices via MQTT...")
-                for resource, topic_prefix in device_topics:
-                    write_topic = f"{topic_prefix}/Write"
-                    print(f"   📡 [MQTT] -> *RST to {write_topic}")
-                    mqttc.publish(write_topic, "*RST", qos=1)
-                sys.stdout.flush()
-                
-                print("\n⏳ Waiting 5 seconds after reset...")
-                time.sleep(5)
+                # --- Reset all online devices via MQTT Write --- OPT-IN ONLY.
+                # PLAN-1011.02: this loop used to be unconditional on the default
+                # action. The five-second settle belongs to the reset and moves
+                # with it -- there is nothing to wait for when nothing was reset.
+                if a.reset:
+                    print("\n🔄 Resetting all online devices via MQTT...")
+                    for resource, topic_prefix in device_topics:
+                        write_topic = f"{topic_prefix}/Write"
+                        print(f"   📡 [MQTT] -> *RST to {write_topic}")
+                        mqttc.publish(write_topic, "*RST", qos=1)
+                    sys.stdout.flush()
+
+                    print("\n⏳ Waiting 5 seconds after reset...")
+                    time.sleep(5)
+                else:
+                    print("\n⏭️  No reset sent. Instruments keep their current state.")
+                    print("   💡 Pass --reset to send *RST to every online device first.")
+                    sys.stdout.flush()
                 
                 # --- Check status via MQTT Write (queries end with ?) ---
                 print("\n📊 Checking device status via MQTT Write/Read...")
@@ -248,13 +299,32 @@ if __name__ == "__main__":
                 print("\n✅ All commands sent via MQTT Write/Read pipeline!")
                 print("   💡 Publish a SCPI command to .../DevN/Write to send it to the device.")
                 print("   💡 If the command ends with '?', the response appears in .../DevN/Read.")
-                print("\n👁️  Live monitoring Write/Read activity. Press Ctrl+C to stop.\n")
+                if a.duration > 0:
+                    print(f"\n👁️  Live monitoring Write/Read activity for {a.duration}s, "
+                          "then exiting. Ctrl+C stops it sooner.\n")
+                else:
+                    print("\n👁️  Live monitoring Write/Read activity. Press Ctrl+C to stop.")
+                    print("   💡 Pass --duration N to monitor for N seconds and exit on its own.\n")
                 sys.stdout.flush()
                 try:
-                    import signal
-                    signal.pause()
+                    if a.duration > 0:
+                        # A BOUNDED WAIT, NOT `signal.pause()`. PLAN-1011.02.
+                        # `time.sleep` and not a pause-with-alarm, because the
+                        # alarm handler would have to be installed on the main
+                        # thread and this block already runs under paho's own
+                        # loop thread; a sleep needs nothing installed and is
+                        # interruptible by Ctrl+C in exactly the same way.
+                        time.sleep(a.duration)
+                        print("\n🛑 Monitor duration elapsed.")
+                    else:
+                        import signal
+                        signal.pause()
                 except KeyboardInterrupt:
                     print("\n🛑 Daemon stopped by user.")
+                finally:
+                    # The teardown was inside the KeyboardInterrupt arm, so the
+                    # client was only ever stopped when a person interrupted it.
+                    # A bounded run must hang up too. PLAN-1011.02.
                     mqttc.loop_stop()
                     mqttc.disconnect()
                 # -----------------------------------------------------------

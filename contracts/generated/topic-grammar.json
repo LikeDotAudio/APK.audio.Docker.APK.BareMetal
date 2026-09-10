@@ -93,7 +93,7 @@
     "gui": {
       "pattern": "APK.audio/Gui/{...panelPath}/{field}",
       "retain": "live-event",
-      "payload": "Envelope",
+      "payload": "-",
       "producer": "browser widgets",
       "consumers": [
         "browser widgets",
@@ -123,7 +123,7 @@
     "komandCmd": {
       "pattern": "APK.audio/Komand/cmd/{verb}/{deviceClass}/{model}",
       "retain": "live-event",
-      "payload": "KomandHandlerMsg (Phase 3)",
+      "payload": "-",
       "producer": "browser widgets",
       "consumers": [
         "komand-agent"
@@ -132,7 +132,7 @@
     "komandState": {
       "pattern": "APK.audio/Komand/state/{deviceClass}/{model}/{capability}",
       "retain": "retained-state",
-      "payload": "KomandStateDoc (Phase 3)",
+      "payload": "-",
       "producer": "komand-agent",
       "consumers": [
         "browser widgets"
@@ -141,7 +141,7 @@
     "komandClockArmed": {
       "pattern": "APK.audio/Komand/Clock/Armed",
       "retain": "retained-state",
-      "payload": "KomandClockArmed",
+      "payload": "ArmedLedger",
       "producer": "komand-agent (mqtt.rs, on every arm and disarm)",
       "consumers": [
         "komand-agent itself, on connect"
@@ -160,7 +160,7 @@
       "pattern": "APK.audio/MIDI/{device}/{channel}/{control}",
       "retain": "retained-state",
       "payload": "-",
-      "producer": "APK:BareMetal/Protocol-midi (mapper.rs topic_and_value)",
+      "producer": "APK:BareMetal/Protocol/Protocol-midi (mapper.rs topic_and_value)",
       "consumers": [
         "(none yet — this tree is written and not read)"
       ]
@@ -275,7 +275,7 @@
       "pattern": "APK.audio/System/Protocols/{proto}/Scan/Log",
       "retain": "live-event",
       "payload": "ScanLogLine",
-      "producer": "Core/orchestrator/src/services/visa.rs + seed_mqtt_discovery.py",
+      "producer": "APK:BareMetal/Core/orchestrator/src/services/visa.rs (SCAN_LOG_TOPIC) + .apk.scripts/seed_mqtt_discovery.py",
       "consumers": [
         "comMQTT/MqttProvider.jsx",
         "libControl/special/ScanActivity"
@@ -333,7 +333,7 @@
     "log": {
       "pattern": "APK.audio/System/Log/{source}/{level}",
       "retain": "live-event",
-      "payload": "LogEvent",
+      "payload": "-",
       "producer": "every agent",
       "consumers": [
         "system console (Phase 4)"

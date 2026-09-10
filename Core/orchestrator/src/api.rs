@@ -494,6 +494,10 @@ fn ascii_escaped(json: &str) -> String {
 }
 
 #[cfg(test)]
+#[path = "api_readme_tests.rs"]
+mod api_readme_tests;
+
+#[cfg(test)]
 mod path_safety_tests {
     use super::resolve_within;
     use std::fs;

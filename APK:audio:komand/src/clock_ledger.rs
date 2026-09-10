@@ -20,6 +20,31 @@
 //! nineteenth frequency preset arms with a bare `tod` and has no tick boxes at
 //! all, so a veto needs positive evidence of unticking rather than an absence
 //! of evidence of ticking.
+//!
+//! ONE INSTRUMENT INPUT FOLLOWS ONE CLOCK, AND THE LAST ARM IS THE ONE THAT
+//! HOLDS. Every generator on this bench is drawn TWICE from one template — once
+//! under `1_Instruments/` and once under `7_Device_Consoles/` — with byte-identical
+//! `komand_handler` blocks and two different GUI topics. The map below is keyed
+//! by topic, so before PLAN-1027.01 both panels could arm the same knob at two
+//! different tiers, `due()` handed back two writes for one instrument at two
+//! cadences with no ordering between them, and neither `Arm::Off` could reach
+//! the other because `disarm` is by topic too.
+//!
+//! The ruling is that the SECOND ARM REPLACES THE FIRST, whichever panel it came
+//! from: the hardware has one frequency, so the ledger is a map of INSTRUMENT
+//! INPUTS wearing topics as keys, not a map of widgets. The cost is that a
+//! displaced panel goes on drawing ticked boxes at a tier that is no longer
+//! live — the tick boxes cannot show this and there is nowhere on the panel to
+//! say it — so the replacement is ANNOUNCED, by name, on both topics, in the
+//! `🕰️  [KOMAND TIME]` line `arm` prints. The log is the only place it can be
+//! seen, which is why it is not optional. `PLAN-955.02` is the same keying
+//! defect reached from the other side.
+//!
+//! WHAT COUNTS AS THE SAME INPUT is `instrument_input`: the VISA `Write` target,
+//! the command on it, and the placeholder the value fills. A write carrying no
+//! handler or no target is not attributed to any instrument and displaces
+//! nothing — guessing would silently disarm a control this agent cannot even
+//! name.
 
 use crate::models::IncomingMessage;
 use crate::time_of_day::{read_arm, Arm, Tier};
@@ -54,6 +79,46 @@ pub const RESTORE_SETTLE: std::time::Duration = std::time::Duration::from_secs(3
 /// under this control still ticked* — which needs the prefix and nothing else.
 /// `check.sh clocksync` holds it to `ClockSync.jsx`.
 pub const TICK_LEAF: &str = "Tick";
+
+/// WHICH INSTRUMENT INPUT A WRITE LANDS ON — the VISA `Write` topic, the command
+/// sent on it, and the placeholder the value fills. Two controls agreeing on all
+/// three are the same knob on the same box, whatever panel drew them and
+/// whatever GUI topic they arrived under.
+///
+/// `None` when the write carries no `komand_handler`, or a handler with no
+/// `target`. Such an arm cannot be attributed to an instrument, so it displaces
+/// nothing and is displaced by nothing — it stays keyed by its topic alone,
+/// exactly as every arm was before PLAN-1027.01.
+///
+/// The three fields are the ones `Generator.json` duplicates verbatim across the
+/// two panels; `converter` and `readback` are deliberately not in the key,
+/// because two panels disagreeing about those are still writing one knob and the
+/// second arm's whole message is what gets replayed anyway.
+fn instrument_input(msg: &IncomingMessage) -> Option<(&str, &str, &str)> {
+    handler_input(msg.komand_handler.as_ref()?)
+}
+
+/// The same three fields taken straight off a cached `/config`, for the connect
+/// path — which knows the handler for a control long before any write for it
+/// exists.
+fn handler_input(handler: &crate::models::KomandHandler) -> Option<(&str, &str, &str)> {
+    let target = handler.target.as_deref()?;
+    Some((target, handler.command.as_str(), handler.input_name.as_str()))
+}
+
+/// An owned copy of an input key, for the two call sites that have to hold one
+/// across a mutation of the maps it was read from.
+fn owned_input(key: (&str, &str, &str)) -> (String, String, String) {
+    (key.0.to_string(), key.1.to_string(), key.2.to_string())
+}
+
+/// The same question asked of a ledger entry read back off the bus, whose write
+/// is still an un-deserialised snapshot. A snapshot this build cannot read is
+/// `None` — the same answer a missing handler gets, and for the same reason.
+fn snapshot_instrument_input(message: &serde_json::Value) -> Option<(String, String, String)> {
+    let msg: IncomingMessage = serde_json::from_value(message.clone()).ok()?;
+    instrument_input(&msg).map(owned_input)
+}
 
 /// One armed control: which tier it speaks on, the interval it last spoke in,
 /// and the message that armed it — replayed with a fresh value on every fire.
@@ -193,13 +258,80 @@ impl ClockLedger {
         self.pending.len()
     }
 
+    /// Is this intent still waiting? `restore_armed_clocks` walks a SNAPSHOT of
+    /// the pending map, and arming one entry can now displace another in it, so
+    /// the loop asks before it writes an instrument.
+    pub fn is_pending(&self, topic: &str) -> bool {
+        self.pending.contains_key(topic)
+    }
+
     /// Arm a control, or move one that is already armed onto a new tier.
+    ///
+    /// A second panel arming the SAME instrument input under a different GUI
+    /// topic replaces the first rather than joining it — see the module docs.
     pub fn arm(&mut self, topic: &str, tier: Tier, now_micro_hz: i64, msg: IncomingMessage) {
         self.pending.remove(topic);
+        self.displace_same_input(topic, tier, &msg);
         self.armed.insert(
             topic.to_string(),
             ArmedControl { tier, slot: tier.slot(now_micro_hz), msg },
         );
+    }
+
+    /// Drop every OTHER arm and intent that writes the same instrument input,
+    /// and say so on the log.
+    ///
+    /// This is where "one instrument input follows one clock" is enforced, and
+    /// it is enforced at ARM rather than at `due()` on purpose: collapsing at
+    /// fire time would leave the ledger publishing two arms for one knob and the
+    /// operator with no way to tell which of them the instrument is obeying.
+    ///
+    /// PENDING INTENTS GO TOO. A restart adopts both panels' entries off the
+    /// retained ledger, and resolving them one at a time would write the
+    /// instrument once per panel and then settle on whichever the map happened
+    /// to hand back last. Displacing the sibling intent the moment the first one
+    /// arms makes the connect path write once. An intent whose snapshot this
+    /// build cannot read, and one adopted from tick boxes alone (which carries
+    /// no snapshot at all), cannot be attributed to an instrument yet and
+    /// survives — it is displaced when it arms, one write later.
+    fn displace_same_input(&mut self, topic: &str, tier: Tier, msg: &IncomingMessage) {
+        let Some((target, command, input)) = instrument_input(msg) else { return };
+        let key = Some((target, command, input));
+
+        let displaced: Vec<(String, Tier)> = self
+            .armed
+            .iter()
+            .filter(|(other, entry)| {
+                other.as_str() != topic && instrument_input(&entry.msg) == key
+            })
+            .map(|(other, entry)| (other.clone(), entry.tier))
+            .collect();
+        for (other, other_tier) in displaced {
+            self.armed.remove(&other);
+            eprintln!(
+                "   🕰️  [KOMAND TIME] {topic} armed '{}' on {target} {command}/{input} —                  {other} was already following the clock '{}' on the SAME instrument input                  and has been dropped. One input, one clock: that panel's tick boxes are now                  stale and this line is the only place it says so (PLAN-1027.01)",
+                tier.word(),
+                other_tier.word(),
+            );
+        }
+
+        let owned = owned_input((target, command, input));
+        let stale: Vec<String> = self
+            .pending
+            .iter()
+            .filter(|(other, arm)| {
+                other.as_str() != topic
+                    && snapshot_instrument_input(&arm.message).as_ref() == Some(&owned)
+            })
+            .map(|(other, _)| other.clone())
+            .collect();
+        for other in stale {
+            let word = self.pending.remove(&other).map(|a| a.word).unwrap_or_default();
+            eprintln!(
+                "   🕰️  [KOMAND TIME] {topic} armed '{}' on {target} {command}/{input} —                  the restored intent {other} ('{word}') names the same instrument input and                  has been dropped rather than written a second time (PLAN-1027.01)",
+                tier.word(),
+            );
+        }
     }
 
     /// Stop a control following the clock. True when it actually was.
@@ -307,16 +439,47 @@ impl ClockLedger {
                 controls.push(base);
             }
         }
+        // SORTED, because the retained values arrive in a HashMap and both
+        // panels' boxes are in it. With the collapse below, the order decides
+        // WHICH panel's tier survives a restart, and a restart that lands on a
+        // different answer each time is not a bench anybody can debug.
+        controls.sort_unstable();
+
+        // The instrument inputs already spoken for, so a box-derived intent
+        // cannot become the second arm on a knob (PLAN-1027.01). Read from the
+        // CONFIG rather than from a write, because a box ticked while the agent
+        // was down has no write behind it at all.
+        let mut claimed: Vec<(String, String, String)> = self
+            .armed
+            .values()
+            .filter_map(|entry| instrument_input(&entry.msg))
+            .map(owned_input)
+            .collect();
+        claimed.extend(
+            self.pending.values().filter_map(|arm| snapshot_instrument_input(&arm.message)),
+        );
+
         let mut taken = 0;
         for base in controls {
             if self.armed.contains_key(base) || self.pending.contains_key(base) {
                 continue;
             }
-            if !topic_configs.contains_key(base) {
-                continue;
-            }
+            let Some(handler) = topic_configs.get(base) else { continue };
             let Some(tier) = finest_ticked_tier(base, topic_values.iter()) else { continue };
+            let key = handler_input(handler).map(owned_input);
+            if let Some(key) = &key {
+                if claimed.contains(key) {
+                    eprintln!(
+                        "   🕰️  [KOMAND TIME] {base} has ticked boxes asking for '{}' on {} {}/{},                          and that instrument input is already following the clock from another                          panel — not arming it a second time. Its boxes are stale (PLAN-1027.01)",
+                        tier.word(), key.0, key.1, key.2,
+                    );
+                    continue;
+                }
+            }
             self.pending.insert(base.to_string(), ClockArm::new(base, tier.word()));
+            if let Some(key) = key {
+                claimed.push(key);
+            }
             taken += 1;
         }
         taken
@@ -385,6 +548,13 @@ pub async fn restore_armed_clocks(
     }
     let mut changed = false;
     for arm in clocks.awaiting() {
+        // The list was taken before the loop, and arming one intent can now drop
+        // a sibling in it — the same instrument input adopted twice, once per
+        // panel (PLAN-1027.01). Writing that instrument again would be the
+        // double write the collapse exists to prevent.
+        if !clocks.is_pending(&arm.topic) {
+            continue;
+        }
         let ticked = any_box_ticked(&arm.topic, topic_values.iter());
         let tier = match verdict(&arm.word, ticked) {
             Restore::Rearm(tier) => tier,
@@ -479,6 +649,32 @@ mod tests {
             extra: serde_json::json!({ "value": word }),
         }
     }
+
+    /// A write that names an instrument input, the way both panels' copies of
+    /// `Generator.json` do — identical handler, different GUI topic.
+    fn msg_for(word: &str, target: &str, command: &str, input: &str) -> IncomingMessage {
+        IncomingMessage {
+            komand_handler: Some(crate::models::KomandHandler {
+                enable: true,
+                komand_type: "set".to_string(),
+                sub_path: String::new(),
+                command: command.to_string(),
+                input_name: input.to_string(),
+                converter: String::new(),
+                readback: String::new(),
+                target: Some(target.to_string()),
+                model: Some("33500B".to_string()),
+                params: Default::default(),
+            }),
+            ..msg(word)
+        }
+    }
+
+    const GEN1: &str = "APK.audio/System/Protocols/visa/Device/GEN/33500B/Dev1/Write";
+    const INSTRUMENTS: &str =
+        "APK.audio/Gui/Gui_Frames/1_Instruments/left_100/3_Generator/33500B_Dev1/0_output/Time_Of_Day";
+    const CONSOLE: &str =
+        "APK.audio/Gui/Gui_Frames/7_Device_Consoles/33500B_Dev1/0_output/Time_Of_Day";
 
     /// The whole point: what was armed is on the bus, retained, and reads back.
     #[test]
@@ -762,5 +958,148 @@ mod tests {
         let values = [("APK.audio/Gui/a/Tick/second".to_string(), serde_json::json!("on"))];
         let borrowed: Vec<(&String, &serde_json::Value)> = values.iter().map(|(k, v)| (k, v)).collect();
         assert_eq!(any_box_ticked("APK.audio/Gui/a", borrowed), Some(true));
+    }
+
+    /// PLAN-1027.01, as a test. Every generator is drawn twice from one
+    /// template with byte-identical handlers, so both panels could arm one knob
+    /// at two tiers and `due()` handed back two writes for one instrument.
+    #[test]
+    fn two_panels_arming_one_instrument_input_leave_exactly_one_arm() {
+        let mut ledger = ClockLedger::new();
+        ledger.arm(INSTRUMENTS, Tier::Second, 0, msg_for("tod:1s", GEN1, "Set_Frequency", "freq"));
+        ledger.arm(CONSOLE, Tier::Hour, 0, msg_for("tod:1h", GEN1, "Set_Frequency", "freq"));
+
+        assert_eq!(ledger.armed_count(), 1, "one instrument input follows one clock");
+        assert!(!ledger.disarm(INSTRUMENTS), "the displaced panel's arm is gone");
+        assert!(ledger.disarm(CONSOLE), "the arm that landed last is the one that holds");
+    }
+
+    /// The consequence the ledger existed to prevent: one instrument written at
+    /// two cadences, with no ordering between the two writes.
+    #[test]
+    fn one_instrument_input_is_never_handed_back_twice_for_one_tick() {
+        let mut ledger = ClockLedger::new();
+        let at = 13_049_033_500i64;
+        ledger.arm(INSTRUMENTS, Tier::Second, at, msg_for("tod:1s", GEN1, "Set_Frequency", "freq"));
+        ledger.arm(CONSOLE, Tier::Second, at, msg_for("tod:1s", GEN1, "Set_Frequency", "freq"));
+        assert_eq!(ledger.due(at + 1_000).len(), 1, "one input, one write per boundary");
+    }
+
+    /// Two inputs on ONE instrument are two knobs and both keep their arm — the
+    /// command is part of the key, not just the target.
+    #[test]
+    fn two_inputs_on_the_same_instrument_both_stay_armed() {
+        let mut ledger = ClockLedger::new();
+        ledger.arm("APK.audio/Gui/a", Tier::Second, 0, msg_for("tod:1s", GEN1, "Set_Frequency", "freq"));
+        ledger.arm("APK.audio/Gui/b", Tier::Second, 0, msg_for("tod:1s", GEN1, "Set_Amplitude", "amp"));
+        assert_eq!(ledger.armed_count(), 2);
+    }
+
+    /// The nineteenth frequency preset arms with a bare `tod` and no handler at
+    /// all. An arm this agent cannot attribute to an instrument displaces
+    /// nothing — guessing would silently disarm a control it cannot name.
+    #[test]
+    fn an_arm_with_no_handler_displaces_nothing_and_is_displaced_by_nothing() {
+        let mut ledger = ClockLedger::new();
+        ledger.arm("APK.audio/Gui/a", Tier::Second, 0, msg("tod"));
+        ledger.arm("APK.audio/Gui/b", Tier::Second, 0, msg("tod"));
+        ledger.arm("APK.audio/Gui/c", Tier::Second, 0, msg_for("tod:1s", GEN1, "Set_Frequency", "freq"));
+        assert_eq!(ledger.armed_count(), 3);
+    }
+
+    /// Re-arming the SAME topic onto a new tier is a move, not a displacement,
+    /// and must not announce itself as one.
+    #[test]
+    fn moving_one_control_onto_a_new_tier_is_still_one_arm() {
+        let mut ledger = ClockLedger::new();
+        ledger.arm(CONSOLE, Tier::Second, 0, msg_for("tod:1s", GEN1, "Set_Frequency", "freq"));
+        ledger.arm(CONSOLE, Tier::Hour, 0, msg_for("tod:1h", GEN1, "Set_Frequency", "freq"));
+        assert_eq!(ledger.armed_count(), 1);
+    }
+
+    /// A restart adopts BOTH panels' entries off the retained ledger. Resolving
+    /// them one at a time would write the instrument once per panel; the sibling
+    /// intent is dropped the moment the first one arms.
+    #[test]
+    fn a_restored_intent_naming_the_same_input_is_dropped_when_its_sibling_arms() {
+        let mut ledger = ClockLedger::new();
+        ledger.arm(INSTRUMENTS, Tier::Second, 0, msg_for("tod:1s", GEN1, "Set_Frequency", "freq"));
+        ledger.arm(CONSOLE, Tier::Hour, 0, msg_for("tod:1h", GEN1, "Set_Frequency", "freq"));
+        // One arm survives, so the written ledger carries one entry; but a
+        // ledger written by an OLDER build carries both.
+        let both = vec![
+            ClockArm::carrying(INSTRUMENTS, "tod:1s",
+                serde_json::to_value(msg_for("tod:1s", GEN1, "Set_Frequency", "freq")).unwrap()),
+            ClockArm::carrying(CONSOLE, "tod:1h",
+                serde_json::to_value(msg_for("tod:1h", GEN1, "Set_Frequency", "freq")).unwrap()),
+        ];
+        let mut restarted = ClockLedger::new();
+        assert_eq!(restarted.adopt(both), 2, "the old document really does hold two");
+        restarted.arm(INSTRUMENTS, Tier::Second, 0, msg_for("tod:1s", GEN1, "Set_Frequency", "freq"));
+        assert_eq!(restarted.pending_count(), 0, "the sibling intent went with it");
+        assert!(!restarted.is_pending(CONSOLE));
+        assert_eq!(restarted.armed_count(), 1);
+    }
+
+    /// Step 4 of PLAN-1027.01: the connect path CAN reach the same pair on its
+    /// own. Both panels' tick boxes are retained on the bus with no browser
+    /// open, so a restart adopts two intents for one knob unless the config
+    /// says they are one knob.
+    #[test]
+    fn two_panels_ticked_boxes_adopt_one_intent_for_one_instrument_input() {
+        let handler = crate::models::KomandHandler {
+            enable: true,
+            komand_type: "set".to_string(),
+            sub_path: String::new(),
+            command: "Set_Frequency".to_string(),
+            input_name: "freq".to_string(),
+            converter: String::new(),
+            readback: String::new(),
+            target: Some(GEN1.to_string()),
+            model: Some("33500B".to_string()),
+            params: Default::default(),
+        };
+        let configs = HashMap::from([
+            (INSTRUMENTS.to_string(), handler.clone()),
+            (CONSOLE.to_string(), handler),
+        ]);
+        let values = HashMap::from([
+            (format!("{INSTRUMENTS}/Tick/second"), serde_json::json!(true)),
+            (format!("{CONSOLE}/Tick/hour"), serde_json::json!(true)),
+        ]);
+
+        let mut ledger = ClockLedger::new();
+        assert_eq!(ledger.adopt_ticked_boxes(&configs, &values), 1,
+                   "one instrument input, one restored intent");
+        // Sorted control order makes it the same panel every restart.
+        assert!(ledger.is_pending(INSTRUMENTS));
+        assert!(!ledger.is_pending(CONSOLE));
+    }
+
+    /// And a control already armed from the ledger is not adopted a second time
+    /// under its sibling's topic.
+    #[test]
+    fn a_ticked_box_on_the_other_panel_does_not_re_arm_a_live_instrument_input() {
+        let handler = crate::models::KomandHandler {
+            enable: true,
+            komand_type: "set".to_string(),
+            sub_path: String::new(),
+            command: "Set_Frequency".to_string(),
+            input_name: "freq".to_string(),
+            converter: String::new(),
+            readback: String::new(),
+            target: Some(GEN1.to_string()),
+            model: Some("33500B".to_string()),
+            params: Default::default(),
+        };
+        let configs = HashMap::from([(CONSOLE.to_string(), handler)]);
+        let values = HashMap::from([
+            (format!("{CONSOLE}/Tick/hour"), serde_json::json!(true)),
+        ]);
+
+        let mut ledger = ClockLedger::new();
+        ledger.arm(INSTRUMENTS, Tier::Second, 0, msg_for("tod:1s", GEN1, "Set_Frequency", "freq"));
+        assert_eq!(ledger.adopt_ticked_boxes(&configs, &values), 0);
+        assert_eq!(ledger.pending_count(), 0);
     }
 }

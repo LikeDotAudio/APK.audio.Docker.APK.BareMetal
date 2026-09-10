@@ -29,7 +29,29 @@
 //! once and the transport stays in the agents, exactly as `broker_auth` splits
 //! it. The caller supplies `is_refusal`, because only the caller knows its own
 //! error type.
+//!
+//! NO ASYNC RUNTIME HERE EITHER, AND THE ASYNC HALF STILL LIVES HERE. [`step`]
+//! and [`drain`] end in `std::thread::sleep`, which is exactly right for the 35
+//! blocking `rumqttc::Connection::iter()` loops they replaced and catastrophic
+//! inside a `tokio::spawn`, where that sleep holds a worker thread carrying
+//! other agents' futures. The obvious fix — a `step_async` awaiting
+//! `tokio::time::sleep` — would need `tokio` in this crate, and Cargo.toml
+//! refuses it. So [`wait_out`] takes the TIMER as an argument: the caller hands
+//! in `tokio::time::sleep`, this crate names no runtime, gains no dependency,
+//! and the pacing decision still lives in one place. `async fn` and
+//! `std::future::Future` are core Rust; neither is a dependency. PLAN-1019.01.
+//!
+//! `is_refusal` IS THE CONFIGURATION-VERSUS-NETWORK AXIS, NOT THE
+//! MQTT-VERSUS-ANYTHING-ELSE AXIS, and callers on other transports read it that
+//! way rather than re-deriving it. A TCP `ConnectionRefused` — nothing is
+//! listening on that port at all — is a refusal: it is a fact about how this
+//! bench is configured and it will not fix itself while the agent beats on it.
+//! A read that failed mid-session, a clean remote close, a subsystem that is
+//! merely empty: transient. What the two curves separate is "retrying cannot
+//! help" from "retrying is the whole plan", and that question is the same on
+//! every transport.
 
+use std::future::Future;
 use std::time::Duration;
 
 /// First wait after a transient failure. Short enough that a broker restart is
@@ -110,10 +132,14 @@ impl Backoff {
             let speak = self.consecutive_refusals == 1 || wait >= REFUSAL_SPEAK_EVERY;
             if speak {
                 let suppressed = std::mem::take(&mut self.suppressed);
-                Retry { wait, message: Some(refusal_message(self.consecutive_refusals, suppressed, wait)) }
+                Retry {
+                    wait,
+                    should_speak: true,
+                    message: Some(refusal_message(self.consecutive_refusals, suppressed, wait)),
+                }
             } else {
                 self.suppressed = self.suppressed.saturating_add(1);
-                Retry { wait, message: None }
+                Retry { wait, should_speak: false, message: None }
             }
         } else {
             self.consecutive_refusals = 0;
@@ -121,7 +147,7 @@ impl Backoff {
             let wait = exponential(TRANSIENT_FIRST, TRANSIENT_CEILING, self.consecutive_transients);
             // A broker being down is ordinary and is not this module's news to
             // report; the agent's own logging already says it is not connected.
-            Retry { wait, message: None }
+            Retry { wait, should_speak: false, message: None }
         }
     }
 
@@ -136,9 +162,80 @@ impl Backoff {
 pub struct Retry {
     /// Sleep this long before allowing the next connect attempt.
     pub wait: Duration,
+    /// THE THROTTLE DECISION, WITH NO PROSE ATTACHED: is this the failure that
+    /// gets to be a line, or is it inside the quiet stretch?
+    ///
+    /// Separate from [`message`](Self::message) because they are separate
+    /// facts and only one of them is about MQTT. `message` names
+    /// `.rig/broker.env` and two broker credential variables, which is a lie in
+    /// a TCP or MIDI client — so a non-broker caller supplies its own sentence
+    /// and needs only the schedule. Until PLAN-1019.01 the only way to read the
+    /// schedule was `message.is_some()`, i.e. every such caller read a field
+    /// for a meaning it does not carry.
+    ///
+    /// False on the transient curve, always: a broker or a peer being down is
+    /// ordinary and is not this module's news to report.
+    pub should_speak: bool,
     /// Print this, if present. Absent means the failure was throttled, not
-    /// that it did not happen.
+    /// that it did not happen. Only ever present when
+    /// [`should_speak`](Self::should_speak) is true.
     pub message: Option<String>,
+}
+
+impl Retry {
+    /// Is this failure worth a line, given what was last said out loud?
+    ///
+    /// THE SPEAK-OR-STAY-QUIET RULE, for the callers that supply their own
+    /// sentence. Two different things earn a line and conflating them loses
+    /// one of them: the backoff's own throttle has come round
+    /// ([`should_speak`](Self::should_speak)), or the reason is not the one
+    /// last reported — a condition that has just CHANGED is news even inside
+    /// the quiet stretch, and a condition merely persisting is not.
+    ///
+    /// `last_reason` is the caller's latch and is advanced here, so a loop
+    /// cannot report the change and then forget to record it. Hand it a
+    /// `None` that lives across iterations of the supervision loop.
+    ///
+    /// It lived hand-rolled in `Aes70Agent::start` and in two shapes in
+    /// `apkaudio-midi`; three copies of a throttle is how a throttle drifts.
+    /// PLAN-1019.01.
+    pub fn is_news(&self, reason: &str, last_reason: &mut Option<String>) -> bool {
+        let changed = last_reason.as_deref() != Some(reason);
+        if changed {
+            *last_reason = Some(reason.to_string());
+        }
+        self.should_speak || changed
+    }
+}
+
+/// Wait out a paced [`Retry`] WITHOUT BLOCKING THE THREAD — the async half of
+/// [`step`], for a loop living on a `tokio::spawn`.
+///
+/// THE TIMER IS AN ARGUMENT, and that is the whole design. This crate's
+/// Cargo.toml bans `tokio` and every other async dependency, so the module
+/// cannot name a runtime; it can perfectly well take one. Callers pass
+/// `tokio::time::sleep`, which is `fn(Duration) -> Sleep`, and the pacing
+/// decision stays in this file instead of being retyped beside every
+/// supervision loop.
+///
+/// ```ignore
+/// let retry = backoff.on_failure(refused);
+/// if retry.is_news(&reason, &mut last_reason) {
+///     eprintln!("🔊⚙️ [AES70 AGENT] {reason} — reconnecting in {:?}", retry.wait);
+/// }
+/// broker_backoff::wait_out(&retry, tokio::time::sleep).await;
+/// ```
+///
+/// Do NOT reach for [`step`] or [`drain`] from an async task: they end in
+/// `std::thread::sleep`, and a 60-second refusal ceiling taken on a tokio
+/// worker stalls every other future that worker is carrying for a minute.
+/// PLAN-1019.01.
+pub async fn wait_out<S, F>(retry: &Retry, sleep: S)
+where
+    S: FnOnce(Duration) -> F,
+    F: Future<Output = ()>,
+{
+    sleep(retry.wait).await;
 }
 
 fn refusal_message(attempt: u32, suppressed: u64, wait: Duration) -> String {
@@ -363,6 +460,88 @@ mod tests {
         let started = std::time::Instant::now();
         assert_eq!(step("test", &mut backoff, Err::<u8, &str>("no"), |_| true), None);
         assert!(started.elapsed() >= REFUSAL_FIRST);
+    }
+
+    #[test]
+    fn the_throttle_decision_is_readable_without_the_mqtt_sentence() {
+        // The defect step 2 of PLAN-1019.01 names: a TCP or MIDI caller wanting
+        // the SCHEDULE had to read `message.is_some()`, a field whose contents
+        // are a lie about its transport.
+        let mut backoff = Backoff::new();
+        let first = backoff.on_failure(true);
+        assert!(first.should_speak, "the first refusal is the one that speaks");
+        assert_eq!(first.should_speak, first.message.is_some());
+        let quiet = backoff.on_failure(true);
+        assert!(!quiet.should_speak);
+        assert_eq!(quiet.should_speak, quiet.message.is_some());
+    }
+
+    #[test]
+    fn a_transient_failure_never_claims_the_floor() {
+        let mut backoff = Backoff::new();
+        for _ in 0..20 {
+            assert!(!backoff.on_failure(false).should_speak);
+        }
+    }
+
+    #[test]
+    fn a_changed_reason_is_news_even_inside_the_quiet_stretch() {
+        let mut backoff = Backoff::new();
+        backoff.on_failure(true); // burns the first, speaking, refusal
+        let quiet = backoff.on_failure(true);
+        assert!(!quiet.should_speak, "this one is throttled");
+
+        let mut last = Some("nothing is listening at 10.0.0.9:65000".to_string());
+        assert!(
+            quiet.is_news("the peer is not speaking OCP.1", &mut last),
+            "a condition that has just changed is news whatever the throttle says"
+        );
+        assert_eq!(last.as_deref(), Some("the peer is not speaking OCP.1"));
+        assert!(
+            !quiet.is_news("the peer is not speaking OCP.1", &mut last),
+            "and the same condition, again, is not"
+        );
+    }
+
+    #[test]
+    fn the_throttle_speaks_over_an_unchanged_reason() {
+        let mut backoff = Backoff::new();
+        let first = backoff.on_failure(true);
+        let mut last = Some("nothing is listening".to_string());
+        assert!(
+            first.is_news("nothing is listening", &mut last),
+            "an unchanged reason still speaks when the throttle comes round"
+        );
+    }
+
+    #[test]
+    fn wait_out_hands_the_retrys_own_wait_to_the_timer_it_was_given() {
+        // The async driver names no runtime, so this proves the only thing it
+        // owns: the duration the caller's timer is asked for. That it YIELDS
+        // rather than blocking is proved on a real runtime, in
+        // `apkaudio-aes70` — a crate allowed to depend on tokio.
+        let mut backoff = Backoff::new();
+        let retry = backoff.on_failure(true);
+        let asked = std::cell::Cell::new(Duration::ZERO);
+        block_on(wait_out(&retry, |d| {
+            asked.set(d);
+            std::future::ready(())
+        }));
+        assert_eq!(asked.get(), REFUSAL_FIRST);
+    }
+
+    /// Poll a future to completion on this thread. Only sound for futures that
+    /// never return `Pending` — which is every one this file's tests build,
+    /// since the timer they hand in is `std::future::ready`. It exists so the
+    /// contracts crate can test [`wait_out`] without an async runtime it is
+    /// forbidden to depend on.
+    fn block_on<F: Future>(future: F) -> F::Output {
+        let mut future = std::pin::pin!(future);
+        let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
+        match future.as_mut().poll(&mut cx) {
+            std::task::Poll::Ready(out) => out,
+            std::task::Poll::Pending => panic!("this test's future must not park"),
+        }
     }
 
     #[test]

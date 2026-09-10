@@ -12,7 +12,22 @@ export type RetainClass = 'retained-state' | 'live-event'
 export interface TopicFamily {
   pattern: string
   retain: RetainClass
-  /** contracts schema name of the payload, once it lands ('-' = free-form during transition) */
+  /**
+   * contracts schema name of the payload, once it lands ('-' = free-form
+   * during transition).
+   *
+   * GATED since PLAN-1109.01: `check_topic_grammar.py` refuses a name that is
+   * not on disk. A shape counts as landed in any of three places, because
+   * `schemas/` alone is `scripts/gen.ts`'s REGISTRY — the schemas that cross
+   * the TS→Rust boundary — and a payload with only one side has no business
+   * crossing it:
+   *   • `contracts/schemas/<name>.schema.json`      — both sides
+   *   • `export const <name>Schema` in `src/`       — TypeScript-side zod
+   *   • `pub struct <name>` in `rust/src/`          — Rust-only
+   * There is no fourth state: a parenthetical such as `(Phase 3)` says what
+   * `-` already says, and is refused so that it says it in the docstring
+   * instead, where a reader can be told WHICH shape is coming.
+   */
   payload: string
   producer: string
   consumers: string[]
@@ -57,10 +72,20 @@ export const TOPIC_FAMILIES = {
     producer: 'device-registry (Phase 4)',
     consumers: ['discovered-tab'],
   },
+  /**
+   * PAYLOAD OPEN. This row said `Envelope` from the day it was typed until
+   * 2026-09-10, and there has never been an `Envelope` anywhere in this tree —
+   * no schema, no zod, no Rust struct. `rust/src/spog_envelope.rs` is the
+   * nearest name and is a different thing entirely: SPOG's vendored protobuf
+   * wire shape off `SPOG/<path>/params/<slug>`, not a `Gui/` write. What
+   * actually crosses this family is a bare scalar or a small object per widget
+   * and no two widgets have agreed on it, which is exactly what `-` is for.
+   * PLAN-1109.01.
+   */
   gui: {
     pattern: 'APK.audio/Gui/{...panelPath}/{field}',
     retain: 'live-event',
-    payload: 'Envelope',
+    payload: '-',
     producer: 'browser widgets',
     consumers: ['browser widgets', 'komand-agent'],
   },
@@ -122,17 +147,30 @@ export const TOPIC_FAMILIES = {
     producer: 'APK:OS/DataBus/check-in, APK:OS/Apps/Chat/room, APK:OS/Apps/Chat/sos',
     consumers: ['APK:OS shell desktop lamps', 'chat roster'],
   },
+  /**
+   * PAYLOAD OPEN, and the shape it is waiting for is called `KomandHandlerMsg`
+   * — the name this row carried as `'KomandHandlerMsg (Phase 3)'` until
+   * 2026-09-10. The parenthetical was the honest half and the bare name was
+   * not: `payload` is read as "the shape has landed", and nothing named
+   * `KomandHandlerMsg` exists. `KomandHandlerWireSchema` in `src/layout/` is
+   * the widget's binding declaration, not the cmd payload. PLAN-1109.01.
+   */
   komandCmd: {
     pattern: 'APK.audio/Komand/cmd/{verb}/{deviceClass}/{model}',
     retain: 'live-event',
-    payload: 'KomandHandlerMsg (Phase 3)',
+    payload: '-',
     producer: 'browser widgets',
     consumers: ['komand-agent'],
   },
+  /**
+   * PAYLOAD OPEN, awaiting `KomandStateDoc` — carried here as
+   * `'KomandStateDoc (Phase 3)'` until 2026-09-10, for the reason `komandCmd`
+   * above states. PLAN-1109.01.
+   */
   komandState: {
     pattern: 'APK.audio/Komand/state/{deviceClass}/{model}/{capability}',
     retain: 'retained-state',
-    payload: 'KomandStateDoc (Phase 3)',
+    payload: '-',
     producer: 'komand-agent',
     consumers: ['browser widgets'],
   },
@@ -169,7 +207,7 @@ export const TOPIC_FAMILIES = {
   komandClockArmed: {
     pattern: 'APK.audio/Komand/Clock/Armed',
     retain: 'retained-state',
-    payload: 'KomandClockArmed',
+    payload: 'ArmedLedger',
     producer: 'komand-agent (mqtt.rs, on every arm and disarm)',
     consumers: ['komand-agent itself, on connect'],
   },
@@ -217,7 +255,7 @@ export const TOPIC_FAMILIES = {
     pattern: 'APK.audio/MIDI/{device}/{channel}/{control}',
     retain: 'retained-state',
     payload: '-',
-    producer: 'APK:BareMetal/Protocol-midi (mapper.rs topic_and_value)',
+    producer: 'APK:BareMetal/Protocol/Protocol-midi (mapper.rs topic_and_value)',
     consumers: ['(none yet — this tree is written and not read)'],
   },
   tests: {
@@ -396,7 +434,8 @@ export const TOPIC_FAMILIES = {
     pattern: 'APK.audio/System/Protocols/{proto}/Scan/Log',
     retain: 'live-event',
     payload: 'ScanLogLine',
-    producer: 'Core/orchestrator/src/services/visa.rs + seed_mqtt_discovery.py',
+    producer:
+      'APK:BareMetal/Core/orchestrator/src/services/visa.rs (SCAN_LOG_TOPIC) + .apk.scripts/seed_mqtt_discovery.py',
     consumers: ['comMQTT/MqttProvider.jsx', 'libControl/special/ScanActivity'],
   },
   // NOTE: `APK.audio/Protocol/{family}/…` is deliberately NOT declared here.
@@ -505,10 +544,17 @@ export const TOPIC_FAMILIES = {
     producer: 'spacenavigator_probe.py + linux_desktop_monitor.py + mqtt_agent.py --demo',
     consumers: ['APK:OS/SpaceMouse', 'APK:OS/Multiviewer/feeds'],
   },
+  /**
+   * PAYLOAD OPEN. `LogEvent` was declared here and never written — no schema,
+   * no zod, no Rust struct — while the consumer row still says
+   * `system console (Phase 4)`. A payload name and an unbuilt consumer are the
+   * same fact stated twice; only the consumer row was honest about it.
+   * PLAN-1109.01.
+   */
   log: {
     pattern: 'APK.audio/System/Log/{source}/{level}',
     retain: 'live-event',
-    payload: 'LogEvent',
+    payload: '-',
     producer: 'every agent',
     consumers: ['system console (Phase 4)'],
   },

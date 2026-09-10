@@ -6,8 +6,8 @@ Hardware-facing layer of the `APK.audio` ecosystem: MCU/SBC module specification
 device firmware, instrument control definitions, protocol services, and the wire
 contracts that tie them to the [APK.audio](../README.md) kernel.
 
-> **Orientation lives here. Layer boundaries and data flow live in [MANUAL PROCESSED - ARCHITECTURE.md](../../APK:Documentation/003_Manual%20and%20Artifacts/APK:BareMetal/MANUAL%20PROCESSED%20-%20ARCHITECTURE.md).**
-> Current structural issues are catalogued in [MANUAL PROCESSED - AUDIT.md](../../APK:Documentation/003_Manual%20and%20Artifacts/APK:BareMetal/MANUAL%20PROCESSED%20-%20AUDIT.md).
+> **Orientation lives here. Layer boundaries and data flow live in [MANUAL PROCESSED - ARCHITECTURE.md](../../APK:Documentation/003_📖🔧🧩%20Manual%20and%20Artifacts/APK:BareMetal/MANUAL%20PROCESSED%20-%20ARCHITECTURE.md).**
+> Current structural issues are catalogued in [MANUAL PROCESSED - AUDIT.md](../../APK:Documentation/003_📖🔧🧩%20Manual%20and%20Artifacts/APK:BareMetal/MANUAL%20PROCESSED%20-%20AUDIT.md).
 
 ---
 
@@ -77,7 +77,7 @@ Every directory — domain and leaf alike — holds one `<Name>.json` describing
 `OcaBin` with an `Identity` block naming its interface and MQTT topic, a `Telemetry` table,
 and on 27 of them a `Control` surface. No implementation lives here; these define **what gets
 built and where it belongs**. The prose that used to be a `README.md` per leaf is filed in
-`APK:Documentation/003_Manual and Artifacts/` as of `21110b75`.
+`APK:Documentation/003_📖🔧🧩 Manual and Artifacts/` as of `21110b75`.
 
 They are not write-only. APK:OS renders them through the widget engine at the
 **🧩 Bare Metal Modules** display (`APK:OS/Bare Metal Modules/`, `kind: "frames"`), which
@@ -187,7 +187,7 @@ holds. All four are read-only on purpose: every model in them declares
 control could name.
 
 The talker/listener model moved into the hub on 2026-08-29 and is
-[MANUAL PROCESSED - TALKER_LISTENER.md](../../APK:Documentation/003_Manual%20and%20Artifacts/APK%3ALibraries/Instruments/MANUAL%20PROCESSED%20-%20TALKER_LISTENER.md).
+[MANUAL PROCESSED - TALKER_LISTENER.md](../../APK:Documentation/003_📖🔧🧩%20Manual%20and%20Artifacts/APK%3ALibraries/Instruments/MANUAL%20PROCESSED%20-%20TALKER_LISTENER.md).
 
 ### `Storage:MQTT/`
 

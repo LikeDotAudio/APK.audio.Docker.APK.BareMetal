@@ -10,7 +10,7 @@ subject:
   - APK:DOCKERS/APK:BareMetal/Core/orchestrator/src/mqtt.rs
   - APK:DOCKERS/APK:BareMetal/Core/orchestrator/src/self_test.rs
   - APK:DOCKERS/APK:BareMetal/contracts/schemas/DeviceRecord.schema.json
-  - APK:Documentation/003_Manual and Artifacts/Netbox-DCIM-Container.md
+  - APK:Documentation/003_📖🔧🧩 Manual and Artifacts/Netbox-DCIM-Container.md
   - .apk.scripts/audit_netbox_alignment.py
   - .apk.scripts/check.sh
 ---
@@ -316,13 +316,13 @@ collection to answer a question about its size. `limit=1` with `count` beside it
        it belongs to the session writing the crate, and a plan against another session's in-flight
        work is an arbitration nobody asked for. Escalate only if `comprotocols` is still red on
        2026-09-08.
-2. [ ] **F3, F11** — [`PLAN-685.01`](../100_Plans/PLAN-685.01-the-netbox-manual-promises-no-bus-integration-and-two-binaries-now-put-it-on-the-bus.md).
+2. [ ] **F3, F11** — [`PLAN-685.01`](../100_🗓🛣☑%20Plans/PLAN-685.01-the-netbox-manual-promises-no-bus-integration-and-two-binaries-now-put-it-on-the-bus.md).
        The manual argues for a decision that has been reversed, and the North Star files no lane for
        the stack that reversed it. One plan because the second is why the first went unnoticed.
-3. [ ] **F4, F10** — [`PLAN-686.01`](../100_Plans/PLAN-686.01-one-hundred-and-forty-one-check-lanes-and-not-one-names-the-netbox-stack.md).
+3. [ ] **F4, F10** — [`PLAN-686.01`](../100_🗓🛣☑%20Plans/PLAN-686.01-one-hundred-and-forty-one-check-lanes-and-not-one-names-the-netbox-stack.md).
        A `netbox` lane that passes with nothing running, gating sections J and G of the audit script
        as assertions. Ordered ahead of item 4, which needs the lane it creates.
-4. [ ] **F5, F6** — [`PLAN-687.01`](../100_Plans/PLAN-687.01-four-programs-build-the-netbox-authorization-header-by-hand-in-three-languages.md).
+4. [ ] **F5, F6** — [`PLAN-687.01`](../100_🗓🛣☑%20Plans/PLAN-687.01-four-programs-build-the-netbox-authorization-header-by-hand-in-three-languages.md).
        One header helper for the three non-Rust callers, `endpoints.sh` as the single shell-side
        address, and `api.rs:76`'s comment corrected to the five declaration sites it actually shares.
        **Explicitly not** making `docker scripts/` shell out to `netbox-cli` — see the plan.

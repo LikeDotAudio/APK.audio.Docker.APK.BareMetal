@@ -169,14 +169,17 @@ impl Aes70Agent {
     /// that cannot resynchronise must not sit on a byte that can never begin a
     /// frame — but dropping is only right when something reconnects.
     ///
-    /// PACING IS `apkaudio_contracts::broker_backoff::Backoff`, ON BOTH OF ITS
-    /// AXES, and the reuse stops at the sentence it prints. Its refusal message
-    /// names `.rig/broker.env` and two MQTT credential variables, which is a
-    /// lie in a TCP client, so this takes `Retry::wait` for the curve and
-    /// `Retry::message.is_some()` purely as that module's own throttle decision
-    /// — speak on the first failure, then once a minute — and supplies its own
-    /// line. It does NOT use `step` or `drain`: both `std::thread::sleep`,
-    /// which inside a tokio task blocks a worker thread carrying other agents.
+    /// PACING IS `apkaudio_contracts::broker_backoff`, ON BOTH OF ITS AXES,
+    /// AND ALL THREE OF ITS DECISIONS ARE ITS OWN — the curve (`Retry::wait`),
+    /// the throttle (`Retry::should_speak`) and the speak-or-stay-quiet rule
+    /// (`Retry::is_news`). The reuse stops at the sentence: that module's
+    /// refusal message names `.rig/broker.env` and two MQTT credential
+    /// variables, which is a lie in a TCP client, so the line below is this
+    /// agent's own. It does NOT use `step` or `drain` — both end in
+    /// `std::thread::sleep`, which inside a tokio task blocks a worker thread
+    /// carrying other agents — it uses `broker_backoff::wait_out`, the async
+    /// driver that takes the timer as an argument so the contracts crate can
+    /// hold it without depending on tokio. PLAN-1019.01.
     ///
     /// The two axes map onto the two things that can be wrong. A refused
     /// connect means nothing is listening at all — the bench's normal state
@@ -254,15 +257,16 @@ impl Aes70Agent {
             // Speak when the backoff's own throttle says to, and always on the
             // first occurrence of a NEW reason — a condition that has just
             // changed is news even when the curve is in its quiet stretch, and
-            // a condition that is merely persisting is not.
-            if retry.message.is_some() || last_reason.as_deref() != Some(reason.as_str()) {
+            // a condition that is merely persisting is not. That rule was
+            // written out here, and again in two other async agents, until
+            // PLAN-1019.01 moved it beside the curve it belongs to.
+            if retry.is_news(&reason, &mut last_reason) {
                 eprintln!(
                     "🔊⚙️ [AES70 AGENT] {reason} — reconnecting in {:?}",
                     retry.wait
                 );
             }
-            last_reason = Some(reason);
-            tokio::time::sleep(retry.wait).await;
+            apkaudio_contracts::broker_backoff::wait_out(&retry, tokio::time::sleep).await;
         }
     }
 
@@ -1653,6 +1657,57 @@ mod tests {
         tokio::time::timeout(std::time::Duration::from_secs(5), agent.start(tx))
             .await
             .expect("start must return when the event channel has no receiver");
+    }
+
+    /// The close condition of PLAN-1019.01: a paced async retry YIELDS THE
+    /// WORKER rather than blocking it.
+    ///
+    /// It is filed here and not in `apkaudio-contracts` because that crate's
+    /// Cargo.toml bans `tokio`, so it cannot host a test that awaits — which is
+    /// the same rule that made `broker_backoff::wait_out` take its timer as an
+    /// argument instead of naming one.
+    ///
+    /// TWO TASKS ON A SINGLE-THREADED RUNTIME, which `#[tokio::test]` is by
+    /// default. One backs off through the shared driver; the other must still
+    /// be making progress while it does. With `broker_backoff::step`'s
+    /// `std::thread::sleep` in that position the ticker below is never polled
+    /// at all — the worker is held — and the count is zero. That is the defect
+    /// this driver exists to make unrepeatable, and it is why an agent must not
+    /// reach for `step` or `drain` from a `tokio::spawn`.
+    #[tokio::test]
+    async fn a_paced_async_retry_yields_the_worker_instead_of_blocking_it() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::sync::Arc;
+
+        let ticks = Arc::new(AtomicUsize::new(0));
+        let counter = ticks.clone();
+        let ticker = tokio::spawn(async move {
+            loop {
+                counter.fetch_add(1, Ordering::SeqCst);
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+        });
+
+        let mut backoff = apkaudio_contracts::broker_backoff::Backoff::new();
+        // The transient curve, not the refusal one: 250 ms of real time is
+        // enough to prove the point and 2 s is not worth spending on it.
+        let retry = backoff.on_failure(false);
+        assert_eq!(retry.wait, apkaudio_contracts::broker_backoff::TRANSIENT_FIRST);
+
+        let started = std::time::Instant::now();
+        apkaudio_contracts::broker_backoff::wait_out(&retry, tokio::time::sleep).await;
+        assert!(
+            started.elapsed() >= retry.wait,
+            "the driver returned in {:?} — it did not pace the retry at all",
+            started.elapsed()
+        );
+
+        let seen = ticks.load(Ordering::SeqCst);
+        ticker.abort();
+        assert!(
+            seen > 1,
+            "the paced retry blocked the worker: the other task on this runtime ran {seen} time(s)"
+        );
     }
 
     /// The address the agent runs at and the address its Device self test

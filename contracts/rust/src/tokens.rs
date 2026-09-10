@@ -6,7 +6,7 @@
 //! `tokens/brand.json` is now the one place it is stated, and this is one of the
 //! three readers. The standing decision that put it in this crate — and the
 //! category error it knowingly tolerates, a colour beside `schemas/` — is
-//! `002_Philosophy/Styles/where a design token lives.md`.
+//! `002_🏛⚖📜 Philosophy/Styles/where a design token lives.md`.
 //!
 //! `include_str!` rather than a runtime read, for the reason every other
 //! compiled-in default in this tree uses it: a malformed edit fails the BUILD,

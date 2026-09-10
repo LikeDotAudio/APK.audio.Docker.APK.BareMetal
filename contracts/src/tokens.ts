@@ -5,7 +5,7 @@
 // The accent was written out 914 times across 404 files and declared nowhere;
 // `tokens/brand.json` is the one place it is stated. The decision that put it in
 // this package, and the category error it knowingly tolerates — a colour beside
-// `schemas/` — is `002_Philosophy/Styles/where a design token lives.md`.
+// `schemas/` — is `002_🏛⚖📜 Philosophy/Styles/where a design token lives.md`.
 //
 // A CONSUMER MAY IMPORT THE JSON DIRECTLY INSTEAD, AND THAT IS NOT A WORKAROUND.
 // Every path in this repository contains a `:`, and npm's resolution splits on
