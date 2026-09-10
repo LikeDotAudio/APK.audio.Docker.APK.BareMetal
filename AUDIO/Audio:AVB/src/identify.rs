@@ -78,7 +78,7 @@ fn command_and_wait(
         value,
     );
 
-    let mut buf = [0u8; 2048];
+    let mut buffer = [0u8; 2048];
     for attempt in 1..=ATTEMPTS {
         if let Err(e) = socket.send_on(iface.index, &frame) {
             eprintln!("   ⚠️  [AVB] identify send failed on {}: {e}", iface.name);
@@ -87,9 +87,9 @@ fn command_and_wait(
 
         let deadline = Instant::now() + RESPONSE_TIMEOUT;
         while Instant::now() < deadline {
-            match socket.recv(&mut buf) {
+            match socket.recv(&mut buffer) {
                 Ok(Some((len, _))) => {
-                    if let Some(r) = aecp::parse_response(&buf[..len]) {
+                    if let Some(r) = aecp::parse_response(&buffer[..len]) {
                         if r.sequence_id == sequence_id
                             && r.controller_entity_id == controller_id
                             && r.target_entity_id == entity.entity_id

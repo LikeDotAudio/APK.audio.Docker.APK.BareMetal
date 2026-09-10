@@ -27,6 +27,7 @@ import { BareMetalTelemetrySchema } from '../src/baremetal-telemetry.js'
 import { DeviceRecordSchema } from '../src/device-record.js'
 import { AgentHeartbeatSchema } from '../src/heartbeat.js'
 import { ControlValueSchema } from '../src/control-value.js'
+import { ScanLogLineSchema } from '../src/scan-log-line.js'
 import {
   BAREMETAL_COMMAND_LEAF,
   BAREMETAL_STREAM_LEAVES,
@@ -66,6 +67,7 @@ const REGISTRY: Record<string, z.ZodType> = {
   BareMetalTelemetry: BareMetalTelemetrySchema,
   ControlValue: ControlValueSchema,
   DeviceRecord: DeviceRecordSchema,
+  ScanLogLine: ScanLogLineSchema,
 }
 
 const check = process.argv.includes('--check')

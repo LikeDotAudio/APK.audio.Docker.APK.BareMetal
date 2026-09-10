@@ -137,6 +137,10 @@ class LinuxDesktopMonitorProbe:
         
         self.client = None
         self.running = True
+        # Stamped once, just before `will_set` in `run`, because the Will is
+        # composed BEFORE `client.connect` and this is the only moment all
+        # three writers of the status topic can agree on. See `status_payload`.
+        self.connected_at = None
         self.last_net_io = psutil.net_io_counters()
         self.last_disk_io = psutil.disk_io_counters()
         self.last_time = time.time()
@@ -303,16 +307,65 @@ class LinuxDesktopMonitorProbe:
         }
         return payload
 
+    def status_payload(self, status, at=None, reason=None):
+        """The one status document, in one shape, for all THREE of its writers.
+
+        THIS BUILDER IS ALSO THE WILL. `on_connect` sends it live, the
+        `finally` in `run` sends it on a clean exit, and the `will_set` in
+        `run` hands the broker a copy at CONNECT to be fired when this
+        connection dies. Three hand-written dicts on one retained topic is
+        what this replaced, and they did not agree: only the `online` one
+        carried `probe`, so the instant the probe died the retained topic
+        forgot which probe had been there.
+
+        `at` IS THE ONLY KEY THAT CANNOT BE SHARED, which is why it is passed
+        in rather than stamped here. A live status and a graceful goodbye are
+        each stamped as they are written, and both stamps are truthful. A Will
+        is composed ONCE, before `client.connect`, and fired by the broker
+        arbitrarily later, so it gets no `at` at all -- it is omitted rather
+        than set null, because a key present-but-empty reads as a key that
+        failed rather than as one that does not apply. PLAN-852.01 is the
+        ruling; PLAN-1012.01 applied it here.
+
+        WHAT THIS KEY USED TO BE CALLED is the reason that ruling matters.
+        Until PLAN-1012.01 the Will stamped `disconnected_at`, and measured on
+        a private broker the value came back 0.8 MILLISECONDS BEFORE the
+        `connected_at` of the very connection whose death it was reporting --
+        a document announcing a disconnection that predates its own connect.
+        On a bench that runs for a fortnight the error is a fortnight, and
+        unlike a bare `at` the key name actively instructed the reader to
+        believe it. A consumer that wants a time of death has `at` on the
+        graceful document and, for a Will, nothing -- which is correct, because
+        nothing is what this probe knows.
+        """
+        payload = {
+            "status": status,
+            "hostname": self.hostname,
+            # On EVERY document now, including the two offline ones. A
+            # subscriber arriving at a dead bench can still tell which probe
+            # stopped; before this it could only tell that something had.
+            "probe": "Linux Desktop Monitor",
+            # When this connection began. Truthful on all three writers
+            # because it is stamped once, before CONNECT, and never restamped.
+            "connected_at": self.connected_at,
+        }
+        # WHY THE WILL'S REASON IS NOT "unexpected". A Will fires on every
+        # ungraceful end of the socket -- a crash, a pulled cable, a `kill -9`
+        # an operator meant -- and this process is not running when it is
+        # sent, so "unexpected" is an assertion the code is in no position to
+        # make. `connection_lost` is the whole of what the broker observed.
+        if reason is not None:
+            payload["reason"] = reason
+        if at is not None:
+            payload["at"] = at
+        return payload
+
     def on_connect(self, client, userdata, flags, rc, properties=None):
         reason_code = rc.value if hasattr(rc, "value") else rc
         if reason_code == 0:
             print(f"⚡ Connected to MQTT Broker successfully.")
-            online_payload = json.dumps({
-                "status": "online",
-                "hostname": self.hostname,
-                "connected_at": datetime.now().isoformat(),
-                "probe": "Linux Desktop Monitor"
-            })
+            online_payload = json.dumps(
+                self.status_payload("online", at=datetime.now().isoformat()))
             self.client.publish(self.status_topic, online_payload, qos=1, retain=True)
             print(f"📡 Published status -> {self.status_topic}")
 

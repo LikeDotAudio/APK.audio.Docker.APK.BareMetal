@@ -325,9 +325,9 @@ mod tests {
         assert_eq!(acquired.status, AemStatus::EntityAcquired);
         assert!(acquired.status.explain().contains("acquired"));
 
-        let no_desc = parse_response(&response_with_status(2)).unwrap();
-        assert_eq!(no_desc.status, AemStatus::NoSuchDescriptor);
-        assert!(no_desc.status.explain().contains("identify_control_index"));
+        let no_descriptor = parse_response(&response_with_status(2)).unwrap();
+        assert_eq!(no_descriptor.status, AemStatus::NoSuchDescriptor);
+        assert!(no_descriptor.status.explain().contains("identify_control_index"));
 
         let locked = parse_response(&response_with_status(3)).unwrap();
         assert_eq!(locked.status, AemStatus::EntityLocked);

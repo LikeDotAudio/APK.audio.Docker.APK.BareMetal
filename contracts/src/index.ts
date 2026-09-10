@@ -72,6 +72,13 @@ export {
 export { deviceIdFor, fnv1a64, type DeviceIdentitySource } from './identity.js'
 export { fromUnixSeconds } from './time.js'
 export { TimeMarkSchema, disciplineOffsetMs, type TimeMark } from './time-mark.js'
+export {
+  SCAN_LOG_LEVELS,
+  ScanLogLineSchema,
+  isScanLogLevel,
+  type ScanLogLevel,
+  type ScanLogLine,
+} from './scan-log-line.js'
 export { ACCENT, ACCENT_HOVER, ACCENT_TINT, ON_ACCENT } from './tokens.js'
 
 export {

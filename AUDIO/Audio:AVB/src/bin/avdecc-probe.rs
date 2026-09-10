@@ -96,13 +96,13 @@ fn main() {
     let mut frames = 0usize;
 
     let deadline = Instant::now() + Duration::from_secs(LISTEN_SECS);
-    let mut buf = [0u8; 2048];
+    let mut buffer = [0u8; 2048];
     while Instant::now() < deadline {
-        match socket.recv(&mut buf) {
+        match socket.recv(&mut buffer) {
             Ok(Some((len, if_index))) => {
                 frames += 1;
                 let iface = by_index.get(&if_index).cloned().unwrap_or_else(|| "?".into());
-                match adp::parse_frame(&buf[..len]) {
+                match adp::parse_frame(&buffer[..len]) {
                     Ok(entity) => {
                         if entity.message_type == adp::MessageType::EntityDiscover {
                             continue; // Another controller, not a device.

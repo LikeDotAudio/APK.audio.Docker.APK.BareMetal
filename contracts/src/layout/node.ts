@@ -55,9 +55,15 @@ const TOPIC_OVERRIDE_KEYS = ['topic', 'shared_topic', 'stream', 'sub', 'topic_pu
  * renders correctly. PLAN-692.01 measured the same fault in the cascade census.
  *
  * The list is the editor's own: `editorWYSIWYG/Constants/composite_schemas.jsx`
- * declares `KEEP` as the top-level groups that are styling surface rather than
- * structure, and adds the two embedded sub-configs beside it. Take a new bag
- * name from there, not from this file.
+ * declares `PROPERTY_BAG_KEYS` as `KEEP` (the top-level groups that are styling
+ * surface rather than structure) plus `SUB_CONFIG_KEYS` (the embedded
+ * sub-configs). Take a new bag name from there, not from this file.
+ *
+ * This copy is HELD to it: `.apk.scripts/check_property_bag_parity.mjs`
+ * (`check.sh propbag`) lifts both declarations and fails on a name in one and
+ * not the other, in either direction. Before that lane the two had already
+ * drifted -- `knob_config` was here and in neither of the editor's lists.
+ * PLAN-824.01.
  *
  * The skip is gated on the OWNER having a string `type`: these names are only
  * property bags when they hang off a widget node. A field legitimately NAMED

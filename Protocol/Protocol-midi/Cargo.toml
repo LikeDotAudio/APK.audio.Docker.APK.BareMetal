@@ -23,3 +23,12 @@ regex = "1.10"
 
 [features]
 python = ["dep:pyo3", "dep:crossbeam-channel"]
+
+[dev-dependencies]
+# `test-util` and nothing else. The supervision loop in `lib.rs` sleeps on
+# `broker_backoff`'s real curves -- up to 60s on the refusal axis -- and
+# `#[tokio::test(start_paused = true)]` advances that clock the moment every
+# task is idle instead of in wall time. Without it the port-hotplug tests would
+# take minutes of real seconds to prove a thing that happens instantly.
+# PLAN-1017.01.
+tokio = { version = "1.36", features = ["test-util"] }

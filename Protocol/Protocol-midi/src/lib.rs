@@ -13,6 +13,51 @@ pub struct MidiEvent {
     pub value: Value,
 }
 
+/// What the system says is plugged in, right now.
+///
+/// IT IS COMPARED, NOT JUST READ. `PartialEq` is the whole reason this is a
+/// type rather than two loose `Vec<String>`s: the supervisor attaches and
+/// republishes on a CHANGE in the port set, never once per poll, or the
+/// retained device family under `APK.audio/System/Protocols/midi/Device`
+/// becomes a poll log. PLAN-1017.01.
+///
+/// ORDER IS PART OF IDENTITY HERE, and that is deliberate rather than sloppy.
+/// The index is what `Dev{n}` in the bus topics is derived from, so a port
+/// list that arrives in a different order really is a different attachment and
+/// really does need republishing — `mqtt_publish` has the long note on why the
+/// registry's identity is the port NAME even though the topic carries the
+/// index.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PortSet {
+    pub inputs: Vec<String>,
+    pub outputs: Vec<String>,
+}
+
+impl PortSet {
+    /// Nothing is plugged in. Not an error — the ordinary state of a bench
+    /// whose keyboard is still in its case.
+    pub fn is_empty(&self) -> bool {
+        self.inputs.is_empty() && self.outputs.is_empty()
+    }
+}
+
+/// One pass at asking the platform what is plugged in.
+///
+/// `Err` IS NOT "NOTHING IS PLUGGED IN". It is the MIDI subsystem itself being
+/// unavailable — no ALSA sequencer, no CoreMIDI — which is a configuration
+/// fault that will not fix itself, and the supervisor paces it on a completely
+/// different curve from an empty port list. `scan::scan_inputs` erases exactly
+/// that distinction (it returns `vec![]` for both), which is why it is not
+/// reused here.
+pub fn enumerate_ports() -> Result<PortSet, String> {
+    let midi_in = MidiInput::new("APK.audio MIDI Input List").map_err(|e| e.to_string())?;
+    let midi_out = midir::MidiOutput::new("APK.audio MIDI Output List").map_err(|e| e.to_string())?;
+    Ok(PortSet {
+        inputs: midi_in.ports().iter().filter_map(|p| midi_in.port_name(p).ok()).collect(),
+        outputs: midi_out.ports().iter().filter_map(|p| midi_out.port_name(p).ok()).collect(),
+    })
+}
+
 pub struct MidiAgent {
     pub target_port_name: Option<String>,
     // Hold onto the input connections to keep them alive
@@ -30,40 +75,218 @@ impl MidiAgent {
         }
     }
 
-    pub async fn start(&self, tx: mpsc::Sender<MidiEvent>) -> Result<(), Box<dyn Error + Send + Sync>> {
-        let midi_in_list = MidiInput::new("APK.audio MIDI Input List")
-            .map_err(|e| -> Box<dyn Error + Send + Sync> { e.to_string().into() })?;
-        
-        let ports = midi_in_list.ports();
-        if ports.is_empty() {
-            println!("🎹❌ [MIDI AGENT] No MIDI input ports available.");
-            return Ok(());
-        }
+    /// Watch the MIDI ports for as long as anybody is listening.
+    ///
+    /// IT DOES NOT RETURN WHILE `tx` HAS A RECEIVER. Until PLAN-1017.01 this
+    /// function asked the system for its ports exactly once and returned
+    /// `Ok(())`, so a bench that booted with nothing plugged in had no MIDI for
+    /// the life of the orchestrator, and a keyboard unplugged and replugged was
+    /// gone — the callbacks were established against one enumeration and
+    /// nothing ever asked again. This is the AES70 defect of `PLAN-836.01` in
+    /// its other shape: there a read loop had four permanent exits, here there
+    /// was no loop to exit because the enumeration never repeated.
+    pub async fn start(&self, tx: mpsc::Sender<MidiEvent>) {
+        self.start_with(tx, |_| {}).await
+    }
 
-        let mut connections = Vec::new();
+    /// `start`, plus a callback fired once per CHANGE of the port set.
+    ///
+    /// The orchestrator publishes the device scan from here. That scan used to
+    /// be a second one-shot beside the one-shot enumeration — a
+    /// `spawn_blocking` calling `scan_inputs`/`scan_outputs` once at boot — so
+    /// the bus's picture of what was plugged in was frozen at boot too. It is
+    /// the same fact, so it is now derived from the same pass.
+    pub async fn start_with<C>(&self, tx: mpsc::Sender<MidiEvent>, on_change: C)
+    where
+        C: FnMut(&PortSet),
+    {
+        self.supervise(
+            tx,
+            enumerate_ports,
+            |ports: &PortSet, tx: &mpsc::Sender<MidiEvent>| self.attach(ports, tx),
+            on_change,
+        )
+        .await
+    }
 
-        for (i, p) in ports.iter().enumerate() {
-            if let Some(name) = &self.target_port_name {
-                if let Ok(port_name) = midi_in_list.port_name(p) {
-                    if !port_name.contains(name) {
-                        continue;
+    /// The supervision loop, with the platform held at arm's length.
+    ///
+    /// `enumerate` and `attach` ARE PARAMETERS BECAUSE `midir` ENUMERATES REAL
+    /// HARDWARE. A test cannot plug a keyboard in, so the only way to prove the
+    /// thing this plan is about — that a port appearing on the SECOND
+    /// enumeration is connected — is to script the answers. `start` supplies
+    /// the real pair; `mod tests` below supplies a scripted one.
+    ///
+    /// PACING IS `apkaudio_contracts::broker_backoff`, ON BOTH OF ITS AXES, and
+    /// the two axes map onto the two things that can be wrong here:
+    ///
+    /// * **The MIDI subsystem is not there at all** — `MidiInput::new` failed.
+    ///   That is a configuration fault in this process's environment, it will
+    ///   not fix itself, and beating on it is precisely the shape that filled
+    ///   366 GiB in that module's own header. Refusal curve, 2 s to 60 s,
+    ///   speaking on the module's own throttle.
+    /// * **The subsystem is there and the port list is empty** — a bench whose
+    ///   keyboard is not plugged in yet. That is *expected* to fix itself,
+    ///   within seconds, by a human, without anything else changing, which is
+    ///   `broker_backoff`'s definition of transient. 250 ms to 5 s, so a cable
+    ///   going in is live within five seconds of going in.
+    ///
+    /// A port set that is present and attached is a success: the curve resets
+    /// and the watch settles onto `TRANSIENT_CEILING`, which is a named
+    /// constant from that module rather than a sleep literal invented here.
+    ///
+    /// `tokio::time::sleep`, never `broker_backoff::step` or `drain`: both of
+    /// those are `std::thread::sleep`, which inside a `tokio::spawn` blocks a
+    /// worker thread carrying other agents' futures. Same reasoning as
+    /// `Aes70Agent::start`, and the same reason its refusal *sentence* is not
+    /// reused either — it names `.rig/broker.env` and two MQTT credential
+    /// variables, which is a lie about a MIDI port.
+    pub async fn supervise<E, A, C>(
+        &self,
+        tx: mpsc::Sender<MidiEvent>,
+        mut enumerate: E,
+        mut attach: A,
+        mut on_change: C,
+    ) where
+        E: FnMut() -> Result<PortSet, String>,
+        A: FnMut(&PortSet, &mpsc::Sender<MidiEvent>) -> Result<(usize, usize), String>,
+        C: FnMut(&PortSet),
+    {
+        let mut backoff = apkaudio_contracts::broker_backoff::Backoff::new();
+        // What is currently attached. `None` until the first successful attach,
+        // so the first enumeration is always a change and always publishes.
+        let mut attached: Option<PortSet> = None;
+        // The last thing said out loud. A condition that has just CHANGED is
+        // news; a condition that is merely persisting is not, and a poll loop
+        // that reports every pass is the 15,187-identical-lines failure.
+        let mut last_reason: Option<String> = None;
+
+        loop {
+            if tx.is_closed() {
+                println!(
+                    "🎹 [MIDI AGENT] the event channel has no receiver left — stopping \
+                     rather than watching the ports for nobody"
+                );
+                return;
+            }
+
+            let wait = match enumerate() {
+                Err(why) => {
+                    let retry = backoff.on_failure(true);
+                    let reason = format!("the MIDI subsystem could not be opened — {why}");
+                    if retry.message.is_some() || last_reason.as_deref() != Some(reason.as_str()) {
+                        eprintln!("🎹❌ [MIDI AGENT] {reason} — asking again in {:?}", retry.wait);
+                    }
+                    last_reason = Some(reason);
+                    retry.wait
+                }
+                Ok(ports) => {
+                    let mut attach_failed = false;
+                    if attached.as_ref() != Some(&ports) {
+                        match attach(&ports, &tx) {
+                            Ok((ins, outs)) => {
+                                println!(
+                                    "🎹 [MIDI AGENT] the port set changed — {} input(s) and {} \
+                                     output(s) attached out of {} in / {} out",
+                                    ins,
+                                    outs,
+                                    ports.inputs.len(),
+                                    ports.outputs.len()
+                                );
+                                // Only after the connections are live, and only
+                                // on a change: this is what keeps the retained
+                                // device family from becoming a poll log.
+                                on_change(&ports);
+                                attached = Some(ports.clone());
+                                last_reason = None;
+                            }
+                            Err(why) => {
+                                // `attached` is deliberately NOT advanced, so
+                                // the next pass tries the same set again.
+                                let reason = format!("attaching to the changed port set failed: {why}");
+                                if last_reason.as_deref() != Some(reason.as_str()) {
+                                    eprintln!("🎹⚠️ [MIDI AGENT] {reason}");
+                                }
+                                last_reason = Some(reason);
+                                attach_failed = true;
+                            }
+                        }
+                    }
+
+                    if attach_failed || ports.is_empty() {
+                        if ports.is_empty() {
+                            let reason = "no MIDI ports available".to_string();
+                            if last_reason.as_deref() != Some(reason.as_str()) {
+                                println!(
+                                    "🎹❌ [MIDI AGENT] {reason} — still watching, so a port \
+                                     plugged in from here is picked up"
+                                );
+                            }
+                            last_reason = Some(reason);
+                        }
+                        backoff.on_failure(false).wait
+                    } else {
+                        backoff.on_success();
+                        apkaudio_contracts::broker_backoff::TRANSIENT_CEILING
                     }
                 }
+            };
+
+            tokio::time::sleep(wait).await;
+        }
+    }
+
+    /// Does this port name pass the agent's target filter?
+    fn wanted(&self, port_name: &str) -> bool {
+        match &self.target_port_name {
+            Some(want) => port_name.contains(want.as_str()),
+            None => true,
+        }
+    }
+
+    /// Attach to `ports`, replacing whatever was attached before.
+    ///
+    /// REPLACING IS HOW AN UNPLUG IS HANDLED. Assigning the new vectors drops
+    /// the old `MidiInputConnection`s, which is midir's own way of closing
+    /// them; an empty `ports` therefore detaches everything, which is exactly
+    /// right for a keyboard that has just been pulled out.
+    ///
+    /// PORTS ARE RE-FOUND BY NAME, not by index. `connect` consumes its
+    /// `MidiInput`, so a fresh client has to be opened per connection, and the
+    /// old code then indexed that fresh client's port list with the loop
+    /// counter of the OUTER list — which silently connected to the wrong port
+    /// the moment `target_port_name` skipped one. The index that reaches the
+    /// bus as `Dev{n}` is still the outer one, because that is what
+    /// `mqtt_publish` derives its topics from.
+    ///
+    /// Returns how many inputs and outputs were actually attached, which is not
+    /// `ports.inputs.len()` whenever a filter or a race dropped one.
+    fn attach(&self, ports: &PortSet, tx: &mpsc::Sender<MidiEvent>) -> Result<(usize, usize), String> {
+        let mut connections = Vec::new();
+        for (i, name) in ports.inputs.iter().enumerate() {
+            if !self.wanted(name) {
+                continue;
             }
 
             let mut midi_in = MidiInput::new(&format!("APK.audio MIDI Input {}", i))
-                .map_err(|e| -> Box<dyn Error + Send + Sync> { e.to_string().into() })?;
+                .map_err(|e| e.to_string())?;
             midi_in.ignore(Ignore::None);
 
-            let mi_ports = midi_in.ports();
-            if i < mi_ports.len() {
-                let port = &mi_ports[i];
-                let port_name = midi_in.port_name(port).unwrap_or_else(|_| "Unknown".to_string());
-                println!("🎹 [MIDI AGENT] Connecting to port {}: {}", i, port_name);
+            let live = midi_in.ports();
+            let Some(idx) = live
+                .iter()
+                .position(|p| midi_in.port_name(p).ok().as_deref() == Some(name.as_str()))
+            else {
+                // The port went away between the enumeration and this connect.
+                // Not an error: the next pass will see the shorter list.
+                continue;
+            };
+            println!("🎹 [MIDI AGENT] Connecting to port {}: {}", i, name);
 
-                let tx_clone = tx.clone();
-                let conn_in = midi_in.connect(
-                    port,
+            let tx_clone = tx.clone();
+            let conn_in = midi_in
+                .connect(
+                    &live[idx],
                     &format!("APK.audio-Input-Connection-{}", i),
                     move |stamp, message, _| {
                         if message.is_empty() { return; }
@@ -91,47 +314,40 @@ impl MidiAgent {
                         let _ = tx_clone.try_send(event);
                     },
                     (),
-                ).map_err(|e| -> Box<dyn Error + Send + Sync> { e.to_string().into() })?;
+                )
+                .map_err(|e| e.to_string())?;
 
-                connections.push(conn_in);
-            }
+            connections.push(conn_in);
         }
 
-        let mut conn_lock = self._conn_in.lock().unwrap();
-        *conn_lock = connections;
-
-        // Output Connections
-        let midi_out_list = midir::MidiOutput::new("APK.audio MIDI Output List")
-            .map_err(|e| -> Box<dyn Error + Send + Sync> { e.to_string().into() })?;
-            
-        let out_ports = midi_out_list.ports();
         let mut out_connections = Vec::new();
-        
-        for (i, p) in out_ports.iter().enumerate() {
-            if let Some(name) = &self.target_port_name {
-                if let Ok(port_name) = midi_out_list.port_name(p) {
-                    if !port_name.contains(name) {
-                        continue;
-                    }
-                }
+        for (i, name) in ports.outputs.iter().enumerate() {
+            if !self.wanted(name) {
+                continue;
             }
 
             let midi_out = midir::MidiOutput::new(&format!("APK.audio MIDI Output {}", i))
-                .map_err(|e| -> Box<dyn Error + Send + Sync> { e.to_string().into() })?;
-                
-            let mo_ports = midi_out.ports();
-            if i < mo_ports.len() {
-                let port = &mo_ports[i];
-                let conn_out = midi_out.connect(port, &format!("APK.audio-Output-Connection-{}", i))
-                    .map_err(|e| -> Box<dyn Error + Send + Sync> { e.to_string().into() })?;
-                out_connections.push(conn_out);
-            }
+                .map_err(|e| e.to_string())?;
+            let live = midi_out.ports();
+            let Some(idx) = live
+                .iter()
+                .position(|p| midi_out.port_name(p).ok().as_deref() == Some(name.as_str()))
+            else {
+                continue;
+            };
+            let conn_out = midi_out
+                .connect(&live[idx], &format!("APK.audio-Output-Connection-{}", i))
+                .map_err(|e| e.to_string())?;
+            out_connections.push(conn_out);
         }
-        
-        let mut out_lock = self.conn_out.lock().unwrap();
-        *out_lock = out_connections;
 
-        Ok(())
+        let inputs = connections.len();
+        let outputs = out_connections.len();
+        // Both assignments drop the previous connections. No `await` is reached
+        // while either lock is held, and neither guard outlives this function.
+        *self._conn_in.lock().map_err(|e| e.to_string())? = connections;
+        *self.conn_out.lock().map_err(|e| e.to_string())? = out_connections;
+        Ok((inputs, outputs))
     }
 
     pub fn send(&self, port_index: usize, data: &[u8]) -> Result<(), Box<dyn Error + Send + Sync>> {
@@ -160,3 +376,207 @@ pub mod mqtt_listen;
 /// `apkaudio_contracts::self_test` for the two inputs and the withdrawal the
 /// first of them performs. PLAN-459.01.
 pub mod self_test;
+
+/// The supervision loop, driven against a SCRIPTED platform.
+///
+/// `midir` enumerates real hardware, so none of this can be proved against the
+/// real `enumerate_ports`: the bench either has a keyboard or it does not, and
+/// either way nothing in a test can plug one in halfway through. Every test
+/// here scripts the enumeration answers and records what `attach` was asked to
+/// do, which is the exact seam `supervise` exists to expose. PLAN-1017.01.
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::{Cell, RefCell};
+    use std::rc::Rc;
+
+    /// A scripted platform: the answers `enumerate` will give, in order, and a
+    /// record of every port set `attach` was handed.
+    struct Bench {
+        script: Vec<Result<PortSet, String>>,
+        next: Cell<usize>,
+        attached: RefCell<Vec<PortSet>>,
+        announced: RefCell<Vec<PortSet>>,
+    }
+
+    impl Bench {
+        fn new(script: Vec<Result<PortSet, String>>) -> Rc<Self> {
+            Rc::new(Self {
+                script,
+                next: Cell::new(0),
+                attached: RefCell::new(Vec::new()),
+                announced: RefCell::new(Vec::new()),
+            })
+        }
+
+        /// The answers run out by repeating the last one for ever, so a test
+        /// that wants many polls of an unchanged set does not need to spell
+        /// them all out.
+        fn enumerate(&self) -> Result<PortSet, String> {
+            let i = self.next.get();
+            self.next.set(i + 1);
+            self.script
+                .get(i)
+                .or_else(|| self.script.last())
+                .cloned()
+                .unwrap_or_else(|| Ok(PortSet::default()))
+        }
+
+        fn polls(&self) -> usize {
+            self.next.get()
+        }
+    }
+
+    fn ports(inputs: &[&str], outputs: &[&str]) -> PortSet {
+        PortSet {
+            inputs: inputs.iter().map(|s| s.to_string()).collect(),
+            outputs: outputs.iter().map(|s| s.to_string()).collect(),
+        }
+    }
+
+    /// Run `supervise` against a scripted bench until `stop_after` polls have
+    /// happened, then let its own "nobody is listening" exit end it.
+    ///
+    /// `start_paused` is what makes this instant: the supervisor sleeps on
+    /// `broker_backoff`'s real curves, and tokio's paused clock advances them
+    /// the moment every task is idle rather than in wall time.
+    async fn run(bench: &Rc<Bench>, target: Option<String>, stop_after: usize) {
+        let agent = MidiAgent::new(target);
+        let (tx, rx) = mpsc::channel(8);
+        let rx_slot = Rc::new(RefCell::new(Some(rx)));
+
+        let enumerate = {
+            let bench = bench.clone();
+            let rx_slot = rx_slot.clone();
+            move || {
+                if bench.polls() >= stop_after {
+                    // Dropping the receiver is the supervisor's own documented
+                    // way to stop, so the test exercises that path rather than
+                    // aborting the future from outside.
+                    rx_slot.borrow_mut().take();
+                }
+                bench.enumerate()
+            }
+        };
+        let attach = {
+            let bench = bench.clone();
+            move |p: &PortSet, _tx: &mpsc::Sender<MidiEvent>| {
+                bench.attached.borrow_mut().push(p.clone());
+                Ok((p.inputs.len(), p.outputs.len()))
+            }
+        };
+        let on_change = {
+            let bench = bench.clone();
+            move |p: &PortSet| bench.announced.borrow_mut().push(p.clone())
+        };
+
+        agent.supervise(tx, enumerate, attach, on_change).await;
+        drop(rx_slot);
+    }
+
+    /// THE PLAN'S CLOSE CONDITION. Empty on the first enumeration, a keyboard
+    /// on the second. Before PLAN-1017.01 `start` printed "No MIDI input ports
+    /// available", returned `Ok(())`, and nothing ever asked again.
+    #[tokio::test(start_paused = true)]
+    async fn a_port_that_appears_after_the_first_enumeration_is_connected() {
+        let bench = Bench::new(vec![
+            Ok(PortSet::default()),
+            Ok(ports(&["M-Audio Keystation 49"], &[])),
+        ]);
+        run(&bench, None, 4).await;
+
+        let attached = bench.attached.borrow();
+        assert!(
+            attached.iter().any(|p| p.inputs == vec!["M-Audio Keystation 49".to_string()]),
+            "the port that appeared on the second enumeration was never attached — \
+             the agent still enumerates once: {attached:?}"
+        );
+    }
+
+    /// And the empty first answer is not itself swallowed: it is attached to,
+    /// because attaching to nothing is how a previous set gets detached.
+    #[tokio::test(start_paused = true)]
+    async fn the_empty_boot_set_is_attached_before_the_keyboard_arrives() {
+        let bench = Bench::new(vec![
+            Ok(PortSet::default()),
+            Ok(ports(&["Keystation"], &[])),
+        ]);
+        run(&bench, None, 4).await;
+        assert_eq!(
+            bench.attached.borrow()[0],
+            PortSet::default(),
+            "the first attach should be the empty boot set"
+        );
+    }
+
+    /// A port set that does not change is not re-announced, however many times
+    /// it is polled — or the retained device family becomes a poll log.
+    #[tokio::test(start_paused = true)]
+    async fn an_unchanged_port_set_is_announced_exactly_once() {
+        let bench = Bench::new(vec![Ok(ports(&["Keystation"], &["Keystation"]))]);
+        run(&bench, None, 12).await;
+
+        assert!(bench.polls() >= 12, "the supervisor stopped polling early");
+        assert_eq!(
+            bench.announced.borrow().len(),
+            1,
+            "an unchanged port set was announced {} times across {} polls",
+            bench.announced.borrow().len(),
+            bench.polls()
+        );
+    }
+
+    /// A keyboard that is pulled out is a change too, and it detaches.
+    #[tokio::test(start_paused = true)]
+    async fn a_port_that_vanishes_is_detached_and_announced() {
+        let bench = Bench::new(vec![
+            Ok(ports(&["Keystation"], &[])),
+            Ok(ports(&["Keystation"], &[])),
+            Ok(PortSet::default()),
+        ]);
+        run(&bench, None, 6).await;
+
+        let announced = bench.announced.borrow();
+        assert_eq!(announced.len(), 2, "expected plug and unplug: {announced:?}");
+        assert_eq!(announced[1], PortSet::default(), "the unplug was not announced");
+    }
+
+    /// The MIDI subsystem being absent is not the same fact as no ports being
+    /// present, and it is retried too — on the other curve.
+    #[tokio::test(start_paused = true)]
+    async fn a_missing_midi_subsystem_is_retried_rather_than_fatal() {
+        let bench = Bench::new(vec![
+            Err("ALSA sequencer not available".to_string()),
+            Err("ALSA sequencer not available".to_string()),
+            Ok(ports(&["Keystation"], &[])),
+        ]);
+        run(&bench, None, 5).await;
+
+        assert!(
+            bench.attached.borrow().iter().any(|p| !p.inputs.is_empty()),
+            "the agent gave up on a subsystem error instead of asking again"
+        );
+    }
+
+    /// The supervisor stops when there is nobody left to publish for, rather
+    /// than watching the ports for ever after the bridge has gone.
+    #[tokio::test(start_paused = true)]
+    async fn the_supervisor_stops_when_the_receiver_is_gone() {
+        let bench = Bench::new(vec![Ok(ports(&["Keystation"], &[]))]);
+        // `run` drops the receiver at poll 3 and the loop must then return; if
+        // it did not, this test would hang rather than fail, which is the one
+        // failure mode worth naming out loud.
+        run(&bench, None, 3).await;
+        assert!(bench.polls() >= 3);
+    }
+
+    /// The target filter still filters, and it filters on the NAME the
+    /// enumeration reported.
+    #[test]
+    fn the_target_filter_matches_on_the_reported_port_name() {
+        let agent = MidiAgent::new(Some("Keystation".to_string()));
+        assert!(agent.wanted("M-Audio Keystation 49"));
+        assert!(!agent.wanted("Midi Through Port-0"));
+        assert!(MidiAgent::new(None).wanted("anything at all"));
+    }
+}

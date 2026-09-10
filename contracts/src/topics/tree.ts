@@ -395,7 +395,7 @@ export const TOPIC_FAMILIES = {
   protocolsScanLog: {
     pattern: 'APK.audio/System/Protocols/{proto}/Scan/Log',
     retain: 'live-event',
-    payload: '-',
+    payload: 'ScanLogLine',
     producer: 'Core/orchestrator/src/services/visa.rs + seed_mqtt_discovery.py',
     consumers: ['comMQTT/MqttProvider.jsx', 'libControl/special/ScanActivity'],
   },

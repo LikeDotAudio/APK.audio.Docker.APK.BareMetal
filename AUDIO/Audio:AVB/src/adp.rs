@@ -490,7 +490,7 @@ mod tests {
     /// thousands of frames a second and must be rejected on the subtype, not
     /// mistaken for a very short announcement.
     #[test]
-    fn stream_data_on_the_same_ethertype_is_rejected() {
+    fn stream_audio_on_the_same_ethertype_is_rejected() {
         let mut f = Vec::new();
         f.extend_from_slice(&[0x91, 0xE0, 0xF0, 0x00, 0x12, 0x34]);
         f.extend_from_slice(&[0x00, 0x1B, 0x92, 0x0A, 0x1B, 0x2C]);

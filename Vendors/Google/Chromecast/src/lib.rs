@@ -107,7 +107,7 @@ pub mod status;
 
 pub use discovery::{CastEndpoint, browse_mdns, from_mqtt_retained};
 pub use session::{
-    BoundedStatus, CastError, Chime, Loaded, Session, StreamType, chime, read_status,
+    BoundedStatus, CastError, Chime, ChimeVerdict, Loaded, Session, StreamType, chime, read_status,
 };
 pub use status::{DeviceStatus, NowPlaying};
 

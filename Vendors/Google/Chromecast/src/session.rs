@@ -419,9 +419,14 @@ impl Session {
             // not play answers `Ok` with `Idle` here, and this field is the
             // only thing that says why. Dropping it is how a chime that never
             // made a sound reads as a chime that worked.
+            // Uppercased, to the SAME spelling `status.rs:210` produces.
+            // Upstream has no `Display` for `IdleReason`, so `Debug` is the
+            // name — and `Debug` gives `Error`, while the wire and `status.rs`
+            // both say `ERROR`. Two spellings of one reason inside one crate
+            // is a comparison waiting to fail; PLAN-896.01 made them one.
             idle_reason: entry
                 .and_then(|e| e.idle_reason.as_ref())
-                .map(|r| format!("{r:?}")),
+                .map(|r| format!("{r:?}").to_uppercase()),
         })
     }
 
@@ -536,9 +541,28 @@ pub struct Loaded {
 /// first draft and it earned that: the first live run against a real speaker
 /// left it at the chime's level because the restore was written onto a session
 /// the device had already dropped, and a swallowed `let _ =` reported success.
-#[derive(Clone, Copy, Debug, PartialEq)]
+///
+/// # The outcome, and where it comes from
+///
+/// `player_state` alone cannot say whether a sound was made: it is what the
+/// LOAD REPLY said, and a LOAD reply is the receiver accepting the request (see
+/// [`Loaded`]). Until PLAN-896.01 that was the whole story a `Chime` told, so a
+/// chime that made no sound and one that rang came back as the same `Ok` with
+/// the same fields — which is the defect this type's [`Chime::verdict`] closes.
+///
+/// `idle_reason` and `still_playing` come from the **restore session**, and
+/// they cost nothing: [`restore`] already reads a status back, because
+/// `restored` is a read-back rather than an intention, and that status has
+/// always carried a `now_playing.idle_reason`. It was being fetched and thrown
+/// away. By the time that session opens, the device has had the whole length of
+/// the sound to produce the unsolicited `MEDIA_STATUS` the LOAD reply could not
+/// contain — so it is not only free, it is the *right* place to ask.
+#[derive(Clone, Debug, PartialEq)]
 pub struct Chime {
     /// What the player said after the LOAD.
+    ///
+    /// **Accepted, not heard.** Read [`Chime::verdict`] for whether a sound
+    /// was made; this field cannot answer that and never could.
     pub player_state: PlayerState,
     /// The level the chime actually rang at.
     pub rang_at: f32,
@@ -548,6 +572,110 @@ pub struct Chime {
     pub found_muted: Option<bool>,
     /// Whether the level and mute state were confirmed back on the device.
     pub restored: bool,
+    /// Why the player was idle, as the restore session read it back —
+    /// `FINISHED`, `ERROR`, `CANCELLED` or `INTERRUPTED`, the four upstream
+    /// `IdleReason` spellings.
+    ///
+    /// `None` is not good news: it is either a device still mid-sound, or a
+    /// restore session that never got a status out of it. [`Chime::verdict`]
+    /// tells those two apart using `still_playing`.
+    pub idle_reason: Option<String>,
+    /// Whether the device was still `PLAYING`, `BUFFERING` or `LOADING` when
+    /// the restore session read it back.
+    ///
+    /// A sound longer than `settle` is still going at that point, and that is
+    /// a normal outcome rather than a failure — but it is a *different* outcome
+    /// from a device that answered nothing, and folding the two together is how
+    /// a silent chime borrowed a working one's report.
+    pub still_playing: bool,
+}
+
+impl Chime {
+    /// What this chime amounted to, once the device had had time to say.
+    ///
+    /// Pure, and deliberately: the two interesting outcomes are hardware-only
+    /// to *produce* and arithmetic to *interpret*, so the interpretation is
+    /// asserted by unit test rather than by a speaker. See [`ChimeVerdict`].
+    pub fn verdict(&self) -> ChimeVerdict {
+        verdict_of(self.idle_reason.as_deref(), self.still_playing)
+    }
+}
+
+/// What a chime amounted to — the answer `Chime` could not give before
+/// PLAN-896.01.
+///
+/// Five cases and not two, because "no outcome came back" is a third thing
+/// beside rang and failed, and a sound still playing is a fourth. Collapsing
+/// any of them into a boolean is how the report this crate prints stopped
+/// distinguishing a chime that rang from one the device gave up on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ChimeVerdict {
+    /// `FINISHED` — the content played to its end. The sound was made.
+    Rang,
+    /// `ERROR` — the device took the LOAD and could not play it. Silence, and
+    /// the reason a chime pointed at an unreachable URL comes back this way.
+    Failed,
+    /// `CANCELLED` (a STOP) or `INTERRUPTED` (another sender's LOAD). Part of
+    /// the sound, at most.
+    Interrupted,
+    /// Still playing, buffering or loading when the restore session read it
+    /// back — the sound outlived the wait rather than failing. Normal for
+    /// content longer than `settle`.
+    Sounding,
+    /// The device said nothing either way: idle with no reason given, or a
+    /// restore session that got no status at all. **Not a success** — it is
+    /// the absence of the answer, and it is reported as absence.
+    Unknown,
+}
+
+/// The [`ChimeVerdict`] mapping, split out so a test needs no [`Chime`].
+///
+/// `eq_ignore_ascii_case` rather than `==`: the reason arrives here as text,
+/// and this crate spelled it two ways — `status.rs:210` uppercases upstream's
+/// `Debug` (`ERROR`), `Session::load` did not (`Error`). PLAN-896.01 aligned
+/// them, and the comparison stays case-blind anyway so that a third producer
+/// cannot silently turn every verdict into [`ChimeVerdict::Unknown`].
+fn verdict_of(idle_reason: Option<&str>, still_playing: bool) -> ChimeVerdict {
+    // The reason wins over the state. A device idle FOR a reason is done with
+    // the sound one way or the other, and `still_playing` is a sample of a
+    // slower fact taken in the same breath.
+    if let Some(reason) = idle_reason {
+        return if reason.eq_ignore_ascii_case("FINISHED") {
+            ChimeVerdict::Rang
+        } else if reason.eq_ignore_ascii_case("ERROR") {
+            ChimeVerdict::Failed
+        } else if reason.eq_ignore_ascii_case("CANCELLED")
+            || reason.eq_ignore_ascii_case("INTERRUPTED")
+        {
+            ChimeVerdict::Interrupted
+        } else {
+            // A reason upstream has no variant for cannot be read as a success,
+            // and minting a sixth verdict for it here would be a guess.
+            ChimeVerdict::Unknown
+        };
+    }
+    if still_playing {
+        ChimeVerdict::Sounding
+    } else {
+        ChimeVerdict::Unknown
+    }
+}
+
+/// Whether a [`NowPlaying::player_state`] means the device still has the sound.
+///
+/// A string match, and it has to be one: `status.rs` has already flattened the
+/// state to text, and `LOADING` exists only there — upstream keeps it in a
+/// separate `ExtendedPlayerState` enum that appears underneath `IDLE`, so there
+/// is no single upstream enum to match on. The five spellings this can see are
+/// `IDLE`, `PLAYING`, `BUFFERING`, `PAUSED` and `LOADING`, read off upstream's
+/// two `Display` impls (`rust_cast-0.21.0/src/channels/media.rs:371,406`).
+///
+/// `PAUSED` is not sounding. A paused chime is making no noise, and calling it
+/// [`ChimeVerdict::Sounding`] would be the same lie in a smaller font.
+fn state_is_sounding(player_state: &str) -> bool {
+    player_state.eq_ignore_ascii_case("PLAYING")
+        || player_state.eq_ignore_ascii_case("BUFFERING")
+        || player_state.eq_ignore_ascii_case("LOADING")
 }
 
 /// The MIME type to tell a Cast device to expect, from a URL's extension.
@@ -677,11 +805,50 @@ pub fn chime(
         rang_at: ring_at,
         found_level,
         found_muted,
-        restored,
+        restored: restored.ok,
+        // The restore session's reading is the one worth having: it is taken
+        // AFTER the sound. The LOAD reply's own reason is kept only as a
+        // fallback for the case where that session got no status at all —
+        // it is almost always absent (see `Loaded`), and its absence there is
+        // not news.
+        idle_reason: restored.idle_reason.or(loaded.idle_reason),
+        still_playing: restored.still_playing,
     })
 }
 
-/// Put a device's level and mute state back, and say whether it took.
+/// What the restore session did, and what it saw while it was there.
+///
+/// The second half is why this is a struct and not the `bool` it used to be.
+/// `restore` has to call [`Session::status`] anyway — `ok` is a read-back, not
+/// an intention — and that [`DeviceStatus`] already carries the `idle_reason`
+/// no LOAD reply can: the outcome arrives in a later, *unsolicited*
+/// `MEDIA_STATUS`, and this session opens after the whole length of the sound.
+/// It was built, read for one float and one bool, and dropped. PLAN-896.01.
+struct Restored {
+    /// Whether the level and mute state were confirmed back on the device.
+    ok: bool,
+    /// Why the player was idle, as this session read it back.
+    idle_reason: Option<String>,
+    /// Whether the device was still sounding when this session read it back.
+    still_playing: bool,
+}
+
+impl Restored {
+    /// A restore that never got far enough to read anything.
+    ///
+    /// Every field says *unknown*, and that is not the same as "nothing was
+    /// wrong": [`Chime::verdict`] turns it into [`ChimeVerdict::Unknown`]
+    /// rather than into a success.
+    fn nothing_read() -> Self {
+        Restored {
+            ok: false,
+            idle_reason: None,
+            still_playing: false,
+        }
+    }
+}
+
+/// Put a device's level and mute state back, and say what it saw doing it.
 ///
 /// Read back rather than assumed: devices quantise a level, so the check is
 /// "within one step", not equality. A device that reported no level in the
@@ -691,27 +858,38 @@ fn restore(
     level: Option<f32>,
     muted: Option<bool>,
     connect_timeout: Duration,
-) -> bool {
+) -> Restored {
     let Ok(session) = Session::open(endpoint, connect_timeout) else {
-        return false;
+        return Restored::nothing_read();
     };
     if let Some(level) = level
         && session.set_volume(level).is_err()
     {
-        return false;
+        return Restored::nothing_read();
     }
     if muted == Some(true) && session.set_muted(true).is_err() {
-        return false;
+        return Restored::nothing_read();
     }
     let Ok(after) = session.status() else {
-        return false;
+        return Restored::nothing_read();
     };
     let level_ok = match (level, after.volume_level) {
         (None, _) => true,
         (Some(want), Some(got)) => (want - got).abs() <= VOLUME_STEP_TOLERANCE,
         (Some(_), None) => false,
     };
-    level_ok && after.muted == muted
+    // ONE status read, the one that already existed, taken after the level went
+    // back. Deliberately not a second read before the restore: neither field
+    // pulled out here is disturbed by a volume change — a `SET_VOLUME` does not
+    // stop playback and does not invent an idle reason — and this crate's other
+    // open plan (PLAN-897.02) is about `chime` and `restore` making too many
+    // unbounded reads, not too few.
+    let playing = after.now_playing.as_ref();
+    Restored {
+        ok: level_ok && after.muted == muted,
+        idle_reason: playing.and_then(|np| np.idle_reason.clone()),
+        still_playing: playing.is_some_and(|np| state_is_sounding(&np.player_state)),
+    }
 }
 
 /// Open a session, read status, close. The whole poll in one call.

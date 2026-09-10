@@ -81,10 +81,10 @@ fn main() {
     let mut found: HashMap<u64, (adp::AdpEntity, capture::Interface)> = HashMap::new();
 
     let deadline = Instant::now() + Duration::from_secs(DISCOVER_SECS);
-    let mut buf = [0u8; 2048];
+    let mut buffer = [0u8; 2048];
     while Instant::now() < deadline {
-        if let Ok(Some((len, if_index))) = socket.recv(&mut buf) {
-            if let Ok(entity) = adp::parse_frame(&buf[..len]) {
+        if let Ok(Some((len, if_index))) = socket.recv(&mut buffer) {
+            if let Ok(entity) = adp::parse_frame(&buffer[..len]) {
                 if entity.message_type != adp::MessageType::EntityAvailable {
                     continue;
                 }

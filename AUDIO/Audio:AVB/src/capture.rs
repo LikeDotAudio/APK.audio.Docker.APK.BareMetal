@@ -185,16 +185,16 @@ impl RawSocket {
     /// `Ok(None)` means the read timed out — the caller should use the tick to
     /// expire stale entities rather than treat it as an error.
     pub fn recv(&self, buf: &mut [u8]) -> io::Result<Option<(usize, u32)>> {
-        let mut addr: libc::sockaddr_ll = unsafe { std::mem::zeroed() };
-        let mut addr_len = std::mem::size_of::<libc::sockaddr_ll>() as libc::socklen_t;
+        let mut address: libc::sockaddr_ll = unsafe { std::mem::zeroed() };
+        let mut address_len = std::mem::size_of::<libc::sockaddr_ll>() as libc::socklen_t;
         let n = unsafe {
             libc::recvfrom(
                 self.fd,
                 buf.as_mut_ptr() as *mut libc::c_void,
                 buf.len(),
                 0,
-                &mut addr as *mut _ as *mut libc::sockaddr,
-                &mut addr_len,
+                &mut address as *mut _ as *mut libc::sockaddr,
+                &mut address_len,
             )
         };
         if n < 0 {
@@ -204,17 +204,17 @@ impl RawSocket {
                 _ => Err(e),
             };
         }
-        Ok(Some((n as usize, addr.sll_ifindex as u32)))
+        Ok(Some((n as usize, address.sll_ifindex as u32)))
     }
 
     /// Transmit one frame on a specific interface.
     pub fn send_on(&self, if_index: u32, frame: &[u8]) -> io::Result<()> {
-        let mut addr: libc::sockaddr_ll = unsafe { std::mem::zeroed() };
-        addr.sll_family = libc::AF_PACKET as u16;
-        addr.sll_protocol = (super::adp::ETHERTYPE_AVTP as u16).to_be();
-        addr.sll_ifindex = if_index as i32;
-        addr.sll_halen = 6;
-        addr.sll_addr[..6].copy_from_slice(&super::adp::AVDECC_MULTICAST_MAC);
+        let mut address: libc::sockaddr_ll = unsafe { std::mem::zeroed() };
+        address.sll_family = libc::AF_PACKET as u16;
+        address.sll_protocol = (super::adp::ETHERTYPE_AVTP as u16).to_be();
+        address.sll_ifindex = if_index as i32;
+        address.sll_halen = 6;
+        address.sll_addr[..6].copy_from_slice(&super::adp::AVDECC_MULTICAST_MAC);
 
         let n = unsafe {
             libc::sendto(
@@ -222,7 +222,7 @@ impl RawSocket {
                 frame.as_ptr() as *const libc::c_void,
                 frame.len(),
                 0,
-                &addr as *const _ as *const libc::sockaddr,
+                &address as *const _ as *const libc::sockaddr,
                 std::mem::size_of::<libc::sockaddr_ll>() as libc::socklen_t,
             )
         };

@@ -352,24 +352,46 @@ fn run_command(
         };
         match session::chime(endpoint, url, level, DEFAULT_CHIME_SETTLE, DEFAULT_CONNECT_TIMEOUT) {
             Ok(rung) => {
+                // The VERB is the verdict, not "rang". An accepted LOAD is not
+                // a sound, and a line reading `🔔 rang at 0.35` for a chime the
+                // device errored on is the exact failure this whole command
+                // exists to avoid — see the LOAD note in `session`'s module
+                // docs, and `Chime::verdict` for where the answer comes from.
+                let verdict = rung.verdict();
+                let (icon, said) = match verdict {
+                    ChimeVerdict::Rang => ("🔔", "rang"),
+                    ChimeVerdict::Failed => ("🔇", "MADE NO SOUND — the device errored"),
+                    ChimeVerdict::Interrupted => ("🔕", "was cut short by another sender"),
+                    ChimeVerdict::Sounding => ("🔊", "was still sounding at the restore"),
+                    ChimeVerdict::Unknown => ("❔", "was accepted; no outcome came back"),
+                };
                 println!(
-                    "   🔔 [CAST] {} rang at {:.2}; found {}, restored: {}",
+                    "   {icon} [CAST] {} {said} at {:.2}; found {}, restored: {}{}",
                     endpoint.label(),
                     rung.rang_at,
                     rung.found_level
                         .map(|l| format!("{l:.2}"))
                         .unwrap_or_else(|| "no level".to_string()),
-                    rung.restored
+                    rung.restored,
+                    rung.idle_reason
+                        .as_deref()
+                        .map(|r| format!("; idle_reason {r}"))
+                        .unwrap_or_default(),
                 );
-                // An accepted LOAD is not a sound. The receiver answers IDLE
-                // for a LOAD it took and did not act on, and reporting that as
-                // a rung chime is the exact failure this whole command exists
-                // to avoid — see the LOAD note in `session`'s module docs.
-                if rung.player_state == PlayerState::Idle {
-                    eprintln!(
-                        "   ⚠️  [CAST] {} took the LOAD and stayed IDLE — nothing was heard",
+                // A chime that made no sound is a failure and goes to stderr as
+                // one, on the same stream the restore failure already used — so
+                // a log scraped for ❌/⚠️ sees it instead of reading an `Ok`.
+                match verdict {
+                    ChimeVerdict::Failed => eprintln!(
+                        "   ❌ [CAST] {} chime: the receiver took the LOAD and reported ERROR — nothing was heard",
                         endpoint.label()
-                    );
+                    ),
+                    ChimeVerdict::Unknown => eprintln!(
+                        "   ⚠️  [CAST] {} chime: no outcome came back — the device gave no idle reason and was not sounding (player_state {:?})",
+                        endpoint.label(),
+                        rung.player_state
+                    ),
+                    ChimeVerdict::Rang | ChimeVerdict::Interrupted | ChimeVerdict::Sounding => {}
                 }
                 // The restore is the half that can fail quietly, so it is said
                 // out loud when it does rather than folded into the success.
