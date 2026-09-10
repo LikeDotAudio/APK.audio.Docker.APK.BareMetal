@@ -19,7 +19,8 @@
     "gen": "tsx scripts/gen.ts",
     "gen:check": "tsx scripts/gen.ts --check",
     "validate": "tsx cli/validate.ts",
-    "check:citations": "node scripts/check_topic_citations.mjs"
+    "check:citations": "node scripts/check_topic_citations.mjs",
+    "check:roles": "node scripts/check_topic_roles.mjs"
   },
   "dependencies": {
     "zod": "4.4.3"

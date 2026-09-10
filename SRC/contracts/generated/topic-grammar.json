@@ -76,7 +76,7 @@
       "pattern": "APK.audio/Audio/WebRTC/{room}/{role}",
       "retain": "live-event",
       "payload": "-",
-      "producer": "APK:BareMetal/Audio/Soundcard_to_webrtc + Webrtc_to_Soundcard",
+      "producer": "APK:DOCKERS/APK:BareMetal/SRC/AUDIO/Soundcard_to_webrtc + APK:DOCKERS/APK:BareMetal/SRC/AUDIO/Webrtc_to_Soundcard",
       "consumers": [
         "the opposite role in the same room"
       ]
@@ -104,7 +104,7 @@
       "pattern": "APK.audio/Gui/{stateRoot}/{...path}",
       "retain": "retained-state",
       "payload": "-",
-      "producer": "APK:OS/Mixer/desk, APK:OS/Simulation/bims, SAMPLE and PLAY mqttBus",
+      "producer": "APK:DOCKERS/APK:audio:WebPortal/SRC/APK:OS/Mixer/desk, APK:DOCKERS/APK:audio:WebPortal/SRC/APK:OS/Simulation/bims, SAMPLE and PLAY mqttBus",
       "consumers": [
         "browser widgets",
         "APK:OS shell"
@@ -114,7 +114,7 @@
       "pattern": "APK.audio/Gui/{...path}/{seatLeaf}/{clientId}",
       "retain": "retained-state",
       "payload": "-",
-      "producer": "APK:OS/DataBus/check-in, APK:OS/Apps/Chat/room, APK:OS/Apps/Chat/sos",
+      "producer": "APK:DOCKERS/APK:audio:WebPortal/SRC/APK:OS/DataBus/check-in, APK:DOCKERS/APK:audio:WebPortal/SRC/APK:OS/Apps/Chat/room, APK:DOCKERS/APK:audio:WebPortal/SRC/APK:OS/Apps/Chat/sos",
       "consumers": [
         "APK:OS shell desktop lamps",
         "chat roster"
@@ -160,7 +160,7 @@
       "pattern": "APK.audio/MIDI/{device}/{channel}/{control}",
       "retain": "retained-state",
       "payload": "-",
-      "producer": "APK:BareMetal/Protocol/Protocol-midi (mapper.rs topic_and_value)",
+      "producer": "APK:DOCKERS/APK:BareMetal/SRC/Protocol/Protocol-midi (mapper.rs topic_and_value)",
       "consumers": [
         "(none yet — this tree is written and not read)"
       ]
@@ -179,9 +179,9 @@
       "pattern": "APK.audio/Time/Mark",
       "retain": "retained-state",
       "payload": "TimeMark",
-      "producer": "APK:Softapps/TIME/NRC Time Signal (index.html)",
+      "producer": "APK:DOCKERS/APK:audio:WebPortal/SRC/APK:Softapps/TIME/NRC Time Signal (index.html)",
       "consumers": [
-        "APK:BareMetal/APK:audio:komand (time_of_day.rs)"
+        "APK:DOCKERS/APK:BareMetal/SRC/APK:audio:komand (time_of_day.rs)"
       ]
     },
     "agents": {
@@ -227,7 +227,7 @@
       "pattern": "APK.audio/System/CapturePoints/{category}/{key}/{terminal}",
       "retain": "retained-state",
       "payload": "-",
-      "producer": "build_capture_points.py + APK:OS/discovery_sweep.py",
+      "producer": "build_capture_points.py + APK:DOCKERS/APK:audio:WebPortal/SRC/APK:OS/discovery_sweep.py",
       "consumers": [
         "6_Capture_Points panels",
         "DataBus/ledger"
@@ -237,7 +237,7 @@
       "pattern": "APK.audio/System/CapturePoints/Sweep",
       "retain": "retained-state",
       "payload": "-",
-      "producer": "APK:OS/discovery_sweep.py",
+      "producer": "APK:DOCKERS/APK:audio:WebPortal/SRC/APK:OS/discovery_sweep.py",
       "consumers": [
         "6_Capture_Points panels"
       ]
@@ -246,7 +246,7 @@
       "pattern": "APK.audio/System/CapturePoints/Poke",
       "retain": "live-event",
       "payload": "-",
-      "producer": "APK:OS/server.py",
+      "producer": "APK:DOCKERS/APK:audio:WebPortal/SRC/APK:OS/server.py",
       "consumers": [
         "6_Capture_Points panels",
         "DataBus/ledger"
@@ -275,7 +275,7 @@
       "pattern": "APK.audio/System/Protocols/{proto}/Scan/Log",
       "retain": "live-event",
       "payload": "ScanLogLine",
-      "producer": "APK:BareMetal/Core/orchestrator/src/services/visa.rs (SCAN_LOG_TOPIC) + .apk.scripts/seed_mqtt_discovery.py",
+      "producer": "APK:DOCKERS/APK:BareMetal/SRC/Core/orchestrator/src/services/visa.rs (SCAN_LOG_TOPIC)",
       "consumers": [
         "comMQTT/MqttProvider.jsx",
         "libControl/special/ScanActivity"
@@ -285,7 +285,7 @@
       "pattern": "APK.audio/System/FileBrowser/{key}",
       "retain": "retained-state",
       "payload": "-",
-      "producer": "FileBrowserButton.jsx + APK:OS/Folder Navigator",
+      "producer": "FileBrowserButton.jsx + APK:DOCKERS/APK:audio:WebPortal/SRC/APK:OS/Folder Navigator",
       "consumers": [
         "(browser only — no agent serves this)"
       ]
@@ -308,7 +308,7 @@
       "consumers": [
         "Bare Metal panels",
         "orchestrator",
-        "APK:OS/Multiviewer/feeds"
+        "APK:DOCKERS/APK:audio:WebPortal/SRC/APK:OS/Multiviewer/feeds"
       ]
     },
     "bareMetalCommand": {
@@ -326,8 +326,8 @@
       "payload": "-",
       "producer": "spacenavigator_probe.py + linux_desktop_monitor.py + mqtt_agent.py --demo",
       "consumers": [
-        "APK:OS/SpaceMouse",
-        "APK:OS/Multiviewer/feeds"
+        "APK:DOCKERS/APK:audio:WebPortal/SRC/APK:OS/SpaceMouse",
+        "APK:DOCKERS/APK:audio:WebPortal/SRC/APK:OS/Multiviewer/feeds"
       ]
     },
     "log": {
@@ -343,7 +343,7 @@
       "pattern": "APK.audio/System/Missions/{...path}",
       "retain": "retained-state",
       "payload": "-",
-      "producer": "APK:OS/Missions, APK:OS/Midi/generators, heartbeat agent",
+      "producer": "APK:DOCKERS/APK:audio:WebPortal/SRC/APK:OS/Missions, APK:DOCKERS/APK:audio:WebPortal/SRC/APK:OS/Midi/generators, heartbeat agent",
       "consumers": [
         "APK:OS panels",
         "Re-Cycle runner"
@@ -362,7 +362,7 @@
       "pattern": "APK.audio/System/Vendors/{...path}",
       "retain": "retained-state",
       "payload": "-",
-      "producer": "APK:BareMetal/Vendors (Google, NDI)",
+      "producer": "APK:DOCKERS/APK:BareMetal/SRC/Vendors (Google, NDI)",
       "consumers": [
         "vendor discovery and control panels"
       ]

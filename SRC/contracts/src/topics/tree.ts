@@ -62,7 +62,7 @@ export const TOPIC_FAMILIES = {
     pattern: 'APK.audio/Audio/WebRTC/{room}/{role}',
     retain: 'live-event',
     payload: '-',
-    producer: 'APK:BareMetal/Audio/Soundcard_to_webrtc + Webrtc_to_Soundcard',
+    producer: 'APK:DOCKERS/APK:BareMetal/SRC/AUDIO/Soundcard_to_webrtc + APK:DOCKERS/APK:BareMetal/SRC/AUDIO/Webrtc_to_Soundcard',
     consumers: ['the opposite role in the same room'],
   },
   discovery: {
@@ -116,7 +116,7 @@ export const TOPIC_FAMILIES = {
     pattern: 'APK.audio/Gui/{stateRoot}/{...path}',
     retain: 'retained-state',
     payload: '-',
-    producer: 'APK:OS/Mixer/desk, APK:OS/Simulation/bims, SAMPLE and PLAY mqttBus',
+    producer: 'APK:DOCKERS/APK:audio:WebPortal/SRC/APK:OS/Mixer/desk, APK:DOCKERS/APK:audio:WebPortal/SRC/APK:OS/Simulation/bims, SAMPLE and PLAY mqttBus',
     consumers: ['browser widgets', 'APK:OS shell'],
   },
   /**
@@ -144,7 +144,7 @@ export const TOPIC_FAMILIES = {
     pattern: 'APK.audio/Gui/{...path}/{seatLeaf}/{clientId}',
     retain: 'retained-state',
     payload: '-',
-    producer: 'APK:OS/DataBus/check-in, APK:OS/Apps/Chat/room, APK:OS/Apps/Chat/sos',
+    producer: 'APK:DOCKERS/APK:audio:WebPortal/SRC/APK:OS/DataBus/check-in, APK:DOCKERS/APK:audio:WebPortal/SRC/APK:OS/Apps/Chat/room, APK:DOCKERS/APK:audio:WebPortal/SRC/APK:OS/Apps/Chat/sos',
     consumers: ['APK:OS shell desktop lamps', 'chat roster'],
   },
   /**
@@ -255,7 +255,7 @@ export const TOPIC_FAMILIES = {
     pattern: 'APK.audio/MIDI/{device}/{channel}/{control}',
     retain: 'retained-state',
     payload: '-',
-    producer: 'APK:BareMetal/Protocol/Protocol-midi (mapper.rs topic_and_value)',
+    producer: 'APK:DOCKERS/APK:BareMetal/SRC/Protocol/Protocol-midi (mapper.rs topic_and_value)',
     consumers: ['(none yet — this tree is written and not read)'],
   },
   tests: {
@@ -314,8 +314,8 @@ export const TOPIC_FAMILIES = {
     pattern: 'APK.audio/Time/Mark',
     retain: 'retained-state',
     payload: 'TimeMark',
-    producer: 'APK:Softapps/TIME/NRC Time Signal (index.html)',
-    consumers: ['APK:BareMetal/APK:audio:komand (time_of_day.rs)'],
+    producer: 'APK:DOCKERS/APK:audio:WebPortal/SRC/APK:Softapps/TIME/NRC Time Signal (index.html)',
+    consumers: ['APK:DOCKERS/APK:BareMetal/SRC/APK:audio:komand (time_of_day.rs)'],
   },
   agents: {
     pattern: 'APK.audio/System/Agents/{agent}',
@@ -361,7 +361,7 @@ export const TOPIC_FAMILIES = {
     pattern: 'APK.audio/System/CapturePoints/{category}/{key}/{terminal}',
     retain: 'retained-state',
     payload: '-',
-    producer: 'build_capture_points.py + APK:OS/discovery_sweep.py',
+    producer: 'build_capture_points.py + APK:DOCKERS/APK:audio:WebPortal/SRC/APK:OS/discovery_sweep.py',
     consumers: ['6_Capture_Points panels', 'DataBus/ledger'],
   },
   capturePointSweep: {
@@ -370,7 +370,7 @@ export const TOPIC_FAMILIES = {
     pattern: 'APK.audio/System/CapturePoints/Sweep',
     retain: 'retained-state',
     payload: '-',
-    producer: 'APK:OS/discovery_sweep.py',
+    producer: 'APK:DOCKERS/APK:audio:WebPortal/SRC/APK:OS/discovery_sweep.py',
     consumers: ['6_Capture_Points panels'],
   },
   capturePointPoke: {
@@ -379,7 +379,7 @@ export const TOPIC_FAMILIES = {
     pattern: 'APK.audio/System/CapturePoints/Poke',
     retain: 'live-event',
     payload: '-',
-    producer: 'APK:OS/server.py',
+    producer: 'APK:DOCKERS/APK:audio:WebPortal/SRC/APK:OS/server.py',
     consumers: ['6_Capture_Points panels', 'DataBus/ledger'],
   },
   /**
@@ -435,7 +435,7 @@ export const TOPIC_FAMILIES = {
     retain: 'live-event',
     payload: 'ScanLogLine',
     producer:
-      'APK:BareMetal/Core/orchestrator/src/services/visa.rs (SCAN_LOG_TOPIC) + .apk.scripts/seed_mqtt_discovery.py',
+      'APK:DOCKERS/APK:BareMetal/SRC/Core/orchestrator/src/services/visa.rs (SCAN_LOG_TOPIC)',
     consumers: ['comMQTT/MqttProvider.jsx', 'libControl/special/ScanActivity'],
   },
   // NOTE: `APK.audio/Protocol/{family}/…` is deliberately NOT declared here.
@@ -455,7 +455,7 @@ export const TOPIC_FAMILIES = {
     pattern: 'APK.audio/System/FileBrowser/{key}',
     retain: 'retained-state',
     payload: '-',
-    producer: 'FileBrowserButton.jsx + APK:OS/Folder Navigator',
+    producer: 'FileBrowserButton.jsx + APK:DOCKERS/APK:audio:WebPortal/SRC/APK:OS/Folder Navigator',
     consumers: ['(browser only — no agent serves this)'],
   },
   /**
@@ -513,7 +513,7 @@ export const TOPIC_FAMILIES = {
     retain: 'retained-state',
     payload: '-',
     producer: 'ESP32 + PI nodes, Monitor Probes, mqtt_agent.py',
-    consumers: ['Bare Metal panels', 'orchestrator', 'APK:OS/Multiviewer/feeds'],
+    consumers: ['Bare Metal panels', 'orchestrator', 'APK:DOCKERS/APK:audio:WebPortal/SRC/APK:OS/Multiviewer/feeds'],
   },
   /**
    * The one-shot leaf, split out for its retain class alone — T5 says retain
@@ -547,7 +547,7 @@ export const TOPIC_FAMILIES = {
     retain: 'live-event',
     payload: '-',
     producer: 'spacenavigator_probe.py + linux_desktop_monitor.py + mqtt_agent.py --demo',
-    consumers: ['APK:OS/SpaceMouse', 'APK:OS/Multiviewer/feeds'],
+    consumers: ['APK:DOCKERS/APK:audio:WebPortal/SRC/APK:OS/SpaceMouse', 'APK:DOCKERS/APK:audio:WebPortal/SRC/APK:OS/Multiviewer/feeds'],
   },
   /**
    * PAYLOAD OPEN. `LogEvent` was declared here and never written — no schema,
@@ -567,7 +567,7 @@ export const TOPIC_FAMILIES = {
     pattern: 'APK.audio/System/Missions/{...path}',
     retain: 'retained-state',
     payload: '-',
-    producer: 'APK:OS/Missions, APK:OS/Midi/generators, heartbeat agent',
+    producer: 'APK:DOCKERS/APK:audio:WebPortal/SRC/APK:OS/Missions, APK:DOCKERS/APK:audio:WebPortal/SRC/APK:OS/Midi/generators, heartbeat agent',
     consumers: ['APK:OS panels', 'Re-Cycle runner'],
   },
   shells: {
@@ -581,7 +581,7 @@ export const TOPIC_FAMILIES = {
     pattern: 'APK.audio/System/Vendors/{...path}',
     retain: 'retained-state',
     payload: '-',
-    producer: 'APK:BareMetal/Vendors (Google, NDI)',
+    producer: 'APK:DOCKERS/APK:BareMetal/SRC/Vendors (Google, NDI)',
     consumers: ['vendor discovery and control panels'],
   },
 } as const satisfies Record<string, TopicFamily>
