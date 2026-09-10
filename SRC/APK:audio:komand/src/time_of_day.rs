@@ -135,6 +135,31 @@ impl Tier {
     /// the wrong tier silently at an instrument nobody is watching.
     pub const ALL: [Tier; 4] = [Tier::Second, Tier::Minute, Tier::Quarter, Tier::Hour];
 
+    /// THE SECOND ARM THIS TIER'S BOX CARRIES, as the instrument input it lands
+    /// on — `None` for a tier whose box arms the control and nothing else.
+    ///
+    /// One tick box publishes TWO arming words when the tier has a companion:
+    /// the control's own topic, and a second leaf under it. `ClockSync.jsx`'s
+    /// `toggle` sends both, off one `OA_CLOCK_SHAPE_TIER`, and the comment
+    /// beside it is the rule this encodes — *the hour box carries the waveform
+    /// whether or not it won*. It is **not** the finest ticked tier: an hour box
+    /// ticked alongside a second box loses the frequency and still owns the
+    /// shape, so a caller asks whether THIS tier's box is ticked and never which
+    /// tier won.
+    ///
+    /// Stated here, once, rather than as an `== Tier::Hour` wherever the
+    /// question comes up. The leaf the companion hangs under is deliberately
+    /// NOT stated: the frame authors it (`shape_arm.leaf`), so the agent finds
+    /// it by looking for a cached config one leaf below the control whose
+    /// `input_name` is this — which needs no string across the seam at all
+    /// (PLAN-810.02).
+    pub fn companion_input(self) -> Option<&'static str> {
+        match self {
+            Tier::Hour => Some("shape"),
+            Tier::Second | Tier::Minute | Tier::Quarter => None,
+        }
+    }
+
     /// The leaf the operator's tick box for this tier is retained under —
     /// `<control topic>/Tick/<id>`. The widget's `OA_CLOCK_TIERS[].id`.
     pub fn id(&self) -> &'static str {

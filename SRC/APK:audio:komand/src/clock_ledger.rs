@@ -34,11 +34,33 @@
 //! from: the hardware has one frequency, so the ledger is a map of INSTRUMENT
 //! INPUTS wearing topics as keys, not a map of widgets. The cost is that a
 //! displaced panel goes on drawing ticked boxes at a tier that is no longer
-//! live — the tick boxes cannot show this and there is nowhere on the panel to
-//! say it — so the replacement is ANNOUNCED, by name, on both topics, in the
-//! `🕰️  [KOMAND TIME]` line `arm` prints. The log is the only place it can be
-//! seen, which is why it is not optional. `PLAN-955.02` is the same keying
+//! live, and the replacement is ANNOUNCED by name on both topics in the
+//! `🕰️  [KOMAND TIME]` line `arm` prints. `PLAN-955.02` is the same keying
 //! defect reached from the other side.
+//!
+//! AND THE LOSER IS NAMED ON THE LEDGER, BECAUSE THE AGENT MUST NOT CLEAR THE
+//! OPERATOR'S BOXES. PLAN-1027.01 accepted the stale boxes knowingly, putting
+//! the fact in the log because the log was the only place it could go; a log
+//! line on a headless agent is not something an operator reads, so the fact now
+//! rides the retained `ArmedLedger` as `displaced` and `ClockSync.jsx` draws it
+//! (PLAN-3303.01).
+//!
+//! The other opening was for this agent to publish `false` over the displaced
+//! panel's four tick topics, and it is REJECTED. The boxes are the OPERATOR's
+//! record, bound to no `komand_handler` — which is precisely the property that
+//! lets KOMAND read them without the retained-command refusal applying — and an
+//! agent that writes them becomes an author of the state it is supposed to be
+//! obeying. The veto above would then be asking a question it had answered
+//! itself, and the ticks-only restore of PLAN-810.01 would re-arm from the
+//! agent's own erasure. Saying who lost costs a field; clearing the boxes costs
+//! the only independent record on the bus.
+//!
+//! A DISPLACEMENT IS TRUE ONLY WHILE SOMETHING ELSE HOLDS THE INPUT. It is
+//! dropped when the winner disarms, re-pointed when the winner is itself
+//! displaced, and cleared for a control the moment that control arms again —
+//! and the contract refuses to publish one whose winner is not in `armed`, so a
+//! record that outlived its cause cannot reach the bus even if this map grew
+//! one.
 //!
 //! WHAT COUNTS AS THE SAME INPUT is `instrument_input`: the VISA `Write` target,
 //! the command on it, and the placeholder the value fills. A write carrying no
@@ -48,7 +70,7 @@
 
 use crate::models::IncomingMessage;
 use crate::time_of_day::{read_arm, Arm, Tier};
-use apkaudio_contracts::komand_clock::{ArmedLedger, ClockArm};
+use apkaudio_contracts::komand_clock::{ArmedLedger, ClockArm, Displaced};
 use std::collections::HashMap;
 
 /// How long to let the broker's retained replay land before deciding whether a
@@ -178,6 +200,25 @@ where
     Tier::ALL.into_iter().find(|tier| on.iter().any(|leaf| *leaf == tier.id()))
 }
 
+/// IS THIS PARTICULAR TIER'S BOX TICKED — which is a different question from
+/// which tier won, and the difference is the whole of `PLAN-810.02`.
+///
+/// `finest_ticked_tier` answers what the control's own topic is armed with. A
+/// tier with a [`Tier::companion_input`] arms a second leaf as well, and it does
+/// so whether or not it won: an hour box ticked beside a second box gives the
+/// frequency to the second and the waveform to the hour. Asking the finest here
+/// would leave the waveform standing still on exactly the bench that ticked
+/// both.
+///
+/// `None` when the control has no tick boxes on the bus at all, on the same
+/// terms as [`any_box_ticked`] — no opinion is not the same as unticked.
+pub fn tier_ticked<'a, I>(topic: &str, tier: Tier, gui_values: I) -> Option<bool>
+where
+    I: IntoIterator<Item = (&'a String, &'a serde_json::Value)>,
+{
+    ticked_leaves(topic, gui_values).map(|on| on.iter().any(|leaf| *leaf == tier.id()))
+}
+
 /// The leaves of this control's ticked boxes, or `None` when it has no boxes.
 ///
 /// The empty vector and `None` are DIFFERENT ANSWERS and both callers depend on
@@ -237,6 +278,14 @@ pub struct ClockLedger {
     /// Kept rather than dropped: a browser opening the panel later publishes
     /// the config, and the arm comes back then.
     pending: HashMap<String, ClockArm>,
+    /// WHO LOST, keyed by the loser's GUI topic, valued by the topic that took
+    /// the instrument input. This is the agent's answer to the cost
+    /// PLAN-1027.01 accepted knowingly: the displaced panel goes on drawing
+    /// ticked boxes and the log line was the only place that fact could be put.
+    /// It rides the retained ledger now, so the widget can draw it — see the
+    /// module docs for why the agent does not simply clear the boxes instead.
+    /// PLAN-3303.01.
+    displaced: HashMap<String, String>,
 }
 
 impl ClockLedger {
@@ -271,6 +320,10 @@ impl ClockLedger {
     /// topic replaces the first rather than joining it — see the module docs.
     pub fn arm(&mut self, topic: &str, tier: Tier, now_micro_hz: i64, msg: IncomingMessage) {
         self.pending.remove(topic);
+        // A control that arms is following the clock, whatever took it from it
+        // last time. Clearing this BEFORE the displacement pass matters: this
+        // arm may be the one that displaces the panel that displaced it.
+        self.displaced.remove(topic);
         self.displace_same_input(topic, tier, &msg);
         self.armed.insert(
             topic.to_string(),
@@ -308,6 +361,7 @@ impl ClockLedger {
             .collect();
         for (other, other_tier) in displaced {
             self.armed.remove(&other);
+            self.record_displacement(&other, topic);
             eprintln!(
                 "   🕰️  [KOMAND TIME] {topic} armed '{}' on {target} {command}/{input} —                  {other} was already following the clock '{}' on the SAME instrument input                  and has been dropped. One input, one clock: that panel's tick boxes are now                  stale and this line is the only place it says so (PLAN-1027.01)",
                 tier.word(),
@@ -327,6 +381,11 @@ impl ClockLedger {
             .collect();
         for other in stale {
             let word = self.pending.remove(&other).map(|a| a.word).unwrap_or_default();
+            // A RESTORED INTENT'S PANEL HAS TICKED BOXES TOO. The intent came
+            // off the retained ledger, which means a panel armed it and its
+            // four booleans are still retained and still ticked; dropping the
+            // intent silently leaves exactly the display this plan is about.
+            self.record_displacement(&other, topic);
             eprintln!(
                 "   🕰️  [KOMAND TIME] {topic} armed '{}' on {target} {command}/{input} —                  the restored intent {other} ('{word}') names the same instrument input and                  has been dropped rather than written a second time (PLAN-1027.01)",
                 tier.word(),
@@ -334,9 +393,37 @@ impl ClockLedger {
         }
     }
 
+    /// Remember that `loser`'s boxes are now over a control `winner` is driving.
+    ///
+    /// THE CHAIN IS RE-POINTED, NOT LEFT DANGLING. A displaces B, then C
+    /// displaces A: B's entry named A, and A is no longer armed, so B's entry
+    /// would be dropped by the contract's `displacing` filter and B would go
+    /// back to drawing plain ticked boxes over a knob C is driving. Every entry
+    /// that named the outgoing winner is moved onto the new one, which is the
+    /// same fact restated — the instrument input has not changed hands twice,
+    /// it has changed hands once more.
+    fn record_displacement(&mut self, loser: &str, winner: &str) {
+        for by in self.displaced.values_mut() {
+            if by == loser {
+                *by = winner.to_string();
+            }
+        }
+        self.displaced.insert(loser.to_string(), winner.to_string());
+    }
+
     /// Stop a control following the clock. True when it actually was.
+    ///
+    /// A DISARM RELEASES EVERY PANEL THIS ONE HAD DISPLACED. Nothing is holding
+    /// the instrument input any more, so nobody's boxes are being overridden by
+    /// it — and a displacement record left standing would be a retained
+    /// statement about a clock nothing is following, which is the exact mirror
+    /// bug the ledger exists to avoid. The contract's `displacing` would refuse
+    /// to publish it anyway; dropping it here keeps the agent's own map from
+    /// growing an entry per disarm for the life of the process.
     pub fn disarm(&mut self, topic: &str) -> bool {
         let was_pending = self.pending.remove(topic).is_some();
+        self.displaced.remove(topic);
+        self.displaced.retain(|_, by| by != topic);
         self.armed.remove(topic).is_some() || was_pending
     }
 
@@ -369,6 +456,15 @@ impl ClockLedger {
                 entry.tier.word(),
                 serde_json::to_value(&entry.msg).unwrap_or(serde_json::Value::Null),
             )
+        }))
+        // The word carried is the WINNER'S, read out of the live map rather
+        // than remembered beside the displacement: the winner can be moved onto
+        // another tier after it took the input, and a remembered word would
+        // then have the displaced panel reporting a boundary nothing is on.
+        // A winner that is no longer armed drops the row inside `displacing`.
+        .displacing(self.displaced.iter().filter_map(|(loser, winner)| {
+            let entry = self.armed.get(winner)?;
+            Some(Displaced::new(loser, winner, entry.tier.word()))
         }))
         .publication()
     }
@@ -460,7 +556,8 @@ impl ClockLedger {
         );
 
         let mut taken = 0;
-        for base in controls {
+        for base in &controls {
+            let base = *base;
             if self.armed.contains_key(base) || self.pending.contains_key(base) {
                 continue;
             }
@@ -481,6 +578,63 @@ impl ClockLedger {
                 claimed.push(key);
             }
             taken += 1;
+        }
+
+        // THE SECOND ARM ONE TICK BOX CARRIES (PLAN-810.02).
+        //
+        // The hour box arms the control's frequency AND a waveform on a leaf
+        // below it, and the leaf has no boxes of its own — so the loop above,
+        // which finds controls BY their boxes, could never see it. Before this,
+        // a bench that ticked the hour while the agent was down came back with
+        // the frequency stepping and the waveform frozen, under a caption that
+        // said it rotates: a partial restore, which is worse than none because
+        // nothing about it looks wrong.
+        //
+        // The leaf is not named here and no constant crosses the seam for it.
+        // A cached config one level under the control whose `input_name` is the
+        // tier's companion IS that arm, which is a fact already on the bus.
+        for base in &controls {
+            let base = *base;
+            for tier in Tier::ALL {
+                let Some(input) = tier.companion_input() else { continue };
+                // This tier's OWN box, not the finest — see `tier_ticked`.
+                if tier_ticked(base, tier, topic_values.iter()) != Some(true) {
+                    continue;
+                }
+                let mut leaves: Vec<&String> = topic_configs
+                    .iter()
+                    .filter(|(topic, cfg)| {
+                        topic
+                            .strip_prefix(base)
+                            .and_then(|rest| rest.strip_prefix('/'))
+                            .is_some_and(|leaf| !leaf.is_empty() && !leaf.contains('/'))
+                            && cfg.input_name == input
+                    })
+                    .map(|(topic, _)| topic)
+                    .collect();
+                // Sorted for the same reason `controls` is: a HashMap's order
+                // must not decide what a restart arms.
+                leaves.sort_unstable();
+                for topic in leaves {
+                    if self.armed.contains_key(topic) || self.pending.contains_key(topic) {
+                        continue;
+                    }
+                    let handler = &topic_configs[topic];
+                    let key = handler_input(handler).map(owned_input);
+                    if key.as_ref().is_some_and(|key| claimed.contains(key)) {
+                        eprintln!(
+                                "   🕰️  [KOMAND TIME] {topic} is the {} arm of {base} and that instrument                                  input is already following the clock from another panel — not arming                                  it a second time (PLAN-1027.01)",
+                            input,
+                        );
+                        continue;
+                    }
+                    self.pending.insert(topic.clone(), ClockArm::new(topic, tier.word()));
+                    if let Some(key) = key {
+                        claimed.push(key);
+                    }
+                    taken += 1;
+                }
+            }
         }
         taken
     }
@@ -908,6 +1062,121 @@ mod tests {
                    Restore::Rearm(Tier::Minute));
     }
 
+    fn shape_handler() -> crate::models::KomandHandler {
+        crate::models::KomandHandler {
+            command: "Set_Function_Shape".to_string(),
+            input_name: "shape".to_string(),
+            converter: String::new(),
+            readback: "Get_Function_Shape".to_string(),
+            ..handler()
+        }
+    }
+
+    /// THE OTHER HALF OF THE SAME TICK BOX (PLAN-810.02). The waveform arm hangs
+    /// on a leaf that has no boxes of its own, so the control-finding loop —
+    /// which finds controls BY their boxes — can never see it. Before this it
+    /// came back frozen while the frequency stepped, under a caption saying it
+    /// rotates.
+    #[test]
+    fn the_hour_box_also_arms_the_waveform_leaf_below_the_control() {
+        let mut ledger = ClockLedger::new();
+        let configs: HashMap<String, crate::models::KomandHandler> = [
+            ("APK.audio/Gui/Gen1/Freq".to_string(), handler()),
+            ("APK.audio/Gui/Gen1/Freq/Shape".to_string(), shape_handler()),
+        ]
+        .into_iter()
+        .collect();
+        let v = values(&[("APK.audio/Gui/Gen1/Freq/Tick/hour", serde_json::json!(true))]);
+
+        assert_eq!(ledger.adopt_ticked_boxes(&configs, &v), 2);
+        let mut words: Vec<(String, String)> = ledger
+            .awaiting()
+            .into_iter()
+            .map(|arm| (arm.topic, arm.word))
+            .collect();
+        words.sort();
+        assert_eq!(
+            words,
+            vec![
+                ("APK.audio/Gui/Gen1/Freq".to_string(), "tod:1h".to_string()),
+                ("APK.audio/Gui/Gen1/Freq/Shape".to_string(), "tod:1h".to_string()),
+            ]
+        );
+    }
+
+    /// THE HOUR BOX CARRIES THE WAVEFORM WHETHER OR NOT IT WON, which is the
+    /// sentence beside `toggle` in `ClockSync.jsx` and the reason this asks
+    /// `tier_ticked` and never `finest_ticked_tier`. A second box beside the
+    /// hour takes the frequency and leaves the shape exactly where it was.
+    #[test]
+    fn an_hour_box_that_lost_the_frequency_still_owns_the_waveform() {
+        let mut ledger = ClockLedger::new();
+        let configs: HashMap<String, crate::models::KomandHandler> = [
+            ("APK.audio/Gui/Gen1/Freq".to_string(), handler()),
+            ("APK.audio/Gui/Gen1/Freq/Shape".to_string(), shape_handler()),
+        ]
+        .into_iter()
+        .collect();
+        let v = values(&[
+            ("APK.audio/Gui/Gen1/Freq/Tick/hour", serde_json::json!(true)),
+            ("APK.audio/Gui/Gen1/Freq/Tick/second", serde_json::json!(true)),
+        ]);
+
+        assert_eq!(ledger.adopt_ticked_boxes(&configs, &v), 2);
+        let words: HashMap<String, String> = ledger
+            .awaiting()
+            .into_iter()
+            .map(|arm| (arm.topic, arm.word))
+            .collect();
+        assert_eq!(words["APK.audio/Gui/Gen1/Freq"], "tod:1s");
+        assert_eq!(words["APK.audio/Gui/Gen1/Freq/Shape"], "tod:1h");
+    }
+
+    /// A LEAF IS NOT A SECOND ARM JUST FOR BEING A LEAF. The pairing is stated
+    /// once, as `Tier::companion_input`, and a config below the control whose
+    /// input the clock does not answer is left alone — `value_for_input` would
+    /// refuse it later, and an intent that can only be refused is the leak
+    /// `a_ticked_box_with_no_config_is_not_adopted` is about.
+    #[test]
+    fn a_leaf_the_hour_does_not_arm_is_not_adopted() {
+        let mut ledger = ClockLedger::new();
+        let amp = crate::models::KomandHandler {
+            command: "Set_Amplitude".to_string(),
+            input_name: "amp".to_string(),
+            ..handler()
+        };
+        let configs: HashMap<String, crate::models::KomandHandler> = [
+            ("APK.audio/Gui/Gen1/Freq".to_string(), handler()),
+            ("APK.audio/Gui/Gen1/Freq/Amp".to_string(), amp),
+        ]
+        .into_iter()
+        .collect();
+        let v = values(&[("APK.audio/Gui/Gen1/Freq/Tick/hour", serde_json::json!(true))]);
+
+        assert_eq!(ledger.adopt_ticked_boxes(&configs, &v), 1);
+        assert_eq!(ledger.awaiting()[0].topic, "APK.audio/Gui/Gen1/Freq");
+        // And the clock agrees: `shape` is answered, `amp` is not.
+        assert!(crate::time_of_day::Tier::Hour.companion_input().is_some());
+    }
+
+    /// Only the tier that has one gets a second arm, and only when its own box
+    /// is ticked. A minute box arms the frequency and nothing else.
+    #[test]
+    fn a_tier_with_no_companion_arms_only_the_control() {
+        let mut ledger = ClockLedger::new();
+        let configs: HashMap<String, crate::models::KomandHandler> = [
+            ("APK.audio/Gui/Gen1/Freq".to_string(), handler()),
+            ("APK.audio/Gui/Gen1/Freq/Shape".to_string(), shape_handler()),
+        ]
+        .into_iter()
+        .collect();
+        let v = values(&[("APK.audio/Gui/Gen1/Freq/Tick/minute", serde_json::json!(true))]);
+
+        assert_eq!(ledger.adopt_ticked_boxes(&configs, &v), 1);
+        assert_eq!(ledger.awaiting()[0].topic, "APK.audio/Gui/Gen1/Freq");
+        assert_eq!(tier_ticked("APK.audio/Gui/Gen1/Freq", Tier::Hour, v.iter()), Some(false));
+    }
+
     /// NO CONFIG, NO INTENT. Without one this agent does not know which
     /// instrument the box is about, and a pending entry it can never resolve is
     /// a leak rather than a restore.
@@ -990,6 +1259,77 @@ mod tests {
         ledger.arm(INSTRUMENTS, Tier::Second, at, msg_for("tod:1s", GEN1, "Set_Frequency", "freq"));
         ledger.arm(CONSOLE, Tier::Second, at, msg_for("tod:1s", GEN1, "Set_Frequency", "freq"));
         assert_eq!(ledger.due(at + 1_000).len(), 1, "one input, one write per boundary");
+    }
+
+    /// PLAN-3303.01, as a test: the displaced panel is NAMED on the retained
+    /// ledger, and named with the word the winner is actually on.
+    #[test]
+    fn the_displaced_panel_is_named_on_the_ledger() {
+        let mut ledger = ClockLedger::new();
+        ledger.arm(INSTRUMENTS, Tier::Second, 0, msg_for("tod:1s", GEN1, "Set_Frequency", "freq"));
+        ledger.arm(CONSOLE, Tier::Hour, 0, msg_for("tod:1h", GEN1, "Set_Frequency", "freq"));
+
+        let rows = ArmedLedger::read_displaced(&ledger.publication().1);
+        assert_eq!(rows.len(), 1, "the panel that lost is on the document");
+        assert_eq!(rows[0].topic, INSTRUMENTS);
+        assert_eq!(rows[0].by, CONSOLE);
+        assert_eq!(rows[0].word, "tod:1h", "the WINNER's word, so the panel can say what is live");
+    }
+
+    /// The winner moving to another tier moves what the displaced panel
+    /// reports. The word is read out of the live map on every publication for
+    /// exactly this reason.
+    #[test]
+    fn the_displaced_panel_follows_the_winner_onto_a_new_tier() {
+        let mut ledger = ClockLedger::new();
+        ledger.arm(INSTRUMENTS, Tier::Second, 0, msg_for("tod:1s", GEN1, "Set_Frequency", "freq"));
+        ledger.arm(CONSOLE, Tier::Hour, 0, msg_for("tod:1h", GEN1, "Set_Frequency", "freq"));
+        ledger.arm(CONSOLE, Tier::Minute, 0, msg_for("tod:1m", GEN1, "Set_Frequency", "freq"));
+
+        let rows = ArmedLedger::read_displaced(&ledger.publication().1);
+        assert_eq!(rows.len(), 1, "re-arming the winner is not a second displacement");
+        assert_eq!(rows[0].word, "tod:1m");
+    }
+
+    /// Nothing holds the input any more, so nobody's boxes are overridden. A
+    /// record left standing here is a retained statement about a clock nothing
+    /// is following.
+    #[test]
+    fn disarming_the_winner_releases_the_panel_it_displaced() {
+        let mut ledger = ClockLedger::new();
+        ledger.arm(INSTRUMENTS, Tier::Second, 0, msg_for("tod:1s", GEN1, "Set_Frequency", "freq"));
+        ledger.arm(CONSOLE, Tier::Hour, 0, msg_for("tod:1h", GEN1, "Set_Frequency", "freq"));
+        assert!(ledger.disarm(CONSOLE));
+
+        let (_, bytes, _) = ledger.publication();
+        assert!(bytes.is_empty(), "nothing armed clears the topic, displacements included");
+        assert!(ArmedLedger::read_displaced(&bytes).is_empty());
+    }
+
+    /// The displaced panel arming again is the same panel taking the input
+    /// back. It must not be listed as overridden by the control it just took it
+    /// from — and the entry that named IT is re-pointed rather than dropped.
+    #[test]
+    fn taking_the_input_back_clears_the_panel_own_displacement() {
+        let mut ledger = ClockLedger::new();
+        ledger.arm(INSTRUMENTS, Tier::Second, 0, msg_for("tod:1s", GEN1, "Set_Frequency", "freq"));
+        ledger.arm(CONSOLE, Tier::Hour, 0, msg_for("tod:1h", GEN1, "Set_Frequency", "freq"));
+        ledger.arm(INSTRUMENTS, Tier::Minute, 0, msg_for("tod:1m", GEN1, "Set_Frequency", "freq"));
+
+        let rows = ArmedLedger::read_displaced(&ledger.publication().1);
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].topic, CONSOLE, "the panel that lost this time");
+        assert_eq!(rows[0].by, INSTRUMENTS);
+    }
+
+    /// An arm this agent cannot attribute to an instrument displaces nothing,
+    /// so it puts nobody on the displaced list either.
+    #[test]
+    fn an_unattributable_arm_displaces_nobody_onto_the_ledger() {
+        let mut ledger = ClockLedger::new();
+        ledger.arm("APK.audio/Gui/a", Tier::Second, 0, msg("tod"));
+        ledger.arm("APK.audio/Gui/b", Tier::Second, 0, msg("tod"));
+        assert!(ArmedLedger::read_displaced(&ledger.publication().1).is_empty());
     }
 
     /// Two inputs on ONE instrument are two knobs and both keep their arm — the
