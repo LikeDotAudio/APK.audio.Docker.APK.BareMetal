@@ -59,35 +59,27 @@ pub fn self_test(depth: Depth) -> Report {
         config_declares_module(),
     ));
 
-    // THE ONE CHECK IN THIS CRATE THAT CANNOT ALWAYS RUN, AND WHY IT SAYS SO.
+    // THE CHECK THAT USED TO BE UNRUNNABLE HERE, AND WHY IT NOW RUNS.
     //
-    // `codec` is behind the `python` feature because its types do not exist
-    // without it: `build.rs` returns early unless `CARGO_FEATURE_PYTHON` is
-    // set, so with the feature off prost-build compiles no `.proto` and there
-    // is no `st2138::Param` to assert anything about. Naming it here anyway is
+    // `codec` was behind the `python` feature because its types did not exist
+    // without it: `build.rs` returned early unless `CARGO_FEATURE_PYTHON` was
+    // set, so with the feature off prost-build compiled no `.proto` and there
+    // was no `st2138::Param` to assert anything about. Naming it here anyway is
     // what made this crate fail to compile in its own default feature set --
     // invisible from the `Core` workspace, which turns the feature on and
     // unifies it across the graph. PLAN-645.01.
     //
     // The four sibling crates fixed by that plan moved their logic OUT from
-    // behind the feature instead, which is the better answer where the logic is
-    // plain Rust. It is not available here: doing it would make `protoc` a hard
-    // requirement of every default build of this workspace, and this crate's
-    // header states the opposite contract. So the check is recorded as
-    // `skipped` rather than dropped -- a run that proved nothing here must say
-    // so, and `check.sh comprotocols` builds `--all-features`, where it runs.
-    #[cfg(feature = "python")]
+    // behind the feature. This one has now followed them: `build.rs` compiles
+    // the protos unconditionally, so the recipe -- a name in `en`, the type
+    // FLOAT32, and no `value` -- is asserted on a plain `cargo test`, not only
+    // under `--all-features`. The price is a `protoc` on the host, which both
+    // images that build this workspace already install. PLAN-883.01.
     report.record(Check::from_result(
         "a_parameter_name_maps_onto_the_wire",
         Depth::Own,
         "a known name and an unknown one land differently",
         crate::codec::self_test_parameters(),
-    ));
-    #[cfg(not(feature = "python"))]
-    report.record(Check::skipped(
-        "a_parameter_name_maps_onto_the_wire",
-        Depth::Own,
-        "built without the `python` feature, so build.rs compiled no .proto and there is no Param to map",
     ));
 
     report

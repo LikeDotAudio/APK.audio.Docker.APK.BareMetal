@@ -8,8 +8,19 @@
 // efficient serialization for constraint and device management 
 // in NMOS environments.
 
+// pyo3 is optional and enabled only by the `python` feature, so it must not be
+// imported at crate root ungated -- the same note `Protocol-ember` carries. The
+// prost half below is unconditional: `parameter_for` and the tests read the
+// generated types with no interpreter in the process. PLAN-883.01.
+#[cfg(feature = "python")]
 use pyo3::prelude::*;
+#[cfg(feature = "python")]
 use pyo3::types::{PyBytes, PyDict};
+// The trait, not the types: `encode`/`decode` are its methods, and only the
+// pyclass wrapper and the tests below call them. `parameter_for` builds a value
+// and never serializes one, so an ungated import here is dead weight in a
+// default `cargo build` and the compiler says so.
+#[cfg(any(feature = "python", test))]
 use prost::Message;
 use std::collections::HashMap;
 
@@ -17,9 +28,13 @@ pub mod st2138 {
     include!(concat!(env!("OUT_DIR"), "/st2138.rs"));
 }
 
+#[cfg(feature = "python")]
 #[pyclass]
 struct St2138Codec;
 
+// NOT the codec's recipe -- that is `parameter_for` below, and it is ungated.
+// Only the interpreter-facing wrapper sits behind the feature.
+#[cfg(feature = "python")]
 #[pymethods]
 impl St2138Codec {
     #[new]
@@ -75,6 +90,7 @@ fn parameter_for(name: String) -> st2138::Param {
     parameter
 }
 
+#[cfg(feature = "python")]
 #[pymodule]
 // Inline comment: Logic for oast2138codec_rs
 pub fn oast2138codec_rs(m: &Bound<'_, PyModule>) -> PyResult<()> {
