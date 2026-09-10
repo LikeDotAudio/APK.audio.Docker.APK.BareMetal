@@ -17,9 +17,16 @@ sentence, and an edit to one of the rules landed in one copy.
     build_container.py down          compose down
     build_container.py --dry-run …   print the docker command, run nothing
 
-`preflight` is the only one of these a check can run: it needs no docker daemon,
-builds no layer and takes about a second, which is why it — and nothing else in
-this file — is the `image-preflight` lane of `check.sh`.
+`preflight` is the only one of these an automated check can run: it needs no
+docker daemon, builds no layer and takes about a second. It used to be a lane of
+the shell gate runner this repository carried; that runner was deleted on purpose
+in `2240c51e5`, so `preflight`'s own exit status IS the gate now — 0 when every
+COPY source resolves, non-zero naming the first that does not.
+
+`drift` is the other one worth running unattended, and it needs a daemon: it asks
+whether the RUNNING node is running this tree's Python and exits 1 when it is not.
+That is PLAN-856.01's question, and the answer is only meaningful from a machine
+where the node is up.
 """
 from __future__ import annotations
 

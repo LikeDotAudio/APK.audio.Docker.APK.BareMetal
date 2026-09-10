@@ -32,10 +32,11 @@ repo-root-relative and preflight resolves it the way the daemon will.
 
 WHY PREFLIGHT EXISTS: on 2026-09-04 the nested `APK:BareMetal/` level dissolved,
 6,505 files rose one directory, and nine COPY sources still named the old path.
-`docker build` fails on the first after minutes of cargo, and four `check.sh`
-lanes naming those paths reported nothing, because a lane whose declared path is
-missing was skipped rather than failed. This runs in a second with no daemon, and
-`check.sh image-preflight` is what runs it.
+`docker build` fails on the first after minutes of cargo, and four lanes of the
+shell gate runner naming those paths reported nothing, because a lane whose
+declared path is missing was skipped rather than failed. This runs in a second
+with no daemon. That runner was deleted on purpose in `2240c51e5`, so what runs
+this now is `build_container.py preflight`, whose exit status is the verdict.
 """
 from __future__ import annotations
 
