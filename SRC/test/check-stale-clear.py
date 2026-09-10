@@ -178,6 +178,53 @@ try:
     check("and does not also claim a clear",
           not any(e == "STALE_CLEARED" for e, d in logged), str(logged))
 
+    # --- THE CALLER, which is the only place a refusal can be honoured -------
+    #
+    # Everything above proves `clear_stale()` says False for the right reason.
+    # False is a recommendation until somebody obeys it, and `_may_launch()` is
+    # the one place that does. `--force-launch` is the one branch allowed not to
+    # -- it is the remedy `STALE_CLEAR_BLIND` prints to an operator who has just
+    # been refused, and until now the word appeared in no test, no gate and no
+    # baseline: a remedy nobody exercises, offered at the moment the person
+    # reading it has no other move. PLAN-755.01.
+    #
+    # THE MANAGER IS BUILT WITHOUT `__init__`. That constructor calls
+    # `find_working_broker()` and opens an MQTT client, and this file may do
+    # neither. `_may_launch` reads exactly two attributes and both are set here;
+    # if it grows a third this raises `AttributeError` rather than passing, which
+    # is the failure mode to want.
+    #
+    # NOTHING IS LAUNCHED. `_may_launch` returns a boolean and `subprocess.Popen`
+    # is its caller's next line, not this one's -- which is why the branch can be
+    # covered without binding 127.0.0.1:8000, held on this bench by the service
+    # under test.
+    def manager(force):
+        m = object.__new__(rust.RustBackendManager)
+        m.force_launch = force
+        m.format_and_log = log
+        return m
+
+    logged.clear()
+    check("the caller HONOURS the refusal: a blind pid and no override does not launch",
+          manager(False)._may_launch(ours, "apkaudio-orchestrator") is False)
+    check("and the refusal is logged as one",
+          any(e == "START_REFUSED" for e, d in logged), str(logged))
+    check("and a refusal never logs the override",
+          not any(e == "START_FORCED" for e, d in logged), str(logged))
+
+    logged.clear()
+    check("--force-launch overrides that same refusal and launches",
+          manager(True)._may_launch(ours, "apkaudio-orchestrator") is True)
+    check("and the override is logged as loudly as the refusal it overrides",
+          any(e == "START_FORCED" and d.get("service") == "apkaudio-orchestrator"
+              for e, d in logged), str(logged))
+    check("and an override never also logs a refusal",
+          not any(e == "START_REFUSED" for e, d in logged), str(logged))
+    check("and the override is logged BENEATH the blindness it is overriding",
+          [e for e, d in logged] == ["STALE_CLEAR_BLIND", "START_FORCED"],
+          f"{[e for e, d in logged]} — an operator reading the log must be able "
+          "to see WHAT was overridden, not only that something was")
+
     # --- the bystander: a refusal is narrowed, not a blanket -----------------
     #
     # 279 of 523 pids on this bench refuse identification -- almost all of them
