@@ -178,7 +178,46 @@ pub fn run_control_agent(mqtt_host: &str, mqtt_port: u16) {
                 let value = Value::parse(&payload);
                 handle_control(&device, verb, &value, publish.retain, &book, &sessions);
             }
-            _ => {}
+            // THE TOPIC EVERY CAST CONSOLE DECLARES AND NOTHING SERVES, said out
+            // loud instead of dropped. All thirteen `.generated-by-apkaudio`
+            // witnesses under `Gui_Frames/7_Device_Consoles/` carry
+            // `write_topic: …/chromecast/Device/<Family>/<Device>/Write`, and no
+            // arm above matches a `Write` tail — a publish to it arrived on the
+            // `Device/#` subscription this crate asked for and fell into `_ => {}`
+            // in silence, for the whole life of the tree. PLAN-857.01.
+            //
+            // THE WITNESS IS NOT THE END THAT IS WRONG, which is why this is an
+            // arm here and not a change to the generator. `write_topic` is the
+            // orchestrator's per-device key for EVERY device type, and the
+            // `/Write` suffix is structural: `instruments/mod.rs` strips it to
+            // derive the base it then binds `<base>/Control/<Verb>` and
+            // `<base>/<field>` from, and `bank_names()` strips it again to name
+            // a bank. A cast witness that stopped carrying it would lose its
+            // Control bindings silently and take PLAN-660.01's roll-call dedupe
+            // key with it. So the string stays a key and stops being a promise.
+            //
+            // A CAST DEVICE HAS NO RAW WRITE. It takes verbs — play, pause,
+            // volume, stop — which is what `Control/<Verb>` is; there is no
+            // payload this crate could sensibly apply to a bare `Write`, so this
+            // refuses rather than inventing one.
+            ["Write"] => {
+                println!(
+                    "⚠️  [CAST-CTL] {device} was written to on .../Write, which this \
+                     crate does not serve — a Cast device takes verbs. Publish to \
+                     .../Control/<Verb> instead. Payload dropped: {payload:?}"
+                );
+            }
+            // AND EVERYTHING ELSE SAYS SO TOO. A topic that arrives on a
+            // subscription this crate asked for and is then discarded without a
+            // word is the failure mode that hid the `Write` case above for as
+            // long as it hid; a tail nobody expected is worth one line whatever
+            // it turns out to be. PLAN-857.01 step 2.
+            other => {
+                println!(
+                    "⚠️  [CAST-CTL] {device} published an unhandled tail {other:?} \
+                     on a topic this crate subscribes to; nothing acted on it"
+                );
+            }
         }
     }
 }
