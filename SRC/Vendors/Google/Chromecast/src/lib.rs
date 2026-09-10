@@ -99,6 +99,22 @@
 //! [`session`] remains the current word on what a `LOAD` actually does on the
 //! wire — read its header before changing the ported verb, not this paragraph.
 //!
+//! # WHY IT IS UNFILED ON THE PIPELINE, AND WHERE THAT IS WRITTEN DOWN
+//!
+//! This crate has no row in `APK:OS/system/pipeline.json`'s `apps` map, and that
+//! is a decision rather than an oversight — taken twice, and lost once. The map
+//! has two roles, `execution` (runs work) and `document` (what a run produced),
+//! and this crate is neither: nothing launches `cast-agent` and nothing
+//! subscribes to its retained tree, so a second `06b`/`execution` row beside the
+//! owner would draw a second answer onto the pipeline band.
+//!
+//! The reason used to live in `.apk.scripts/pipeline_crates.baseline.json`,
+//! which was deleted along with the checker that read it in `05e22b605` — and
+//! for a day this crate read as plain unfiled, with the decision recoverable
+//! only from a plan. It is now an entry in that same `pipeline.json`'s
+//! `_unfiled` map, beside the file it is a decision about, where a reader
+//! reaches it without a tool. PLAN-2040.01.
+//!
 //! And still: do not give this crate a caller, do not resolve the split by
 //! moving a folder, and do not add a verb here that a console needs. And whenever you write the sibling down, name it by CRATE as well as
 //! by directory — `apkaudio-chromecast`, at `Vendors/Google/Discovery:ChromeCast`
