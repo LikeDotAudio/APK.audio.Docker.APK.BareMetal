@@ -57,6 +57,7 @@ use nom::{
 };
 use serde_json::{json, Value};
 use tokio::io::AsyncReadExt;
+use std::time::Duration;
 use tokio::net::TcpStream;
 use tokio::sync::mpsc;
 
@@ -1741,6 +1742,83 @@ mod tests {
             let (mut socket, _) = accepted.unwrap();
             socket.write_all(&[0xFF]).await.unwrap();
             socket.shutdown().await.unwrap();
+        }
+
+        supervisor.abort();
+    }
+
+    /// THE FIFTH ENDING, WHICH IS NOT AN ENDING: a peer that accepts and then
+    /// says nothing at all.
+    ///
+    /// The listener below accepts and holds the socket — it does not write, and
+    /// it does not close. Before PLAN-836.02 `read` never resolved against
+    /// that, so the session stayed open for ever, the supervisor stayed parked
+    /// on the await, and the bridge published nothing while `start` was doing
+    /// exactly what it had been asked to do. The assertion is that the session
+    /// ENDS, and ends as `Idle` rather than as a transport error — the socket
+    /// is fine, which is the whole finding.
+    ///
+    /// ITS OWN OUTER TIMEOUT, and that is not belt-and-braces: a regression
+    /// here does not fail, it HANGS, and a suite that wedges is worse than one
+    /// that goes red. The outer bound is twenty times the inner deadline.
+    #[tokio::test]
+    async fn a_peer_that_accepts_and_says_nothing_ends_the_session_as_idle() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+
+        let idle = std::time::Duration::from_millis(150);
+        // The accepted socket is HELD by the spawned task rather than returned
+        // and dropped: dropping it would close the connection, which is the
+        // case the test above already covers and the opposite of this one.
+        let held = tokio::spawn(async move {
+            let (socket, _) = listener.accept().await.unwrap();
+            tokio::time::sleep(std::time::Duration::from_secs(30)).await;
+            drop(socket);
+        });
+
+        let (tx, _rx) = mpsc::channel(16);
+        let agent = Aes70Agent::new("127.0.0.1".to_string(), port).with_idle_timeout(idle);
+        let session = tokio::time::timeout(idle * 20, agent.session(&tx))
+            .await
+            .expect("the session never ended — a silent peer still holds the bridge open")
+            .expect("the connect itself failed");
+
+        assert!(
+            matches!(session.end, SessionEnd::Idle(after) if after == idle),
+            "a silent peer was reported as {:?} rather than as Idle",
+            session.end,
+        );
+        assert_eq!(session.delivered, 0, "nothing was ever sent, so nothing may be delivered");
+
+        held.abort();
+    }
+
+    /// And the supervisor treats it as a reason to reconnect, like the other
+    /// four — a wedged device must be dropped AND picked up again, or the fix
+    /// trades a hang for a silence.
+    #[tokio::test]
+    async fn a_silent_peer_is_dropped_and_reconnected_to() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+
+        let (tx, _rx) = mpsc::channel(16);
+        let agent = Aes70Agent::new("127.0.0.1".to_string(), port)
+            .with_idle_timeout(std::time::Duration::from_millis(100));
+        let supervisor = tokio::spawn(async move { agent.start(tx).await });
+
+        // Every accepted socket is kept, so the agent is never given an ending
+        // it already handles: each connection stays open and silent until the
+        // deadline drops it.
+        let mut open = Vec::new();
+        for attempt in ["first", "second"] {
+            let accepted =
+                tokio::time::timeout(std::time::Duration::from_secs(5), listener.accept())
+                    .await
+                    .unwrap_or_else(|_| {
+                        panic!("the agent did not connect a {attempt} time — a silent peer still \
+                                holds it")
+                    });
+            open.push(accepted.unwrap().0);
         }
 
         supervisor.abort();
