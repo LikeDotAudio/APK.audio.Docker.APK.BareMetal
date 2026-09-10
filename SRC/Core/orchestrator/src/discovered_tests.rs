@@ -1151,3 +1151,74 @@ fn promoting_a_category_removes_the_folder_it_was_grouped_in() {
     // The GROUP survives — Dante and RAVENNA still live in it.
     assert!(sibling_kept, "the whole group folder was removed, not just the category");
 }
+
+/// The leftover named after the TAB, not after the category — PLAN-789.01.
+///
+/// `promoting_a_category_removes_the_folder_it_was_grouped_in` above proves the
+/// folder called `nmos`. This bench had the OTHER one: a boot that read the
+/// promoted document's key back as a category name wrote
+/// `1_Lab_Instruments/NMOS/NMOS.json`, and it sat there with FOUR ROWS in it
+/// while `0_NMOS/NMOS.json` drew the same four. `category_for_document` refuses
+/// to make new ones; `clear_grouped_leftover` is what clears the ones already
+/// on a bench, and nothing proved that half.
+///
+/// A ROW IS WHY THIS MATTERS AND WHY IT IS SEEDED HERE. The sibling test's
+/// leftover is `{}` — empty, and an empty stale panel draws an empty duplicate
+/// tab. This one holds rows, so before it was cleared the same four devices
+/// were drawn twice under two different tabs, which reads as two tables that
+/// disagree only in where they sit.
+#[test]
+fn a_leftover_named_after_the_promoted_tab_is_cleared_too() {
+    let root = std::env::temp_dir().join(format!("apkaudio-promote-tab-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let discovered = root.join("FrontEnd/Gui_Frames/0_discovered");
+    let stale = discovered.join("1_Lab_Instruments/NMOS");
+    std::fs::create_dir_all(&stale).expect("a leftover named after the tab");
+    std::fs::write(
+        stale.join("NMOS.json"),
+        r#"{"NMOS":{"blocks":{"Devices":{"rows":[[1],[2],[3],[4]]}}}}"#,
+    )
+    .expect("with four rows in it");
+
+    write_panels(&root, &Collected::new(), &Agents::new(), false).expect("panels written");
+
+    let survived = stale.exists();
+    let promoted_exists = discovered.join("0_NMOS/NMOS.json").exists();
+    let group_kept = discovered.join("1_Lab_Instruments").exists();
+    let _ = std::fs::remove_dir_all(&root);
+
+    assert!(promoted_exists, "the promoted tab was not written");
+    assert!(
+        !survived,
+        "the tab-named leftover is still there and its four rows are drawn twice"
+    );
+    assert!(group_kept, "the whole group folder was removed, not just the leftover");
+}
+
+/// A tab name that is ALSO a live category is somebody's tab and is left alone.
+///
+/// This is the guard `clear_grouped_leftover` states and the reason PLAN-789.01
+/// step 2 refuses a name-cased lookup: `1_Lab_Instruments/PTP` is a leftover on
+/// a bench where nothing reports a `PTP` type, and is a real instrument tab on
+/// a bench where something does. The two are told apart by whether the name is
+/// in the live category set THIS pass, never by how it is spelled.
+#[test]
+fn a_tab_name_that_is_a_live_category_survives_the_sweep() {
+    let root = std::env::temp_dir().join(format!("apkaudio-promote-live-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let discovered = root.join("FrontEnd/Gui_Frames/0_discovered");
+    let claimed = discovered.join("1_Lab_Instruments/PTP");
+    std::fs::create_dir_all(&claimed).expect("a folder named like the promoted tab");
+    std::fs::write(claimed.join("PTP.json"), "{}").expect("with a panel in it");
+
+    // `PTP` is a category this pass, so the folder called `PTP` is its own.
+    let mut collected = Collected::new();
+    collected.insert("PTP".to_string(), Blocks::new());
+
+    write_panels(&root, &collected, &Agents::new(), false).expect("panels written");
+
+    let survived = claimed.exists();
+    let _ = std::fs::remove_dir_all(&root);
+
+    assert!(survived, "a live category's own folder was swept as a leftover");
+}
