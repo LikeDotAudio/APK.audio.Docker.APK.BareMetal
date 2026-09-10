@@ -191,6 +191,18 @@ is given. --local-only keeps the whole run on the bench.",
 /// `protocol_census.read_tree` applies, and the reason the census could read the
 /// tree on a bench where the publisher could not. A directory that kept the name
 /// and lost the crates therefore loses to one that has them.
+///
+/// THE TWO UNDERSCORE-SPELLED CANDIDATES BELOW ARE DELIBERATE AND STAY COUNTED.
+/// They are the pre-rename directory name, tried on purpose so a bench still
+/// holding the old checkout resolves instead of falling through to the loopback.
+/// They are also the ONLY two mentions of that name left in this tree, and
+/// `check_baremetal_stale_paths.py` counts them: that ratchet must not judge
+/// whether a mention is a defect (its own contract says so), so a mention kept
+/// on purpose is declared HERE, beside the code, and never exempted in
+/// `baremetal_module_facts.py:STALE_PATHS`. Delete these two lines when no bench
+/// carries the old name, and lower the baseline in the same act. This comment
+/// deliberately does not SPELL the name -- a note explaining two mentions must
+/// not become a third one. PLAN-861.01.
 pub fn node_directory(root: &Path) -> PathBuf {
     [
         root.to_path_buf(),
