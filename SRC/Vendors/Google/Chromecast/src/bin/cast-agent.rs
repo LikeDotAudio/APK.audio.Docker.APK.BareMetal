@@ -68,7 +68,7 @@ use apkaudio_google_cast::mqtt::{
 };
 use apkaudio_google_cast::session::{
     self, BoundedStatus, CastError, ChimeVerdict, DEFAULT_CHIME_SETTLE, DEFAULT_CONNECT_TIMEOUT,
-    DEFAULT_STATUS_CEILING, Session,
+    DEFAULT_STATUS_CEILING, RestoreOutcome, Session,
 };
 use apkaudio_google_cast::{device_segment, status::DeviceStatus};
 
@@ -403,7 +403,12 @@ fn run_command(
                     rung.found_level
                         .map(|l| format!("{l:.2}"))
                         .unwrap_or_else(|| "no level".to_string()),
-                    rung.restored,
+                    match rung.restored {
+                        RestoreOutcome::Confirmed => "yes",
+                        RestoreOutcome::NotConfirmed => "NO — read back wrong",
+                        RestoreOutcome::NotAsked => "UNKNOWN — nothing read back",
+                        RestoreOutcome::Stalled => "UNKNOWN — the restore stalled",
+                    },
                     rung.idle_reason
                         .as_deref()
                         .map(|r| format!("; idle_reason {r}"))
@@ -425,12 +430,25 @@ fn run_command(
                     ChimeVerdict::Rang | ChimeVerdict::Interrupted | ChimeVerdict::Sounding => {}
                 }
                 // The restore is the half that can fail quietly, so it is said
-                // out loud when it does rather than folded into the success.
-                if !rung.restored {
-                    eprintln!(
+                // out loud when it does rather than folded into the success —
+                // and since PLAN-897.02 it says WHICH kind of not-put-back,
+                // because a device that answered with the wrong level and one
+                // whose restore was abandoned mid-flight are different faults.
+                match rung.restored {
+                    RestoreOutcome::Confirmed => {}
+                    RestoreOutcome::NotConfirmed => eprintln!(
                         "   ⚠️  [CAST] {} was NOT put back to the level it was found at",
                         endpoint.label()
-                    );
+                    ),
+                    RestoreOutcome::NotAsked => eprintln!(
+                        "   ⚠️  [CAST] {} restore read nothing back — it may still be at the chime's level",
+                        endpoint.label()
+                    ),
+                    RestoreOutcome::Stalled => eprintln!(
+                        "   ⚠️  [CAST] {} restore stalled at {:.0}s and was abandoned — it may still be at the chime's level",
+                        endpoint.label(),
+                        session::DEFAULT_RESTORE_CEILING.as_secs_f32()
+                    ),
                 }
                 if let Ok(status) = session::read_status(endpoint, DEFAULT_CONNECT_TIMEOUT) {
                     publish(client, segment, &status);

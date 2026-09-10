@@ -635,8 +635,13 @@ pub struct Chime {
     pub found_level: Option<f32>,
     /// The mute state the device was found in.
     pub found_muted: Option<bool>,
-    /// Whether the level and mute state were confirmed back on the device.
-    pub restored: bool,
+    /// What the restore session at the end of the chime amounted to.
+    ///
+    /// A measurement, not an intention, and four-valued since PLAN-897.02:
+    /// only [`RestoreOutcome::Confirmed`] means the device is known to be back
+    /// where it was found. See [`RestoreOutcome`] for why the other three are
+    /// not one `false`.
+    pub restored: RestoreOutcome,
     /// Why the player was idle, as the restore session read it back —
     /// `FINISHED`, `ERROR`, `CANCELLED` or `INTERRUPTED`, the four upstream
     /// `IdleReason` spellings.
@@ -857,14 +862,20 @@ pub fn chime(
     }
 
     // --- session two: put it back, and prove it went back ---
-    let restored = restore(endpoint, found_level, found_muted, connect_timeout);
+    let restored = restore(
+        endpoint,
+        found_level,
+        found_muted,
+        connect_timeout,
+        DEFAULT_RESTORE_CEILING,
+    );
 
     outcome.map(|loaded| Chime {
         player_state: loaded.player_state,
         rang_at: ring_at,
         found_level,
         found_muted,
-        restored: restored.ok,
+        restored: restored.outcome,
         // The restore session's reading is the one worth having: it is taken
         // AFTER the sound. The LOAD reply's own reason is kept only as a
         // fallback for the case where that session got no status at all —
@@ -884,8 +895,8 @@ pub fn chime(
 /// `MEDIA_STATUS`, and this session opens after the whole length of the sound.
 /// It was built, read for one float and one bool, and dropped. PLAN-896.01.
 struct Restored {
-    /// Whether the level and mute state were confirmed back on the device.
-    ok: bool,
+    /// What the restore session amounted to — see [`RestoreOutcome`].
+    outcome: RestoreOutcome,
     /// Why the player was idle, as this session read it back.
     idle_reason: Option<String>,
     /// Whether the device was still sounding when this session read it back.
@@ -900,10 +911,61 @@ impl Restored {
     /// rather than into a success.
     fn nothing_read() -> Self {
         Restored {
-            ok: false,
+            outcome: RestoreOutcome::NotAsked,
             idle_reason: None,
             still_playing: false,
         }
+    }
+
+    /// A restore the CALLER gave up on at its ceiling.
+    ///
+    /// Not [`Self::nothing_read`], and the difference is the whole of
+    /// PLAN-897.02: that one is a session that opened and got nowhere, this one
+    /// is a session that may still be running on an abandoned thread. Both read
+    /// nothing back, and only one of them means the device is still being
+    /// talked to.
+    fn stalled() -> Self {
+        Restored {
+            outcome: RestoreOutcome::Stalled,
+            idle_reason: None,
+            still_playing: false,
+        }
+    }
+}
+
+/// What a chime's restore session amounted to.
+///
+/// Four cases and not a `bool`, for the reason [`ChimeVerdict`] has five: the
+/// field used to be `restored: bool`, and `false` was carrying three different
+/// facts at once — the device came back wrong, the session never got a reading
+/// out of it, and (once this was bounded) the caller stopped waiting. A speaker
+/// left loud because the restore was abandoned and one left loud because the
+/// device answered with the wrong level need different people looking at them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RestoreOutcome {
+    /// The level and mute state were read back off the device and matched.
+    /// The only case in which the device is known to be as it was found.
+    Confirmed,
+    /// The restore session ran and read the device back, and what it read did
+    /// not match what was found. The device is still where the chime left it.
+    NotConfirmed,
+    /// The session got no reading at all — it could not be opened, or one of
+    /// the calls in it errored. Nothing is known about where the device is.
+    NotAsked,
+    /// The caller gave up at [`DEFAULT_RESTORE_CEILING`]. **The work was
+    /// abandoned, not cancelled** — the same contract [`bounded`] documents —
+    /// so the restore may yet complete on a thread nobody is waiting on.
+    Stalled,
+}
+
+impl RestoreOutcome {
+    /// Whether the device is KNOWN to be back the way it was found.
+    ///
+    /// Only [`Self::Confirmed`] answers yes. The other three are degrees of
+    /// not knowing, and this deliberately does not rank them — a caller that
+    /// wants to say which should match on the variant.
+    pub fn is_confirmed(self) -> bool {
+        matches!(self, RestoreOutcome::Confirmed)
     }
 }
 
@@ -913,6 +975,46 @@ impl Restored {
 /// "within one step", not equality. A device that reported no level in the
 /// first place has nothing to restore and is trivially restored.
 fn restore(
+    endpoint: &CastEndpoint,
+    level: Option<f32>,
+    muted: Option<bool>,
+    connect_timeout: Duration,
+    ceiling: Duration,
+) -> Restored {
+    // The endpoint is cloned because the work outlives this call: `bounded`
+    // ABANDONS a worker it gives up on, so nothing here may be borrowed by it.
+    let endpoint = endpoint.clone();
+    bounded_restore(ceiling, move || {
+        restore_now(&endpoint, level, muted, connect_timeout)
+    })
+}
+
+/// Run a restore with a declared ceiling on the CALLER's wait.
+///
+/// Split out from [`restore`] so the bound can be tested without a speaker:
+/// the work inside a real restore is four blocking round trips against
+/// hardware, and the thing worth asserting — that a caller comes back at the
+/// ceiling and says so — is true of any work that never returns.
+///
+/// A fresh flag per call, unlike [`BoundedStatus`]: a chime is one-shot and
+/// caller-initiated, so there is no second call to protect from spawning a
+/// second abandoned thread. The flag is still what clears the worker's guard.
+fn bounded_restore<F>(ceiling: Duration, work: F) -> Restored
+where
+    F: FnOnce() -> Restored + Send + 'static,
+{
+    let outstanding = Arc::new(AtomicBool::new(false));
+    match bounded(ceiling, &outstanding, work) {
+        Ok(restored) => restored,
+        // Ceiling, Outstanding and Vanished all mean the same thing to a
+        // caller here: no reading came back and the device may still be being
+        // talked to. `Restored::stalled` is that, and it is NOT `nothing_read`.
+        Err(_) => Restored::stalled(),
+    }
+}
+
+/// The restore itself, on whatever thread [`bounded_restore`] put it on.
+fn restore_now(
     endpoint: &CastEndpoint,
     level: Option<f32>,
     muted: Option<bool>,
@@ -940,12 +1042,16 @@ fn restore(
     // ONE status read, the one that already existed, taken after the level went
     // back. Deliberately not a second read before the restore: neither field
     // pulled out here is disturbed by a volume change — a `SET_VOLUME` does not
-    // stop playback and does not invent an idle reason — and this crate's other
-    // open plan (PLAN-897.02) is about `chime` and `restore` making too many
-    // unbounded reads, not too few.
+    // stop playback and does not invent an idle reason — and PLAN-897.02, which
+    // put the ceiling on this whole function, was about `chime` and `restore`
+    // making too many unbounded reads, not too few.
     let playing = after.now_playing.as_ref();
     Restored {
-        ok: level_ok && after.muted == muted,
+        outcome: if level_ok && after.muted == muted {
+            RestoreOutcome::Confirmed
+        } else {
+            RestoreOutcome::NotConfirmed
+        },
         idle_reason: playing.and_then(|np| np.idle_reason.clone()),
         still_playing: playing.is_some_and(|np| state_is_sounding(&np.player_state)),
     }
@@ -1054,9 +1160,17 @@ impl Drop for ClearOnDrop {
 ///
 /// # What it does not bound
 ///
-/// Only [`Session::status`]. `chime`, `load` and the transport verbs are
-/// unbounded still — they are one-shot, caller-initiated, and each already runs
-/// on its own thread in the agent. PLAN-897.02 holds widening it.
+/// Only [`Session::status`]. The restore at the end of a [`chime`] has its own
+/// bound now — [`DEFAULT_RESTORE_CEILING`], applied by `bounded_restore`, for
+/// the reason PLAN-897.02 gives: an abandoned restore leaves a speaker at the
+/// chime's level, which is the loudest way any of these verbs can fail.
+///
+/// `load` and the transport verbs are unbounded still — they are one-shot,
+/// caller-initiated, and each already runs on its own thread in the agent, so
+/// a wedged one stalls a command rather than the agent. That is a containment
+/// and not a bound, and it was a deliberate stopping point rather than an
+/// oversight: bounding them means a `BoundedDevice` holding one outstanding
+/// flag for the whole endpoint, and nothing has yet needed it.
 pub struct BoundedStatus {
     endpoint: CastEndpoint,
     connect_timeout: Duration,
@@ -1274,6 +1388,60 @@ mod tests {
         assert!(settles_false(&flag), "a panic left the endpoint flagged");
     }
 
+    // The restore at the end of a chime is four round trips against hardware,
+    // and before PLAN-897.02 the caller waited for all of them with no bound.
+    // A speaker that wedges mid-restore is left at the chime's level, so the
+    // wait that matters most was the one nobody had put a ceiling on.
+    #[test]
+    fn a_restore_that_never_returns_comes_back_at_its_ceiling() {
+        let started = Instant::now();
+        let restored = bounded_restore(Duration::from_millis(50), || {
+            std::thread::sleep(NEVER);
+            Restored::nothing_read()
+        });
+        let waited = started.elapsed();
+
+        assert_eq!(restored.outcome, RestoreOutcome::Stalled);
+        assert!(waited < Duration::from_secs(1), "waited {waited:?}");
+    }
+
+    // Stalled is not NotAsked and neither is Confirmed. The bool this replaced
+    // said `false` to all three, which is how a speaker left loud by an
+    // abandoned restore read the same as one the device answered wrong.
+    #[test]
+    fn a_stalled_restore_is_not_a_restore_that_ran_and_failed() {
+        assert_ne!(Restored::stalled().outcome, Restored::nothing_read().outcome);
+        assert!(!Restored::stalled().outcome.is_confirmed());
+        assert!(!Restored::nothing_read().outcome.is_confirmed());
+        assert!(RestoreOutcome::Confirmed.is_confirmed());
+        assert!(!RestoreOutcome::NotConfirmed.is_confirmed());
+    }
+
+    // Work that finishes inside the ceiling keeps its own answer -- the bound
+    // must not turn a real restore into a stall.
+    #[test]
+    fn a_restore_inside_its_ceiling_keeps_what_it_read() {
+        let restored = bounded_restore(Duration::from_secs(5), || Restored {
+            outcome: RestoreOutcome::Confirmed,
+            idle_reason: Some("FINISHED".to_string()),
+            still_playing: false,
+        });
+        assert_eq!(restored.outcome, RestoreOutcome::Confirmed);
+        assert_eq!(restored.idle_reason.as_deref(), Some("FINISHED"));
+    }
+
+    // The restore ceiling is its own number and has to sit in its own window:
+    // above the connect it contains, and under the settle it follows, or a
+    // restore could outlast the sound it is putting the volume back after.
+    #[test]
+    fn the_restore_ceiling_sits_above_the_connect_and_under_the_settle() {
+        assert!(DEFAULT_RESTORE_CEILING > DEFAULT_CONNECT_TIMEOUT);
+        assert!(DEFAULT_RESTORE_CEILING <= DEFAULT_CHIME_SETTLE);
+        // It bounds four round trips where the poll bounds one, so it is the
+        // larger of the two on purpose. PLAN-897.02.
+        assert!(DEFAULT_RESTORE_CEILING > DEFAULT_STATUS_CEILING);
+    }
+
     // A ceiling nobody declared is the OS's, which is what this whole file is
     // about. Assert the declared one is between the connect timeout it contains
     // and the two-minute inheritance it replaces.
@@ -1399,7 +1567,7 @@ mod tests {
             rang_at: DEFAULT_CHIME_LEVEL,
             found_level: Some(0.5),
             found_muted: Some(false),
-            restored: true,
+            restored: RestoreOutcome::Confirmed,
             idle_reason: idle_reason.map(str::to_string),
             still_playing,
         }
@@ -1477,7 +1645,7 @@ mod tests {
             ChimeVerdict::Unknown
         );
         assert!(
-            !read_nothing.ok,
+            !read_nothing.outcome.is_confirmed(),
             "a restore that read nothing is not restored"
         );
     }
