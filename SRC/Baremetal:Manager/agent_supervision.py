@@ -1062,9 +1062,21 @@ def publish_presence(supervisor: Supervisor) -> None:
         # for any agent that ran longer than its keepalive -- and correcting
         # that spans TypeScript, Rust and the browser. Carved as PLAN-1096.01,
         # deliberately NOT folded in here. PLAN-1012.01 is the ruling.
+        #
+        # `version` IS IN THE WILL AND `lastBeat` IS NOT LIVE, and those two
+        # facts do not contradict each other. The rev is the image this process
+        # was STARTED from: it cannot change while the connection that
+        # registered this will is open, so it is frozen in the same way
+        # `startedAt` is, and it is still true at the moment the broker fires
+        # the will. A measured field here would be the mistake; a provenance
+        # one is the whole point, because the will OVERWRITES the retained
+        # live beat that carried the rev, and "what was it running?" is asked
+        # after the node is gone and never before. `contracts/src/heartbeat.ts`
+        # and its Rust twin now take the same argument (PLAN-856.03).
         client.will_set(presence_topic, json.dumps({
             "schemaVersion": 1, "agent": agent_name, "status": "offline",
             "startedAt": connected_at, "lastBeat": connected_at,
+            **heartbeat_version_field(),
         }), qos=1, retain=True)
         while True:
             try:

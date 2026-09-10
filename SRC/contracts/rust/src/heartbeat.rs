@@ -42,10 +42,32 @@ pub fn beat_is_fresh(age_ms: u64) -> bool {
 /// H2 — the exact Last Will every connecting agent (and browser) registers.
 /// `startedAt`/`lastBeat` are fixed at connect time; a delivered LWT means
 /// "died no later than keepalive after lastBeat".
+///
+/// `version` IS IN THE WILL, AND THE ARGUMENT AGAINST IT LOSES ON ONE FACT.
+/// The objection was that a will is composed at CONNECT and delivered
+/// arbitrarily later, so a live-looking field beside a frozen `lastBeat` invites
+/// a reader to trust the wrong half. That is fatal for anything MEASURED, and
+/// `version` is not measured: it is the rev this process was started from, it
+/// cannot change while the connection that registered the will is open, and it
+/// is therefore still true at the moment the broker fires it. Nothing else in
+/// that document is.
+///
+/// WHY THE WILL AND NOT ONLY THE LIVE BEAT. The will is the last thing a node
+/// ever says and the only thing it says after it is gone — which is exactly
+/// when "what was it running?" gets asked — and it OVERWRITES the retained live
+/// beat that could have answered. A node that died a minute after a rebuild and
+/// one dead since last week published identical wills.
+///
+/// EVERY CALLER IN THIS TREE BUILDS ITS ONLINE BEAT BY MUTATING WHAT THIS
+/// RETURNS, so passing the rev here is also what stops the two documents
+/// disagreeing: `beat.version = Some(...)` after the will was serialised is how
+/// three crates came to publish a versioned beat and an unversioned will
+/// (PLAN-856.03; PLAN-856.01 put the same field on the live beat).
 pub fn heartbeat_lwt(
     agent: &str,
     connected_at_iso: &str,
     partition: Option<&str>,
+    version: Option<&str>,
 ) -> Result<(String, AgentHeartbeat), String> {
     let topic = crate::topics::agents(agent).map_err(|e| e.to_string())?;
     let payload = AgentHeartbeat {
@@ -57,7 +79,7 @@ pub fn heartbeat_lwt(
         schema_version: 1.0,
         started_at: connected_at_iso.parse().map_err(|e: ConvErr| e.to_string())?,
         status: AgentHeartbeatStatus::Offline,
-        version: None,
+        version: version.map(String::from),
     };
     Ok((topic, payload))
 }
@@ -87,5 +109,22 @@ mod tests {
         assert!(STALE_AFTER_MS > BEAT_INTERVAL_MS);
         assert!(beat_is_fresh(BEAT_INTERVAL_MS));
         assert!(!beat_is_fresh(STALE_AFTER_MS + 1));
+    }
+
+    /// The will carries the rev, and omits it rather than inventing one.
+    ///
+    /// The `None` arm is the half worth asserting: a will that carried
+    /// `Some("")` or `Some("unknown")` would answer "what was it running?" with
+    /// a string, and a reader cannot tell an invented answer from a real one.
+    #[test]
+    fn the_will_can_name_the_code_that_died() {
+        let (_, will) = heartbeat_lwt("orchestrator", "2026-09-10T12:00:00.000Z", None, Some("1.2.3"))
+            .expect("the contract refused its own will");
+        assert_eq!(will.status, AgentHeartbeatStatus::Offline);
+        assert_eq!(will.version.as_deref(), Some("1.2.3"));
+
+        let (_, anon) = heartbeat_lwt("orchestrator", "2026-09-10T12:00:00.000Z", None, None)
+            .expect("the contract refused its own will");
+        assert_eq!(anon.version, None);
     }
 }

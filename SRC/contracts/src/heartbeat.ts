@@ -61,11 +61,32 @@ export function beatIsFresh(ageMs: number): boolean {
  * H2 — the exact Last Will every connecting agent (and browser) registers.
  * `startedAt`/`lastBeat` are fixed at connect time; a delivered LWT means
  * "died no later than keepalive after lastBeat".
+ *
+ * `version` IS IN THE WILL, AND THE ARGUMENT AGAINST IT LOSES ON ONE FACT.
+ * The objection was that a will is composed at CONNECT and delivered
+ * arbitrarily later, so putting a live-looking field beside a frozen
+ * `lastBeat` invites a reader to trust the wrong half. That objection is fatal
+ * for anything measured — and `version` is not measured. It is the rev of the
+ * image this process was STARTED from; it cannot change while the connection
+ * that registered the will is open, so it is frozen in exactly the way
+ * `startedAt` is frozen, and it is still true at the moment the broker fires
+ * the will. Nothing else in that document is.
+ *
+ * WHY IT MATTERS THAT IT IS HERE AND NOT ONLY ON THE LIVE BEAT. The will is
+ * the LAST thing a node ever says, and it is the only thing a node says after
+ * it is gone — which is precisely when "what was it running?" gets asked. A
+ * node that died a minute after a rebuild and a node that has been dead since
+ * last week published identical wills, and the retained live beat that could
+ * have answered was overwritten by the will itself. Every caller of this
+ * helper builds its online beat by mutating what this returns, so passing the
+ * rev here also stops the two documents disagreeing by construction
+ * (PLAN-856.03; PLAN-856.01 put the same field on the live beat).
  */
 export function heartbeatLwt(
   agent: string,
   connectedAtIso: string,
   partition?: string,
+  version?: string,
 ): { topic: string; payload: AgentHeartbeat } {
   const payload: AgentHeartbeat = {
     schemaVersion: 1,
@@ -74,6 +95,10 @@ export function heartbeatLwt(
     startedAt: connectedAtIso,
     lastBeat: connectedAtIso,
     ...(partition !== undefined ? { partition } : {}),
+    // Omitted rather than sent empty: the schema says optional, and an absent
+    // `version` reads as "this is a checkout, not an image" — the same absence
+    // `agent_supervision.heartbeat_version_field()` relies on.
+    ...(version !== undefined ? { version } : {}),
   }
   return { topic: Topics.agents.topic(agent), payload: AgentHeartbeatSchema.parse(payload) }
 }

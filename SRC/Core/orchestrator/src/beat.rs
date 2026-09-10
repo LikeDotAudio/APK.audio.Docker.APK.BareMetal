@@ -60,6 +60,12 @@ pub fn spawn(host: String, port: u16, disclose_host: bool) {
         AGENT,
         &started_at,
         None,
+        // THE REV GOES IN BEFORE THE WILL IS SERIALISED. It used to be set on
+        // the online copy below, three lines after `will_payload` was taken —
+        // so this crate published a beat that named its code and a will that
+        // did not, and the will is the document that OVERWRITES the beat when
+        // the process dies. PLAN-856.03.
+        Some(env!("CARGO_PKG_VERSION")),
     ) {
         Ok(pair) => pair,
         Err(e) => {
@@ -81,7 +87,6 @@ pub fn spawn(host: String, port: u16, disclose_host: bool) {
     };
 
     beat.status = AgentHeartbeatStatus::Online;
-    beat.version = Some(env!("CARGO_PKG_VERSION").to_string());
     beat.pid = Some(std::process::id() as i64);
     if disclose_host {
         beat.host = hostname();

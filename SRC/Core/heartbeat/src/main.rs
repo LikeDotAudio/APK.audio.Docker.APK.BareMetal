@@ -147,10 +147,17 @@ fn parse_switch(payload: &[u8]) -> Option<bool> {
 fn agent_beat(
     connected_at: &str,
 ) -> Result<(String, apkaudio_contracts::heartbeat::AgentHeartbeat), String> {
-    let (topic, mut beat) =
-        apkaudio_contracts::heartbeat::heartbeat_lwt(AGENT_NAME, connected_at, None)?;
+    // The rev is handed to the WILL helper rather than set on the online copy,
+    // so the will this same function seeds carries it too — the will is the one
+    // document a dead process still publishes, and it is the one that gets
+    // asked what died. PLAN-856.03.
+    let (topic, mut beat) = apkaudio_contracts::heartbeat::heartbeat_lwt(
+        AGENT_NAME,
+        connected_at,
+        None,
+        Some(env!("CARGO_PKG_VERSION")),
+    )?;
     beat.status = apkaudio_contracts::heartbeat::AgentHeartbeatStatus::Online;
-    beat.version = Some(env!("CARGO_PKG_VERSION").to_string());
     beat.pid = Some(std::process::id() as i64);
     Ok((topic, beat))
 }

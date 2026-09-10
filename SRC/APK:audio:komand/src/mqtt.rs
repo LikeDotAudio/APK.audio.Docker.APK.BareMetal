@@ -95,8 +95,16 @@ pub async fn start_mqtt_client(config: Config, repo: Arc<KomandRepository>) -> R
             .map(|d| d.as_secs_f64())
             .unwrap_or(0.0),
     );
-    let (hb_topic, lwt_payload) =
-        apkaudio_contracts::heartbeat::heartbeat_lwt("komand", &connected_at, None)?;
+    // The rev is in the WILL, not only on the online beat below — the will is
+    // what the broker publishes over the retained beat when this agent dies,
+    // and it was the one document that could not say which code died.
+    // PLAN-856.03.
+    let (hb_topic, lwt_payload) = apkaudio_contracts::heartbeat::heartbeat_lwt(
+        "komand",
+        &connected_at,
+        None,
+        Some(env!("CARGO_PKG_VERSION")),
+    )?;
     mqttoptions.set_last_will(rumqttc::LastWill::new(
         &hb_topic,
         serde_json::to_vec(&lwt_payload)?,
@@ -108,7 +116,6 @@ pub async fn start_mqtt_client(config: Config, repo: Arc<KomandRepository>) -> R
 
     let mut online_beat = lwt_payload.clone();
     online_beat.status = apkaudio_contracts::heartbeat::AgentHeartbeatStatus::Online;
-    online_beat.version = Some(env!("CARGO_PKG_VERSION").to_string());
     online_beat.pid = Some(std::process::id() as i64);
     client
         .publish(&hb_topic, QoS::AtLeastOnce, true, serde_json::to_vec(&online_beat)?)
