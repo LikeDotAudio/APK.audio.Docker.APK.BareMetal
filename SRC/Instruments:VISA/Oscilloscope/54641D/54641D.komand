@@ -1378,6 +1378,19 @@
       "subsystem": "SYST",
       "unverified": true
     },
+    "Set_System_Dsp": {
+      "scpi": "SYSTem:DSP <string>",
+      "scpiFast": "SYST:DSP <string>",
+      "description": "Set display message",
+      "arg": {
+        "kind": "string"
+      },
+      "args": [
+        "string"
+      ],
+      "subsystem": "SYST",
+      "unverified": true
+    },
     "Set_System_Time": {
       "scpi": ":SYSTem:TIME <value>",
       "scpiFast": ":SYST:TIME <value>",
@@ -2760,13 +2773,6 @@
       "description": "Do Stop",
       "group": "Actions and Toggles",
       "subsystem": "System"
-    },
-    "Do_System_Dsp": {
-      "scpi": "SYSTem:DSP",
-      "scpiFast": "SYST:DSP",
-      "description": "Message Queue",
-      "subsystem": "SYST",
-      "unverified": true
     },
     "Do_System_Key": {
       "scpi": "SYSTem:KEY",
