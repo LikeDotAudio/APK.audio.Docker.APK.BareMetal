@@ -67,7 +67,7 @@ open = "5.1"
 tower = { version = "0.4", features = ["make", "util"] }
 chrono = "0.4"
 base64 = "0.21"
-oaRustCore = { path = "../../Core" }
+oaRustCore = { path = ".." }
 regex = "1.10"
 
 [build-dependencies]

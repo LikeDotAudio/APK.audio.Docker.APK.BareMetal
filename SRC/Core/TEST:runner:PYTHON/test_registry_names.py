@@ -24,7 +24,7 @@ import unittest
 from pathlib import Path
 
 REPOSITORY = Path(__file__).resolve().parents[5]
-LIBRARY_ROOT = Path(__file__).resolve().parents[1] / "src" / "lib.rs"
+LIBRARY_ROOT = Path(__file__).resolve().parents[1] / "CORE:engine:RUST" / "lib.rs"
 
 # add_submodule!(module, init_function, "python name", "legacy camel name");
 REGISTRATION = re.compile(

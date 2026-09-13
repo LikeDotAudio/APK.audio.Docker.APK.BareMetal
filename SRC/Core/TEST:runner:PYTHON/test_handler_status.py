@@ -19,18 +19,29 @@
 # Run from `APK:DOCKERS/APK:BareMetal/SRC/Core` with that directory on PYTHONPATH —
 # `check.sh corepy` is what does it.
 
+import importlib.util
 import unittest
+from pathlib import Path
 
 import importer_logging
-from oaFileImportHTML import Entry as html_entry
-from oaFileImportPDF import Entry as pdf_entry
-from oaFileImportShow import Entry as show_entry
 
+SOFTAPPS_DIR = Path(__file__).resolve().parents[4] / "APK:audio:WebPortal" / "APK:Softapps"
+
+def load_entry(rel_path):
+    file_path = SOFTAPPS_DIR / rel_path
+    spec = importlib.util.spec_from_file_location("Entry", file_path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+html_entry = load_entry("DATATYPE.wireless.IAS/IMPORT:file:HTML/Entry.py")
+pdf_entry = load_entry("DATATYPE.wireless.PDF/IMPORT:file:PDF/Entry.py")
+show_entry = load_entry("DATATYPE.wireless.SHUREwirelessWorkbench/IMPORT:file:SHOW/Entry.py")
 
 IMPORTERS = {
-    "oaFileImportHTML": html_entry,
-    "oaFileImportPDF": pdf_entry,
-    "oaFileImportShow": show_entry,
+    "DATATYPE.wireless.IAS": html_entry,
+    "DATATYPE.wireless.PDF": pdf_entry,
+    "DATATYPE.wireless.SHUREwirelessWorkbench": show_entry,
 }
 
 VALID_STATUS = {"live", "stub", "unavailable"}

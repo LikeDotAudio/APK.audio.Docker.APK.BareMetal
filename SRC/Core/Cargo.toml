@@ -4,11 +4,11 @@ resolver = "2"
 # implicit root member. Protocol crates live in their own sibling workspace
 # (../ComProtocols) and are pulled in as path dependencies by the orchestrator.
 members = [
-    "orchestrator",
-    "doclinks",
-    "TestOrchestrator",
-    "heartbeat",
-    "manager",
+    "ORCHESTRATOR:hunter:VISA",
+    "DOCS:verifier:LINKS",
+    "TEST:orchestrator:SUITE",
+    "CLOCK:metronome:HEARTBEAT",
+    "MANAGER:process:BAREMETAL",
 ]
 
 [package]
@@ -19,6 +19,7 @@ edition = "2021"
 [lib]
 name = "oaRustCore"
 crate-type = ["cdylib", "rlib"]
+path = "CORE:engine:RUST/lib.rs"
 
 
 
@@ -29,7 +30,7 @@ apkaudio-contracts = { path = "../contracts/rust" }
 # The importers are a softapp and live under APK:Softapps/ (PLAN-603.01).
 # lib.rs re-exports this crate as `data_migration` so oaRustCore::data_migration::…
 # still resolves for orchestrator/src/services/visa.rs.
-apkaudio-data-migration = { path = "../../../APK:audio:WebPortal/SRC/APK:Softapps/DataMigration" }
+apkaudio-data-migration = { path = "../../../APK:audio:WebPortal/APK:Softapps/DataMigration" }
 pyo3 = { version = "0.21.2", features = ["extension-module"] }
 numpy = "0.21.0"
 serde = { version = "1.0", features = ["derive"] }

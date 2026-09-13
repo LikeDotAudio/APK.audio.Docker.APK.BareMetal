@@ -38,58 +38,111 @@
 
 use pyo3::prelude::*;
 
+// --- AUDIO DOMAIN ---
+#[path = "AUDIO/audio_mixer/mod.rs"]
 pub mod audio_mixer;
-pub mod config_engine;
-pub mod async_sink;
-pub mod logging_gate;
-pub mod safety_core;
-pub mod heartbeat_core;
-pub mod clock_sync;
+#[path = "AUDIO/metering_engine.rs"]
+pub mod metering_engine;
+#[path = "AUDIO/needle_engine.rs"]
+pub mod needle_engine;
+#[path = "AUDIO/needle_geometry.rs"]
+pub mod needle_geometry;
+#[path = "AUDIO/rotary_core.rs"]
+pub mod rotary_core;
+#[path = "AUDIO/procedural_art.rs"]
+pub mod procedural_art;
+#[path = "AUDIO/cmdp_math.rs"]
+pub mod cmdp_math;
+#[path = "AUDIO/hitbox_math.rs"]
+pub mod hitbox_math;
+#[path = "AUDIO/geometry_math.rs"]
+pub mod geometry_math;
+
+// --- SYSTEM DOMAIN ---
+#[path = "SYSTEM/core_router.rs"]
 pub mod core_router;
+#[path = "SYSTEM/async_sink.rs"]
+pub mod async_sink;
+#[path = "SYSTEM/task_pool.rs"]
+pub mod task_pool;
+#[path = "SYSTEM/safety_core.rs"]
+pub mod safety_core;
+#[path = "SYSTEM/heartbeat_core.rs"]
+pub mod heartbeat_core;
+#[path = "SYSTEM/clock_sync.rs"]
+pub mod clock_sync;
+#[path = "SYSTEM/config_engine.rs"]
+pub mod config_engine;
+#[path = "SYSTEM/logging_gate.rs"]
+pub mod logging_gate;
+#[path = "SYSTEM/fast_api.rs"]
+pub mod fast_api;
+
+// --- PARSER DOMAIN ---
+#[path = "PARSER/csv_parser.rs"]
+pub mod csv_parser;
+#[path = "PARSER/csv_writer.rs"]
+pub mod csv_writer;
+#[path = "PARSER/pdf_parser.rs"]
+pub mod pdf_parser;
+#[path = "PARSER/html_scraper.rs"]
+pub mod html_scraper;
+#[path = "PARSER/css_parser.rs"]
+pub mod css_parser;
+#[path = "PARSER/blueprint_parser.rs"]
+pub mod blueprint_parser;
+#[path = "PARSER/markdown_compiler.rs"]
+pub mod markdown_compiler;
+#[path = "PARSER/showfile_unpacker.rs"]
+pub mod showfile_unpacker;
+
+// --- GRAPHICS DOMAIN ---
+#[path = "GRAPHICS/editor_state.rs"]
+pub mod editor_state;
+#[path = "GRAPHICS/layout_engine.rs"]
+pub mod layout_engine;
+#[path = "GRAPHICS/pattern_engine.rs"]
+pub mod pattern_engine;
+#[path = "GRAPHICS/image_scaler.rs"]
+pub mod image_scaler;
+
+// --- DIAGNOSTICS DOMAIN ---
+#[path = "DIAGNOSTICS/log_processor.rs"]
+pub mod log_processor;
+#[path = "DIAGNOSTICS/log_aligner/mod.rs"]
+pub mod log_aligner;
+#[path = "DIAGNOSTICS/debug_toggler.rs"]
+pub mod debug_toggler;
+#[path = "DIAGNOSTICS/manifest_gen.rs"]
+pub mod manifest_gen;
+
+// --- DATA DOMAIN ---
+#[path = "DATA/time_series_database.rs"]
+pub mod time_series_database;
+#[path = "DATA/disk_flusher.rs"]
+pub mod disk_flusher;
+#[path = "DATA/trie.rs"]
+pub mod trie;
+#[path = "DATA/fast_directory.rs"]
+pub mod fast_directory;
+#[path = "DATA/fast_scanner.rs"]
+pub mod fast_scanner;
+#[path = "DATA/state_differ.rs"]
+pub mod state_differ;
+#[path = "DATA/translator_core.rs"]
+pub mod translator_core;
+
 use apkaudio_aes70::ocp1;
 use apkaudio_ember::tree;
 use apkaudio_midi::mapper;
 use apkaudio_midi::engine;
 use apkaudio_mqtt::router;
 use apkaudio_osc::socket;
-pub mod fast_api;
 use apkaudio_smpte2138::codec;
 use apkaudio_snmp::mib_cache;
 use apkaudio_snmp::agent;
 use apkaudio_ptp::clock;
 use apkaudio_ptp::parser;
-pub mod fast_directory;
-pub mod layout_engine;
-pub mod pattern_engine;
-pub mod geometry_math;
-pub mod editor_state;
-pub mod hitbox_math;
-pub mod metering_engine;
-pub mod cmdp_math;
-pub mod needle_engine;
-pub mod needle_geometry;
-pub mod procedural_art;
-pub mod rotary_core;
-pub mod fast_scanner;
-pub mod blueprint_parser;
-pub mod image_scaler;
-pub mod time_series_database;
-pub mod css_parser;
-pub mod csv_writer;
-pub mod csv_parser;
-pub mod html_scraper;
-pub mod pdf_parser;
-pub mod showfile_unpacker;
-pub mod disk_flusher;
-pub mod task_pool;
-pub mod translator_core;
-pub mod trie;
-pub mod state_differ;
-pub mod markdown_compiler;
-pub mod log_aligner;
-pub mod debug_toggler;
-pub mod log_processor;
-pub mod manifest_gen;
 
 // The importers were extracted to APK:Softapps/DataMigration/ (PLAN-603.01):
 // they parse somebody else's report format and touch no hardware. Re-exported
