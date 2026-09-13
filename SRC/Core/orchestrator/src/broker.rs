@@ -250,7 +250,7 @@ fn holds_a_module(directory: &Path) -> bool {
 /// `on-the-bus-not-in-the-tree`: a module publishing from a folder that was
 /// there all along. That was repaired by hard-coding `Vendors` as a second
 /// depth, and the hard-coding is what failed next.
-const MAX_MODULE_DEPTH: usize = 3;
+const MAX_MODULE_DEPTH: usize = 5;
 
 /// Every module folder this node carries, in a stable order.
 ///

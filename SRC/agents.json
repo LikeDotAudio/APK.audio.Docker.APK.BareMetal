@@ -57,9 +57,9 @@
       "id": "komand",
       "title": "GUI intent to vendor SCPI — the definition plane",
       "argv": ["apkaudio-komand"],
-      "working_directory": "/app/komand",
+      "working_directory": "/app/PLUGINS/APK:audio:komand",
       "broker": {"kind": "environment", "host": "MQTT_HOST", "port": "MQTT_PORT"},
-      "environment": {"KOMAND_REPO_PATH": "/app/Instruments"},
+      "environment": {"KOMAND_REPO_PATH": "/app/PLUGINS/Instruments:VISA"},
       "enabled": true,
       "restart": "always",
       "why": [

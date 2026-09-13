@@ -5,11 +5,11 @@ edition = "2021"
 
 [lib]
 name = "test_orchestrator"
-path = "src/lib.rs"
+path = "../../Core/TestOrchestrator/src/lib.rs"
 
 [[bin]]
 name = "test_orchestrator_daemon"
-path = "src/main.rs"
+path = "../../Core/TestOrchestrator/src/main.rs"
 
 [dependencies]
 serde = { version = "1.0", features = ["derive"] }

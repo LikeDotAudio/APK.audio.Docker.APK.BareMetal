@@ -68,13 +68,12 @@ DOCKER_DIRECTORY = os.path.join(os.path.dirname(NODE_ROOT), "Docker")
 
 CORE_WORKSPACE = os.path.join(NODE_ROOT, "Core")
 PROTOCOL_WORKSPACE = NODE_ROOT
-KOMAND_WORKSPACE = os.path.join(NODE_ROOT, "APK:audio:komand")
-
+PLUGINS_WORKSPACE = os.path.join(NODE_ROOT, "PLUGINS")
 CONTRACTS_DIRECTORY = os.path.join(NODE_ROOT, "contracts")
 
 
 def _first_directory(*names):
-    """The first of `names` that is a directory at the node root, else the first.
+    """The first of `names` that is a directory at the node root or under PLUGINS, else the first.
 
     NAMES IN THIS TREE MOVE, AND THEY MOVE WHILE YOU ARE READING THEM.
     `MQTT Data base` became `Storage:MQTT` on 2026-09-04 between two runs of
@@ -90,7 +89,13 @@ def _first_directory(*names):
         candidate = os.path.join(NODE_ROOT, name)
         if os.path.isdir(candidate):
             return candidate
+        candidate_plugin = os.path.join(NODE_ROOT, "PLUGINS", name)
+        if os.path.isdir(candidate_plugin):
+            return candidate_plugin
     return os.path.join(NODE_ROOT, names[0])
+
+
+KOMAND_WORKSPACE = _first_directory("PLUGINS/APK:audio:komand", "APK:audio:komand")
 
 
 # The bus-to-SQLite agent's tree. Both spellings, newest first.
@@ -123,24 +128,23 @@ STATE_DIRECTORY = os.environ.get("APK_STATE_DIRECTORY", "/var/lib/apkaudio")
 
 
 def crate_directories():
-    """Every directory at the node root that looks like a protocol crate.
+    """Every directory under node root or PLUGINS that looks like a protocol crate.
 
     A candidate carries both `config.ini` and `Cargo.toml`. Classification —
     which of these is a protocol, a discovery mechanism, a transport or a
     clock — belongs to `protocol_census.KIND_PREFIXES` and is deliberately not
     repeated here; this returns the candidates and the census names them.
     """
-    if not os.path.isdir(PROTOCOL_WORKSPACE):
-        return []
     found = []
-    for name in sorted(os.listdir(PROTOCOL_WORKSPACE)):
-        folder = os.path.join(PROTOCOL_WORKSPACE, name)
-        if not os.path.isdir(folder):
+    search_dirs = [PROTOCOL_WORKSPACE, PLUGINS_WORKSPACE]
+    for search_root in search_dirs:
+        if not os.path.isdir(search_root):
             continue
-        if os.path.isfile(os.path.join(folder, "config.ini")) and \
-           os.path.isfile(os.path.join(folder, "Cargo.toml")):
-            found.append(folder)
-    return found
+        for root, dirs, files in os.walk(search_root):
+            if "config.ini" in files and "Cargo.toml" in files:
+                if root not in found:
+                    found.append(root)
+    return sorted(found)
 
 
 def crate_named(token: str):

@@ -16,41 +16,41 @@ crossbeam-channel = "0.5"
 axum = { version = "0.7", features = ["ws"] }
 config = "0.14"
 
-apkaudio-osc = { path = "../../Protocol/Protocol-osc" }
-apkaudio-midi = { path = "../../Protocol/Protocol-midi" }
-apkaudio-aes70 = { path = "../../AUDIO/Audio:AES70" }
-apkaudio-visa = { path = "../../Protocol/Protocol-visa" }
-apkaudio-dnssd = { path = "../../Discovery:dnssd" }
-apkaudio-chromecast = { path = "../../Vendors/Google/Discovery:ChromeCast" }
-apkaudio-ravenna = { path = "../../Discovery:ravenna" }
-apkaudio-dante = { path = "../../AUDIO/Audio:Dante" }
-apkaudio-printers = { path = "../../Discovery:printers" }
-apkaudio-appletv = { path = "../../Vendors/Apple/Discovery:AppleTV" }
-apkaudio-nmos = { path = "../../Protocol/Protocol-nmos" }
-apkaudio-nmos-control = { path = "../../Protocol/Protocol-nmos-control" }
-apkaudio-sap = { path = "../../Discovery:sap" }
-apkaudio-ptp = { path = "../../CLOCK/CLOCK:PTP" }
-apkaudio-avb-milan = { path = "../../AUDIO/Audio:MILAN" }
-apkaudio-sql = { path = "../../Protocol/Protocol-sql" }
+apkaudio-osc = { path = "../../PLUGINS/Protocol/Protocol-osc" }
+apkaudio-midi = { path = "../../PLUGINS/Protocol/Protocol-midi" }
+apkaudio-aes70 = { path = "../../PLUGINS/AUDIO/Audio:AES70" }
+apkaudio-visa = { path = "../../PLUGINS/Protocol/Protocol-visa" }
+apkaudio-dnssd = { path = "../../PLUGINS/Discovery:dnssd" }
+apkaudio-chromecast = { path = "../../PLUGINS/Vendors/Google/Discovery:ChromeCast" }
+apkaudio-ravenna = { path = "../../PLUGINS/Discovery:ravenna" }
+apkaudio-dante = { path = "../../PLUGINS/AUDIO/Audio:Dante" }
+apkaudio-printers = { path = "../../PLUGINS/Discovery:printers" }
+apkaudio-appletv = { path = "../../PLUGINS/Vendors/Apple/Discovery:AppleTV" }
+apkaudio-nmos = { path = "../../PLUGINS/Protocol/Protocol-nmos" }
+apkaudio-nmos-control = { path = "../../PLUGINS/Protocol/Protocol-nmos-control" }
+apkaudio-sap = { path = "../../PLUGINS/Discovery:sap" }
+apkaudio-ptp = { path = "../../PLUGINS/CLOCK/CLOCK:PTP" }
+apkaudio-avb-milan = { path = "../../PLUGINS/AUDIO/Audio:MILAN" }
+apkaudio-sql = { path = "../../PLUGINS/Protocol/Protocol-sql" }
 # The rest of the workspace, linked for ONE reason: `self_test::REGISTRY`.
 # Eleven of these speak no MQTT and three are placeholders, so nothing else
 # here calls into them — but a self-test input that reaches only the crates
 # the supervisor happened to need is not an input every module has, which is
 # the whole of PLAN-459.01. The roster asserts this list against the
 # workspace members, so a crate added to one and not the other fails a test.
-apkaudio-ember = { path = "../../Protocol/Protocol-ember" }
-apkaudio-maclookup = { path = "../../Protocol/Protocol-MacLookup" }
-apkaudio-mdns = { path = "../../Discovery:mdns" }
-apkaudio-mqtt = { path = "../../Protocol/Protocol-mqtt" }
-apkaudio-ncp = { path = "../../Protocol/Protocol-ncp" }
-apkaudio-netbox = { path = "../../Vendors/Netbox/apkaudio-netbox" }
-apkaudio-netgear = { path = "../../Vendors/Netgear/apkaudio-netgear" }
-apkaudio-playstation = { path = "../../Vendors/Sony/Discovery:PlayStation" }
-apkaudio-rest = { path = "../../Protocol/Protocol-rest" }
-apkaudio-smpte2138 = { path = "../../Protocol/Protocol-smpte2138" }
-apkaudio-snmp = { path = "../../Protocol/Protocol-snmp" }
-apkaudio-trendnet = { path = "../../Vendors/TRENDnet/apkaudio-trendnet" }
-apkaudio-websocket = { path = "../../Protocol/Protocol-websocket" }
+apkaudio-ember = { path = "../../PLUGINS/Protocol/Protocol-ember" }
+apkaudio-maclookup = { path = "../../PLUGINS/Protocol/Protocol-MacLookup" }
+apkaudio-mdns = { path = "../../PLUGINS/Discovery:mdns" }
+apkaudio-mqtt = { path = "../../PLUGINS/Protocol/Protocol-mqtt" }
+apkaudio-ncp = { path = "../../PLUGINS/Protocol/Protocol-ncp" }
+apkaudio-netbox = { path = "../../PLUGINS/Vendors/Netbox/apkaudio-netbox" }
+apkaudio-netgear = { path = "../../PLUGINS/Vendors/Netgear/apkaudio-netgear" }
+apkaudio-playstation = { path = "../../PLUGINS/Vendors/Sony/Discovery:PlayStation" }
+apkaudio-rest = { path = "../../PLUGINS/Protocol/Protocol-rest" }
+apkaudio-smpte2138 = { path = "../../PLUGINS/Protocol/Protocol-smpte2138" }
+apkaudio-snmp = { path = "../../PLUGINS/Protocol/Protocol-snmp" }
+apkaudio-trendnet = { path = "../../PLUGINS/Vendors/TRENDnet/apkaudio-trendnet" }
+apkaudio-websocket = { path = "../../PLUGINS/Protocol/Protocol-websocket" }
 clap = { version = "4.5", features = ["derive", "env"] }
 # set-header: index.html must be revalidated, or the ?v= widget
 # cache-busting in it can never be seen. See the layer in main.rs.
@@ -67,7 +67,7 @@ open = "5.1"
 tower = { version = "0.4", features = ["make", "util"] }
 chrono = "0.4"
 base64 = "0.21"
-oaRustCore = { path = ".." }
+oaRustCore = { path = "../../Core" }
 regex = "1.10"
 
 [build-dependencies]

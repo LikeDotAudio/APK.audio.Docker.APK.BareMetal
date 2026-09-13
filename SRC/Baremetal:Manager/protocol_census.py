@@ -89,16 +89,11 @@ import node_paths
 
 TREE_PATHS = [
     os.environ.get("APK_COMPROTOCOLS", ""),
-    # THE NODE ROOT AS THIS CHECKOUT RESOLVES IT. Every other entry below is an
-    # absolute `/app/...` path that only exists inside the image, so before this
-    # line the census run from a checkout searched five container paths, found
-    # none of them, and reported a node with no protocols on it — which is the
-    # exact false negative this file exists to prevent, arrived at from the
-    # other side. `node_paths` is the one module that knows where the tree is.
+    node_paths.PLUGINS_WORKSPACE if hasattr(node_paths, "PLUGINS_WORKSPACE") else os.path.join(node_paths.PROTOCOL_WORKSPACE, "PLUGINS"),
     node_paths.PROTOCOL_WORKSPACE,
+    "/app/APK:DOCKERS/APK:BareMetal/SRC/PLUGINS",
     "/app/APK:DOCKERS/APK:BareMetal",
-    # The runtime stage stages the manager under /app/BareMetal/, so the node
-    # root beside it is where a crate tree lands in the image.
+    "/app/BareMetal/PLUGINS",
     "/app/BareMetal",
 ]
 

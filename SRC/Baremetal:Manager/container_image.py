@@ -76,8 +76,8 @@ CONTAINER_NAME = os.environ.get("APK_CONTAINER", "Node-BareMetal")
 # host counterpart for and names them, rather than only checking what it knows.
 STAGED_PYTHON = (
     ("Baremetal:Manager", "/app/BareMetal/Baremetal:Manager"),
-    ("Storage:MQTT", "/app/BareMetal/Storage:MQTT"),
-    ("Monitor Probes", "/app/BareMetal/Monitor Probes"),
+    ("PLUGINS/Storage:MQTT", "/app/BareMetal/Storage:MQTT"),
+    ("PLUGINS/Monitor Probes", "/app/BareMetal/Monitor Probes"),
     ("Manager.py", "/app/BareMetal/Manager.py"),
     ("test_rust.py", "/app/BareMetal/test_rust.py"),
     ("build_container.py", "/app/BareMetal/build_container.py"),
