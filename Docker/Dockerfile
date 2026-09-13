@@ -71,7 +71,7 @@ COPY APK:DOCKERS/APK:BareMetal/SRC/PLUGINS/Instruments:VISA/_komand/knownDevices
 # both legs resolve only if this lands at its real relative position. 3.2 MB,
 # most of it the test_data/ the four test_* runners read through
 # CARGO_MANIFEST_DIR.
-COPY ["APK:DOCKERS/APK:audio:WebPortal/SRC/APK:Softapps/DataMigration", "./APK:DOCKERS/APK:audio:WebPortal/SRC/APK:Softapps/DataMigration"]
+COPY ["APK:DOCKERS/APK:audio:WebPortal/APK:Softapps/DataMigration", "./APK:DOCKERS/APK:audio:WebPortal/APK:Softapps/DataMigration"]
 
 # Four binaries, three workspaces, one build stage. komand is its own workspace,
 # so it needs its own invocation rather than a -p; apkaudio-playstation lives in
@@ -207,7 +207,7 @@ COPY APK:DOCKERS/APK:BareMetal/SRC/PLUGINS/Instruments:VISA ./Instruments
 #    it was seeded with, so fixing this chmod does not fix an existing volume.
 #    `docker volume rm apkaudio-baremetal_gui-frames` is the other half, and it
 #    costs nothing — every file under it is generated.
-COPY APK:DOCKERS/APK:audio:WebPortal/SRC/APK:FrontEnd/Gui_Frames ./FrontEnd/Gui_Frames
+COPY APK:DOCKERS/APK:audio:WebPortal/APK:FrontEnd/Gui_Frames ./FrontEnd/Gui_Frames
 RUN find /app/FrontEnd/Gui_Frames -type d -exec chmod 0777 {} + \
  && find /app/FrontEnd/Gui_Frames -type f -exec chmod 0666 {} +
 
