@@ -1,0 +1,67 @@
+[package]
+name = "apkaudio-trendnet"
+version = "0.1.0"
+edition.workspace = true
+
+# The bare-metal half of the TRENDnet web-smart switch. This crate is the ONLY
+# thing in the repository that speaks SNMP to a switch, and it speaks nothing
+# else to one: there is no HTTP path here and there must not be one.
+#
+# WHY NOT THE NETGEAR SHAPE. `apkaudio-netgear` logs into an M4350's REST API
+# and reads JSON tables straight off it. A TEG-240WS has no such API -- its
+# management plane is a CGI web UI meant for a browser, and scraping it would
+# bind this crate to a firmware's HTML. SNMP is the interface the switch
+# actually publishes as an interface, so that is the one we speak, and every
+# OID below is MIB-II (RFC 1213 / IF-MIB): nothing vendor-private, nothing
+# guessed from a datasheet.
+#
+# TWO BINARIES AND ONE LIBRARY, the same split `apkaudio-netgear` states its
+# reason for. `trendnet-cli` asks one question and exits; `trendnet-agent` holds
+# a socket and puts what it hears on the DataBus under
+# `APK.audio/System/Protocols/trendnet/Device/{host}/`. They share `src/lib.rs`
+# so both reach the wire through the SAME `snmp::Session`.
+#
+# THE FOLDER IS TWO LEVELS DEEP ON PURPOSE. `Core/orchestrator/src/broker.rs`
+# recognises a module by a kind prefix from a closed taxonomy plus a
+# `config.ini`, so a crate sitting directly at `Vendors/<vendor>/` carries no
+# prefix, is read as the vendor GROUP itself, and is invisible to the config
+# walk. `Vendors/Netgear/` was exactly that until PLAN-403.01 moved it to
+# `Vendors/Netgear/apkaudio-netgear/`; this crate started at the right depth,
+# and the difference is whether its config.ini reaches the bus at all.
+[dependencies]
+# NO SNMP CRATE, AND THAT IS THE STATEMENT. SNMPv2c GET and GETNEXT are a
+# hundred lines of BER against a UDP socket, and `src/snmp.rs` is that hundred
+# lines with tests that run without a switch. Pulling a transitive dependency
+# tree in to encode four tag bytes would have been the larger change, and this
+# workspace is built offline from a committed lock -- a new registry crate is a
+# build that stops working on a bench with no route out.
+#
+# So the wire dependency here is `std::net::UdpSocket` and nothing more.
+
+# `json` is the payload shape every leaf is published in and the CLI's stdout.
+serde_json = "1"
+
+# The house CLI crate -- `apkaudio-netgear`, `komand`, `heartbeat` and
+# `orchestrator` all derive their arguments the same way.
+clap = { version = "4.5", features = ["derive"] }
+
+# rumqttc 0.24 and the contracts crate: signals 1 and 2 of the Generation-B
+# taxonomy in `APK:BareMetal/Cargo.toml`, which move together. The topic strings
+# and the agent-state vocabulary are NOT hand-rolled here.
+rumqttc = "0.24"
+apkaudio-contracts = { path = "../../../../contracts/rust" }
+
+[lib]
+name = "apkaudio_trendnet"
+path = "../../../../PLUGINS/PLUGIN:vendors:VENDORS/TRENDnet/apkaudio-trendnet/src/lib.rs"
+
+[[bin]]
+name = "trendnet-cli"
+path = "../../../../PLUGINS/PLUGIN:vendors:VENDORS/TRENDnet/apkaudio-trendnet/src/main.rs"
+
+# The bus half. A SEPARATE BINARY and not a `--daemon` flag, for the reason
+# `apkaudio-netgear`'s manifest gives: a long-lived mode hiding inside a CLI's
+# subcommands is a second program wearing the first one's name.
+[[bin]]
+name = "trendnet-agent"
+path = "../../../../PLUGINS/PLUGIN:vendors:VENDORS/TRENDnet/apkaudio-trendnet/src/agent.rs"
