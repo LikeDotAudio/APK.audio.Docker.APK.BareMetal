@@ -24,7 +24,16 @@ APK:BareMetal/              — the node root, at APK:DOCKERS/APK:BareMetal
     agents.json             Agent declarations for the node
 
   rust crate families — Cargo.toml's `members` says which of these compile
-    Core/                   Core orchestrator & workspace services — its own workspace
+    Core/                   Core workspace services (FUNCTION:TOOL:PROTOCOL taxonomy):
+      ORCHESTRATOR:hunter:VISA   Protocol hunters & VISA instrument discovery
+      CORE:engine:RUST           oaRustCore library (AUDIO, SYSTEM, PARSER, GRAPHICS, DIAGNOSTICS, DATA)
+      CLOCK:metronome:HEARTBEAT  Bench metronome & phase-locked beat ticks
+      MANAGER:process:BAREMETAL  PID 1 supervisor & process manager
+      DOCS:verifier:LINKS        Documentation link validator binary
+      TEST:orchestrator:SUITE    Spectrum/Waveform/Audio/Power test suite
+      TEST:runner:PYTHON         Python unit test suite (test_registry_names, test_handler_status)
+      DATABASE:storage:JSON      Local benchmark & resistor database storage
+      DATABASE:schema:SQL        SQL schemas (MariaDB/PostgreSQL/MSSQL) & test fixtures
     Protocol/               One Protocol-<name>/ per wire protocol
     AUDIO/                  Audio:AES70, Audio:AVB, Audio:Dante, Audio:MILAN, two WebRTC bridges
     CLOCK/                  CLOCK:PTP, CLOCK:NTP
