@@ -108,7 +108,7 @@ RUN cargo build --release \
 # first attempt staged NOTHING and the stage still exited 0. Hence the count
 # check: failing quietly is the whole failure mode this block prevents.
 RUN set -eu; \
-    find "/src/APK:DOCKERS/APK:BareMetal/SRC" -name config.ini -exec sh -c \
+    find "/src/APK:DOCKERS/APK:BareMetal/SRC" "/src/APK:DOCKERS/PROTOCOL:server:Stack" -name config.ini -exec sh -c \
       'crate=$(dirname "$1"); \
        [ -f "$crate/Cargo.toml" ] || exit 0; \
        staged="/staged/APK:DOCKERS/APK:BareMetal/$(basename "$crate")"; \
