@@ -54,6 +54,7 @@ COPY rust-toolchain.toml ./
 # JSON-array form because the tree contains directories with spaces; the shell
 # form splits on whitespace and reads those as several sources.
 COPY ["APK:DOCKERS/APK:BareMetal/SRC", "./APK:DOCKERS/APK:BareMetal/SRC"]
+COPY ["APK:DOCKERS/PROTOCOL:server:Stack", "./APK:DOCKERS/PROTOCOL:server:Stack"]
 
 # contracts/tokens rides along in the COPY above and must: tokens.rs compiles
 # the brand token in with include_str! rather than reading it at run time, so
@@ -62,7 +63,7 @@ COPY ["APK:DOCKERS/APK:BareMetal/SRC", "./APK:DOCKERS/APK:BareMetal/SRC"]
 # Protocol-visa embeds the device knowledge base at COMPILE time, so a binary
 # running anywhere recognises an instrument with no on-disk copy. A tree without
 # it does not fail at runtime — it fails to build.
-COPY APK:DOCKERS/APK:BareMetal/SRC/PLUGINS/Instruments:VISA/_komand/knownDevices.json ./Instruments:VISA/_komand/knownDevices.json
+COPY APK:DOCKERS/APK:BareMetal/SRC/PLUGINS/PLUGIN:instruments:VISA/_komand/knownDevices.json ./Instruments:VISA/_komand/knownDevices.json
 
 # THE ONE CRATE `Core` DEPENDS ON THAT IS NOT UNDER THE NODE. oaRustCore
 # re-exports apkaudio-data-migration as data_migration, so the four report
@@ -72,6 +73,7 @@ COPY APK:DOCKERS/APK:BareMetal/SRC/PLUGINS/Instruments:VISA/_komand/knownDevices
 # most of it the test_data/ the four test_* runners read through
 # CARGO_MANIFEST_DIR.
 COPY ["APK:DOCKERS/APK:audio:WebPortal/APK:Softapps", "./APK:DOCKERS/APK:audio:WebPortal/APK:Softapps"]
+COPY ["APK:DOCKERS/APK:audio:komand", "./APK:DOCKERS/APK:audio:komand"]
 
 # Four binaries, three workspaces, one build stage. komand is its own workspace,
 # so it needs its own invocation rather than a -p; apkaudio-playstation lives in
@@ -82,7 +84,7 @@ RUN cargo build --release \
       -p apkaudio-orchestrator \
       -p apkaudio-heartbeat \
  && cargo build --release \
-      --manifest-path "APK:DOCKERS/APK:BareMetal/SRC/PLUGINS/APK:audio:komand/Cargo.toml" \
+      --manifest-path "APK:DOCKERS/APK:audio:komand/Cargo.toml" \
  && cargo build --release \
       --manifest-path "APK:DOCKERS/APK:BareMetal/SRC/Cargo.toml" \
       -p apkaudio-playstation
@@ -182,8 +184,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends libcap2-bin \
 # reads "Monitor Probes" as two sources and fails with "Monitor: no such file
 # or directory" rather than anything that names the real problem.
 COPY ["APK:DOCKERS/APK:BareMetal/SRC/Baremetal:Manager", "./BareMetal/Baremetal:Manager"]
-COPY ["APK:DOCKERS/APK:BareMetal/SRC/PLUGINS/Storage:MQTT", "./BareMetal/Storage:MQTT"]
-COPY ["APK:DOCKERS/APK:BareMetal/SRC/PLUGINS/Monitor Probes", "./BareMetal/Monitor Probes"]
+COPY ["APK:DOCKERS/STORAGE:agent:MQTT", "./BareMetal/Storage:MQTT"]
+COPY ["APK:DOCKERS/APK:BareMetal/SRC/PLUGINS/PLUGIN:monitor:PROBES", "./BareMetal/Monitor Probes"]
 COPY APK:DOCKERS/APK:BareMetal/SRC/Manager.py         ./BareMetal/Manager.py
 COPY APK:DOCKERS/APK:BareMetal/SRC/test_rust.py       ./BareMetal/test_rust.py
 COPY APK:DOCKERS/APK:BareMetal/SRC/build_container.py ./BareMetal/build_container.py
@@ -194,7 +196,7 @@ COPY APK:DOCKERS/APK:BareMetal/SRC/build_container.py ./BareMetal/build_containe
 # THE BENCH ONLY: the twelve protocol families that used to sit beside it are
 # each in the crate that speaks their protocol now, reached through
 # `template_roots` and the crate COPYs above.
-COPY APK:DOCKERS/APK:BareMetal/SRC/PLUGINS/Instruments:VISA ./Instruments
+COPY APK:DOCKERS/APK:BareMetal/SRC/PLUGINS/PLUGIN:instruments:VISA ./Instruments
 
 # Gui_Frames only — see the note at the top of this file.
 # WORLD-WRITABLE BECAUSE THE ORCHESTRATOR WRITES HERE AND IS NOT ROOT: compose
@@ -213,7 +215,7 @@ RUN find /app/FrontEnd/Gui_Frames -type d -exec chmod 0777 {} + \
 
 # komand reads the config.ini of whatever directory it was launched from, so it
 # gets a directory rather than a stray file at /app.
-COPY ["APK:DOCKERS/APK:BareMetal/SRC/PLUGINS/APK:audio:komand/config.ini", "./komand/config.ini"]
+COPY ["APK:DOCKERS/APK:audio:komand/config.ini", "./komand/config.ini"]
 
 # The roster sits at the node root, where `node_paths.ROSTER_PATH` looks for it.
 COPY APK:DOCKERS/APK:BareMetal/SRC/agents.json ./BareMetal/agents.json

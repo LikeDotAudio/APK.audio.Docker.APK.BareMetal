@@ -166,16 +166,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "apkaudio-avb-milan"
-version = "0.1.0"
-dependencies = [
- "apkaudio-contracts",
- "apkaudio-maclookup",
- "libc",
- "rumqttc 0.24.0",
-]
-
-[[package]]
 name = "apkaudio-chromecast"
 version = "0.1.0"
 dependencies = [
@@ -301,6 +291,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "apkaudio-milan"
+version = "0.1.0"
+dependencies = [
+ "apkaudio-contracts",
+ "apkaudio-maclookup",
+ "libc",
+ "rumqttc 0.24.0",
+]
+
+[[package]]
 name = "apkaudio-mqtt"
 version = "0.1.0"
 dependencies = [
@@ -324,6 +324,7 @@ name = "apkaudio-netbox"
 version = "0.1.0"
 dependencies = [
  "apkaudio-contracts",
+ "apkaudio-maclookup",
  "clap",
  "rumqttc 0.24.0",
  "serde_json",
@@ -335,6 +336,7 @@ name = "apkaudio-netgear"
 version = "0.2.0"
 dependencies = [
  "apkaudio-contracts",
+ "apkaudio-maclookup",
  "clap",
  "rumqttc 0.24.0",
  "serde_json",
@@ -368,7 +370,6 @@ version = "0.1.0"
 dependencies = [
  "apkaudio-aes70",
  "apkaudio-appletv",
- "apkaudio-avb-milan",
  "apkaudio-chromecast",
  "apkaudio-contracts",
  "apkaudio-dante",
@@ -377,6 +378,7 @@ dependencies = [
  "apkaudio-maclookup",
  "apkaudio-mdns",
  "apkaudio-midi",
+ "apkaudio-milan",
  "apkaudio-mqtt",
  "apkaudio-ncp",
  "apkaudio-netbox",

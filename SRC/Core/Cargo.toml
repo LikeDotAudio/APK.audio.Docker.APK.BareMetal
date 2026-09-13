@@ -67,15 +67,15 @@ rumqttc = "0.24"
 
 # Protocol crates now own their pyo3 submodules (oa_*_rs). oaRustCore pulls them
 # in with the `python` feature and re-registers them in its #[pymodule] (lib.rs).
-apkaudio-aes70 = { path = "../PLUGINS/PLUGIN:Audio:Audio:AES70", features = ["python"] }
-apkaudio-ember = { path = "../PLUGINS/PLUGIN:Protocol/Protocol-ember", features = ["python"] }
-apkaudio-midi = { path = "../PLUGINS/PLUGIN:Protocol/Protocol-midi", features = ["python"] }
-apkaudio-mqtt = { path = "../PLUGINS/PLUGIN:Protocol/Protocol-mqtt", features = ["python"] }
-apkaudio-osc = { path = "../PLUGINS/PLUGIN:Protocol/Protocol-osc", features = ["python"] }
+apkaudio-aes70 = { path = "../PLUGINS/PLUGIN:audio:AES70", features = ["python"] }
+apkaudio-ember = { path = "../../../PROTOCOL:server:Stack/Protocol-ember", features = ["python"] }
+apkaudio-midi = { path = "../../../PROTOCOL:server:Stack/Protocol-midi", features = ["python"] }
+apkaudio-mqtt = { path = "../../../PROTOCOL:server:Stack/Protocol-mqtt", features = ["python"] }
+apkaudio-osc = { path = "../../../PROTOCOL:server:Stack/Protocol-osc", features = ["python"] }
 apkaudio-ptp = { path = "../PLUGINS/PLUGIN:clock:PTP", features = ["python"] }
-apkaudio-snmp = { path = "../PLUGINS/PLUGIN:Protocol/Protocol-snmp", features = ["python"] }
-apkaudio-smpte2138 = { path = "../PLUGINS/PLUGIN:Protocol/Protocol-smpte2138", features = ["python"] }
-apkaudio-visa = { path = "../PLUGINS/PLUGIN:Protocol/Protocol-visa", features = ["python"] }
+apkaudio-snmp = { path = "../../../PROTOCOL:server:Stack/Protocol-snmp", features = ["python"] }
+apkaudio-smpte2138 = { path = "../../../PROTOCOL:server:Stack/Protocol-smpte2138", features = ["python"] }
+apkaudio-visa = { path = "../../../PROTOCOL:server:Stack/Protocol-visa", features = ["python"] }
 
 [build-dependencies]
 prost-build = "0.12"
