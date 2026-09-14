@@ -1,0 +1,20 @@
+[package]
+workspace = "../.."
+name = "apkaudio-ncp"
+version = "0.1.0"
+edition.workspace = true
+description = "NMOS IS-12 (NCP) device model: JSON in, JSON out, no sockets"
+
+# serde + serde_json AND NOTHING ELSE, on purpose.
+#
+# PLAN-317.01's whole thesis is that a browser cannot host an HTTP or WebSocket
+# server and cannot do raw mDNS, so the device MODEL and the SOCKETS have to be
+# different artefacts. This is the model half. A `tokio` or `rumqttc` line here
+# would compile, and would also be the moment the crate stopped being the thing
+# the plan asked for -- it must build for `wasm32-unknown-unknown` unchanged.
+#
+# Same rule and same wording as `contracts/rust/Cargo.toml`, for the same reason.
+[dependencies]
+apkaudio-contracts = { path = "../../contracts/rust" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

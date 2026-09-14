@@ -21,7 +21,7 @@ edition.workspace = true
 # agent is additive: it grew no flag on `netgear-cli`, and it reads no
 # credential off argv.
 [dependencies]
-apkaudio-maclookup = { path = "../../../../../../PROTOCOL:server:Stack/Protocol-MacLookup" }
+apkaudio-maclookup = { path = "../../../PLUGIN:protocol:MAC_LOOKUP" }
 # `apkaudio-nmos-control` both already give: this is a blocking process that
 # runs, asks one question and exits. There is no runtime to borrow and a
 # handful of GETs does not justify pulling tokio and hyper into this workspace.

@@ -1,0 +1,80 @@
+{
+  "NeoPixels": {
+    "type": "OcaBin",
+    "description": {
+      "En": "🌈 Status lighting driven from the Pi where an ESP32 would be overkill."
+    },
+    "implements": null,
+    "behavior": {
+      "overflow_ns": "auto"
+    },
+    "blocks": {
+      "Identity": {
+        "type": "OcaBlock",
+        "description": {
+          "En": "NeoPixels — identity and binding"
+        },
+        "layout_columns": 2,
+        "fields": {
+          "identity": {
+            "type": "_Label",
+            "domain": {
+              "units": null
+            },
+            "label": {
+              "En": "🌈 NeoPixels"
+            },
+            "AES70": "OcaStringSensor"
+          },
+          "purpose": {
+            "type": "_Label",
+            "domain": {
+              "units": null
+            },
+            "label": {
+              "En": "Status lighting driven from the Pi where an ESP32 would be overkill."
+            },
+            "AES70": "OcaStringSensor"
+          },
+          "interface": {
+            "type": "_ValueBox",
+            "id": "NeoPixels_iface",
+            "lbl": "PWM/SPI, rpi_ws281x"
+          },
+          "topic": {
+            "type": "_ValueBox",
+            "id": "NeoPixels_topic",
+            "lbl": "APK.audio/System/BareMetal/PI/{host}/gpio/neopixels"
+          }
+        }
+      },
+      "Telemetry": {
+        "type": "OcaTable",
+        "description": "NeoPixels — live telemetry",
+        "topic": "APK.audio/System/BareMetal/PI/{host}/gpio/neopixels",
+        "headers": [
+          "node",
+          "key",
+          "value",
+          "unit",
+          "quality",
+          "last_seen"
+        ],
+        "read_cvs": true,
+        "write_cvs": false,
+        "Add_Row": false,
+        "Delete_Row": false,
+        "Undo": false,
+        "height": 8,
+        "Sort": true,
+        "data": {},
+        "notes": "Status lighting driven from the Pi where an ESP32 would be overkill.",
+        "layout": {
+          "sticky": "ew",
+          "padx": 5,
+          "pady": 5
+        }
+      }
+    }
+  }
+}

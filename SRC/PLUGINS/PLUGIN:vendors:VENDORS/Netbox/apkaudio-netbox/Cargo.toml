@@ -30,7 +30,7 @@ edition.workspace = true
 # fixed for `Vendors/Netgear`. Starting at the right depth costs nothing.
 [dependencies]
 # ureq rather than reqwest, for the reason `apkaudio-netgear` and
-apkaudio-maclookup = { path = "../../../../../../PROTOCOL:server:Stack/Protocol-MacLookup" }
+apkaudio-maclookup = { path = "../../../PLUGIN:protocol:MAC_LOOKUP" }
 # asks a handful of questions and exits. There is no runtime to borrow.
 #
 # NO TLS FEATURE, and that is a statement rather than an omission. The stack

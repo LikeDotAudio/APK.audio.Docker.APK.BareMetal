@@ -1,0 +1,80 @@
+{
+  "Buttons_and_Encoders": {
+    "type": "OcaBin",
+    "description": {
+      "En": "🎠 Physical controls on the host itself — a panel-mounted Pi is a control surface."
+    },
+    "implements": null,
+    "behavior": {
+      "overflow_ns": "auto"
+    },
+    "blocks": {
+      "Identity": {
+        "type": "OcaBlock",
+        "description": {
+          "En": "Buttons and Encoders — identity and binding"
+        },
+        "layout_columns": 2,
+        "fields": {
+          "identity": {
+            "type": "_Label",
+            "domain": {
+              "units": null
+            },
+            "label": {
+              "En": "🎠 Buttons and Encoders"
+            },
+            "AES70": "OcaStringSensor"
+          },
+          "purpose": {
+            "type": "_Label",
+            "domain": {
+              "units": null
+            },
+            "label": {
+              "En": "Physical controls on the host itself — a panel-mounted Pi is a control surface."
+            },
+            "AES70": "OcaStringSensor"
+          },
+          "interface": {
+            "type": "_ValueBox",
+            "id": "Buttons_and_Encoders_iface",
+            "lbl": "libgpiod events"
+          },
+          "topic": {
+            "type": "_ValueBox",
+            "id": "Buttons_and_Encoders_topic",
+            "lbl": "APK.audio/System/BareMetal/PI/{host}/gpio/buttons_and_encoders"
+          }
+        }
+      },
+      "Telemetry": {
+        "type": "OcaTable",
+        "description": "Buttons and Encoders — live telemetry",
+        "topic": "APK.audio/System/BareMetal/PI/{host}/gpio/buttons_and_encoders",
+        "headers": [
+          "node",
+          "key",
+          "value",
+          "unit",
+          "quality",
+          "last_seen"
+        ],
+        "read_cvs": true,
+        "write_cvs": false,
+        "Add_Row": false,
+        "Delete_Row": false,
+        "Undo": false,
+        "height": 8,
+        "Sort": true,
+        "data": {},
+        "notes": "Physical controls on the host itself — a panel-mounted Pi is a control surface.",
+        "layout": {
+          "sticky": "ew",
+          "padx": 5,
+          "pady": 5
+        }
+      }
+    }
+  }
+}

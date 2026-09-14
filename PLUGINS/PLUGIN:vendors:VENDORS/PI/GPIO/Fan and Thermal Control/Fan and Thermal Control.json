@@ -1,0 +1,80 @@
+{
+  "Fan_and_Thermal_Control": {
+    "type": "OcaBin",
+    "description": {
+      "En": "🌬️ PWM fan curves driven by SoC and rack temperature. A throttled Pi is a lying Pi."
+    },
+    "implements": null,
+    "behavior": {
+      "overflow_ns": "auto"
+    },
+    "blocks": {
+      "Identity": {
+        "type": "OcaBlock",
+        "description": {
+          "En": "Fan and Thermal Control — identity and binding"
+        },
+        "layout_columns": 2,
+        "fields": {
+          "identity": {
+            "type": "_Label",
+            "domain": {
+              "units": null
+            },
+            "label": {
+              "En": "🌬️ Fan and Thermal Control"
+            },
+            "AES70": "OcaStringSensor"
+          },
+          "purpose": {
+            "type": "_Label",
+            "domain": {
+              "units": null
+            },
+            "label": {
+              "En": "PWM fan curves driven by SoC and rack temperature. A throttled Pi is a lying Pi."
+            },
+            "AES70": "OcaStringSensor"
+          },
+          "interface": {
+            "type": "_ValueBox",
+            "id": "Fan_and_Thermal_Control_iface",
+            "lbl": "PWM + thermal zone"
+          },
+          "topic": {
+            "type": "_ValueBox",
+            "id": "Fan_and_Thermal_Control_topic",
+            "lbl": "APK.audio/System/BareMetal/PI/{host}/gpio/fan_and_thermal_control"
+          }
+        }
+      },
+      "Telemetry": {
+        "type": "OcaTable",
+        "description": "Fan and Thermal Control — live telemetry",
+        "topic": "APK.audio/System/BareMetal/PI/{host}/gpio/fan_and_thermal_control",
+        "headers": [
+          "node",
+          "key",
+          "value",
+          "unit",
+          "quality",
+          "last_seen"
+        ],
+        "read_cvs": true,
+        "write_cvs": false,
+        "Add_Row": false,
+        "Delete_Row": false,
+        "Undo": false,
+        "height": 8,
+        "Sort": true,
+        "data": {},
+        "notes": "PWM fan curves driven by SoC and rack temperature. A throttled Pi is a lying Pi.",
+        "layout": {
+          "sticky": "ew",
+          "padx": 5,
+          "pady": 5
+        }
+      }
+    }
+  }
+}

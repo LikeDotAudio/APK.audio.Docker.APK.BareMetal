@@ -1,0 +1,76 @@
+[package]
+name = "apkaudio-netbox"
+version = "0.1.0"
+edition.workspace = true
+
+# The bare-metal half of the bench's NetBox. This crate is the ONLY thing in
+# the workspace that authenticates to a NetBox REST API, and it READS ONLY:
+# there is no POST, PATCH or DELETE in `api.rs` and there must not be one.
+#
+# WHY THE FAR END IS A SERVER AND NOT A SWITCH. `apkaudio-netgear` and
+# `apkaudio-trendnet` ask a box on the LAN what its own ports are doing.
+# NetBox is the opposite direction: it is the written-down answer to "what is
+# on the bench, and where", and this crate puts that answer on the DataBus so a
+# display does not have to hold a NetBox session to draw a rack. The stack it
+# reaches is `APK:DOCKERS/Server:Netbox/Docker/docker-compose.yml`, five upstream
+# containers on `127.0.0.1:8081`.
+#
+# TWO BINARIES AND ONE LIBRARY, the same split both switch crates state their
+# reason for. `netbox-cli` asks one question and exits; `netbox-agent` holds a
+# broker connection and publishes under
+# `APK.audio/System/Protocols/netbox/Device/{host}/`. They share `src/lib.rs`
+# so both reach the wire through the SAME `api::Client` -- a second HTTP path
+# is a second place to get the token header wrong, and this API answers 403
+# rather than 401 when it is.
+#
+# THE FOLDER IS TWO LEVELS DEEP ON PURPOSE. `Core/orchestrator/src/broker.rs`
+# recognises a module by a kind prefix plus a `config.ini`, so a crate placed
+# directly at `Vendors/Netbox/` would carry no prefix, be read as the vendor
+# GROUP itself, and be invisible to the config walk. That is what PLAN-403.01
+# fixed for `Vendors/Netgear`. Starting at the right depth costs nothing.
+[dependencies]
+# ureq rather than reqwest, for the reason `apkaudio-netgear` and
+apkaudio-maclookup = { path = "../../../../SRC/PLUGINS/PLUGIN:protocol:MAC_LOOKUP" }
+# asks a handful of questions and exits. There is no runtime to borrow.
+#
+# NO TLS FEATURE, and that is a statement rather than an omission. The stack
+# publishes on `127.0.0.1:8081` over plain HTTP and terminates nothing; a
+# NetBox behind a TLS reverse proxy is out of scope here and will fail with a
+# transport error rather than silently downgrade.
+ureq = { version = "2.12", features = ["json"] }
+serde_json = "1"
+
+# The house CLI crate -- `apkaudio-netgear`, `apkaudio-trendnet`, `komand`,
+# `heartbeat` and `orchestrator` all derive their arguments the same way.
+clap = { version = "4.5", features = ["derive"] }
+
+# rumqttc 0.24 and the contracts crate: signals 1 and 2 of the Generation-B
+# taxonomy in `APK:BareMetal/Cargo.toml`, which move together. The topic
+# strings and the agent-state vocabulary are NOT hand-rolled here -- that is
+# what lets `publish.rs` assert its topics PARSE rather than assert they look
+# right.
+rumqttc = "0.24"
+apkaudio-contracts = { path = "../../../../contracts/rust" }
+
+[lib]
+name = "apkaudio_netbox"
+path = "../../../../PLUGINS/PLUGIN:vendors:VENDORS/Netbox/apkaudio-netbox/src/lib.rs"
+
+[[bin]]
+name = "netbox-cli"
+path = "../../../../PLUGINS/PLUGIN:vendors:VENDORS/Netbox/apkaudio-netbox/src/main.rs"
+
+# The bus half. A SEPARATE BINARY and not a `--daemon` flag, for the reason
+# both switch crates give: a long-lived mode hiding inside a CLI's subcommands
+# is a second program wearing the first one's name.
+[[bin]]
+name = "netbox-agent"
+path = "../../../../PLUGINS/PLUGIN:vendors:VENDORS/Netbox/apkaudio-netbox/src/agent.rs"
+
+# The write half, and the reason the bench keeps a second key. A THIRD BINARY
+# rather than a `--write` flag on either of the others: `netbox-agent` is a
+# daemon and must never be one keystroke away from changing the inventory of
+# record, and `netbox-cli`'s subcommands are a read vocabulary.
+[[bin]]
+name = "netbox-sync"
+path = "../../../../PLUGINS/PLUGIN:vendors:VENDORS/Netbox/apkaudio-netbox/src/sync_main.rs"

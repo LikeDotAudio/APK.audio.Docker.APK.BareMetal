@@ -1,0 +1,80 @@
+{
+  "Multicast_IGMP": {
+    "type": "OcaBin",
+    "description": {
+      "En": "🌿 Group membership, querier status, and snooping behaviour — the thing that breaks AES67 first."
+    },
+    "implements": null,
+    "behavior": {
+      "overflow_ns": "auto"
+    },
+    "blocks": {
+      "Identity": {
+        "type": "OcaBlock",
+        "description": {
+          "En": "Multicast IGMP — identity and binding"
+        },
+        "layout_columns": 2,
+        "fields": {
+          "identity": {
+            "type": "_Label",
+            "domain": {
+              "units": null
+            },
+            "label": {
+              "En": "🌿 Multicast IGMP"
+            },
+            "AES70": "OcaStringSensor"
+          },
+          "purpose": {
+            "type": "_Label",
+            "domain": {
+              "units": null
+            },
+            "label": {
+              "En": "Group membership, querier status, and snooping behaviour — the thing that breaks AES67 first."
+            },
+            "AES70": "OcaStringSensor"
+          },
+          "interface": {
+            "type": "_ValueBox",
+            "id": "Multicast_IGMP_iface",
+            "lbl": "igmpproxy, smcroute"
+          },
+          "topic": {
+            "type": "_ValueBox",
+            "id": "Multicast_IGMP_topic",
+            "lbl": "APK.audio/System/BareMetal/PI/{host}/network/multicast_igmp"
+          }
+        }
+      },
+      "Telemetry": {
+        "type": "OcaTable",
+        "description": "Multicast IGMP — live telemetry",
+        "topic": "APK.audio/System/BareMetal/PI/{host}/network/multicast_igmp",
+        "headers": [
+          "node",
+          "key",
+          "value",
+          "unit",
+          "quality",
+          "last_seen"
+        ],
+        "read_cvs": true,
+        "write_cvs": false,
+        "Add_Row": false,
+        "Delete_Row": false,
+        "Undo": false,
+        "height": 8,
+        "Sort": true,
+        "data": {},
+        "notes": "Group membership, querier status, and snooping behaviour — the thing that breaks AES67 first.",
+        "layout": {
+          "sticky": "ew",
+          "padx": 5,
+          "pady": 5
+        }
+      }
+    }
+  }
+}

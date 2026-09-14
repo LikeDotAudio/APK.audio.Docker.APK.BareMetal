@@ -1,0 +1,80 @@
+{
+  "Command_Queue": {
+    "type": "OcaBin",
+    "description": {
+      "En": "📥 Durable, acknowledged commands downward to nodes, with retry and result reporting."
+    },
+    "implements": null,
+    "behavior": {
+      "overflow_ns": "auto"
+    },
+    "blocks": {
+      "Identity": {
+        "type": "OcaBlock",
+        "description": {
+          "En": "Command Queue — identity and binding"
+        },
+        "layout_columns": 2,
+        "fields": {
+          "identity": {
+            "type": "_Label",
+            "domain": {
+              "units": null
+            },
+            "label": {
+              "En": "📥 Command Queue"
+            },
+            "AES70": "OcaStringSensor"
+          },
+          "purpose": {
+            "type": "_Label",
+            "domain": {
+              "units": null
+            },
+            "label": {
+              "En": "Durable, acknowledged commands downward to nodes, with retry and result reporting."
+            },
+            "AES70": "OcaStringSensor"
+          },
+          "interface": {
+            "type": "_ValueBox",
+            "id": "Command_Queue_iface",
+            "lbl": "MQTT + DB-backed queue"
+          },
+          "topic": {
+            "type": "_ValueBox",
+            "id": "Command_Queue_topic",
+            "lbl": "APK.audio/System/BareMetal/PI/{host}/orchestrator_link/command_queue"
+          }
+        }
+      },
+      "Telemetry": {
+        "type": "OcaTable",
+        "description": "Command Queue — live telemetry",
+        "topic": "APK.audio/System/BareMetal/PI/{host}/orchestrator_link/command_queue",
+        "headers": [
+          "node",
+          "key",
+          "value",
+          "unit",
+          "quality",
+          "last_seen"
+        ],
+        "read_cvs": true,
+        "write_cvs": false,
+        "Add_Row": false,
+        "Delete_Row": false,
+        "Undo": false,
+        "height": 8,
+        "Sort": true,
+        "data": {},
+        "notes": "Durable, acknowledged commands downward to nodes, with retry and result reporting.",
+        "layout": {
+          "sticky": "ew",
+          "padx": 5,
+          "pady": 5
+        }
+      }
+    }
+  }
+}

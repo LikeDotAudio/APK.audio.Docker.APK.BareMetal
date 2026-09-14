@@ -1,0 +1,182 @@
+{
+  "Phase_and_Correlation": {
+    "type": "OcaBin",
+    "description": {
+      "En": "🔄 Stereo correlation and phase, the cheapest way to catch a swapped or lifted leg."
+    },
+    "implements": null,
+    "behavior": {
+      "overflow_ns": "auto"
+    },
+    "blocks": {
+      "Identity": {
+        "type": "OcaBlock",
+        "description": {
+          "En": "Phase and Correlation — identity and binding"
+        },
+        "layout_columns": 2,
+        "fields": {
+          "identity": {
+            "type": "_Label",
+            "domain": {
+              "units": null
+            },
+            "label": {
+              "En": "🔄 Phase and Correlation"
+            },
+            "AES70": "OcaStringSensor"
+          },
+          "purpose": {
+            "type": "_Label",
+            "domain": {
+              "units": null
+            },
+            "label": {
+              "En": "Stereo correlation and phase, the cheapest way to catch a swapped or lifted leg."
+            },
+            "AES70": "OcaStringSensor"
+          },
+          "interface": {
+            "type": "_ValueBox",
+            "id": "Phase_and_Correlation_iface",
+            "lbl": "Cross-correlation"
+          },
+          "topic": {
+            "type": "_ValueBox",
+            "id": "Phase_and_Correlation_topic",
+            "lbl": "APK.audio/System/BareMetal/PI/{host}/audio/phase_and_correlation"
+          }
+        }
+      },
+      "Control": {
+        "type": "OcaBlock",
+        "description": {
+          "En": "Phase and Correlation — control surface"
+        },
+        "layout_columns": 3,
+        "fields": {
+          "enable": {
+            "type": "_SmartToggle",
+            "topic": "APK.audio/System/BareMetal/PI/{host}/audio/phase_and_correlation/enable",
+            "label": {
+              "En": "Phase and Correlation Enable"
+            },
+            "geometry": {
+              "width": 90,
+              "height": 45,
+              "font": 14
+            },
+            "interaction": {
+              "options": {
+                "ON": {
+                  "label": {
+                    "active": {
+                      "text": {
+                        "En": "ENABLED"
+                      },
+                      "text_size": 12,
+                      "text_color": "#cccccc"
+                    }
+                  },
+                  "selected": false
+                },
+                "OFF": {
+                  "label": {
+                    "inactive": {
+                      "text": {
+                        "En": "DISABLED"
+                      },
+                      "text_size": 12,
+                      "text_color": "#cccccc"
+                    }
+                  }
+                }
+              },
+              "is_sticky": true
+            }
+          },
+          "invoke": {
+            "type": "_GuiActuator",
+            "topic": "APK.audio/System/BareMetal/PI/{host}/audio/phase_and_correlation/command",
+            "label": {
+              "active": {
+                "text": {
+                  "En": "WORKING…"
+                }
+              },
+              "inactive": {
+                "text": {
+                  "En": "RUN PHASE AND CORRELATION"
+                }
+              }
+            },
+            "layout": {
+              "width": 200,
+              "height": 45
+            }
+          },
+          "level": {
+            "type": "_SmartMeter",
+            "label": {
+              "En": "Phase and Correlation"
+            },
+            "topic": "APK.audio/System/BareMetal/PI/{host}/audio/phase_and_correlation/level",
+            "geometry": {
+              "width": 60,
+              "height": 300,
+              "orientation": "vert"
+            },
+            "domain": {
+              "primary": {
+                "min": -60.0,
+                "max": 6.0,
+                "law": "log",
+                "unit": "dB"
+              }
+            },
+            "dynamics": {
+              "ballistics": "vu",
+              "fps_limit": 60
+            },
+            "cosmetics": {
+              "style_flags": {
+                "show_grid": true,
+                "fill_shape": true
+              }
+            },
+            "interaction": {
+              "is_read_only": true
+            }
+          }
+        }
+      },
+      "Telemetry": {
+        "type": "OcaTable",
+        "description": "Phase and Correlation — live telemetry",
+        "topic": "APK.audio/System/BareMetal/PI/{host}/audio/phase_and_correlation",
+        "headers": [
+          "node",
+          "key",
+          "value",
+          "unit",
+          "quality",
+          "last_seen"
+        ],
+        "read_cvs": true,
+        "write_cvs": false,
+        "Add_Row": false,
+        "Delete_Row": false,
+        "Undo": false,
+        "height": 8,
+        "Sort": true,
+        "data": {},
+        "notes": "Stereo correlation and phase, the cheapest way to catch a swapped or lifted leg.",
+        "layout": {
+          "sticky": "ew",
+          "padx": 5,
+          "pady": 5
+        }
+      }
+    }
+  }
+}

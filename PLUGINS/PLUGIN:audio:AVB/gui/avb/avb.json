@@ -1,0 +1,310 @@
+{
+  "avb_Console": {
+    "type": "OcaBin",
+    "id": "50.100.23.1",
+    "geometry": {
+      "anchor": "NSEW"
+    },
+    "behavior": {
+      "overflow_ns": "auto",
+      "overflow_ew": "auto",
+      "fluid_ew": true
+    },
+    "description": {
+      "En": "AVB / Milan entity — ${model}",
+      "Fr": "AVB / Milan entity — ${model}",
+      "De": "AVB / Milan entity — ${model}",
+      "Es": "AVB / Milan entity — ${model}"
+    },
+    "blocks": {
+      "Identity": {
+        "type": "OcaBlock",
+        "description": {
+          "En": "AVB / Milan entity",
+          "Fr": "Identité",
+          "De": "Identität",
+          "Es": "Identidad",
+          "show_label": true
+        },
+        "layout_columns": 2,
+        "layout": {
+          "pady": 4,
+          "sticky": "nsew"
+        },
+        "fields": {
+          "entity_id": {
+            "type": "_TextInput",
+            "label": {
+              "En": "Entity ID",
+              "Fr": "Entity ID",
+              "De": "Entity ID",
+              "Es": "Entity ID"
+            },
+            "value_default": "---",
+            "device_state": "entity_id",
+            "read_only": true,
+            "layout": {
+              "width": "100%",
+              "font": 13
+            }
+          },
+          "mac": {
+            "type": "_TextInput",
+            "label": {
+              "En": "MAC",
+              "Fr": "MAC",
+              "De": "MAC",
+              "Es": "MAC"
+            },
+            "value_default": "---",
+            "device_state": "mac",
+            "read_only": true,
+            "layout": {
+              "width": "100%",
+              "font": 13
+            }
+          },
+          "oui": {
+            "type": "_TextInput",
+            "label": {
+              "En": "OUI",
+              "Fr": "OUI",
+              "De": "OUI",
+              "Es": "OUI"
+            },
+            "value_default": "---",
+            "device_state": "oui",
+            "read_only": true,
+            "layout": {
+              "width": "100%",
+              "font": 13
+            }
+          },
+          "vendor": {
+            "type": "_TextInput",
+            "label": {
+              "En": "Vendor",
+              "Fr": "Vendor",
+              "De": "Vendor",
+              "Es": "Vendor"
+            },
+            "value_default": "---",
+            "device_state": "vendor",
+            "read_only": true,
+            "layout": {
+              "width": "100%",
+              "font": 13
+            }
+          },
+          "interface": {
+            "type": "_TextInput",
+            "label": {
+              "En": "Interface",
+              "Fr": "Interface",
+              "De": "Interface",
+              "Es": "Interface"
+            },
+            "value_default": "---",
+            "device_state": "interface",
+            "read_only": true,
+            "layout": {
+              "width": "100%",
+              "font": 13
+            }
+          },
+          "talker_sources": {
+            "type": "_TextInput",
+            "label": {
+              "En": "Talker sources",
+              "Fr": "Talker sources",
+              "De": "Talker sources",
+              "Es": "Talker sources"
+            },
+            "value_default": "---",
+            "device_state": "talker_sources",
+            "read_only": true,
+            "layout": {
+              "width": "100%",
+              "font": 13
+            }
+          },
+          "listener_sinks": {
+            "type": "_TextInput",
+            "label": {
+              "En": "Listener sinks",
+              "Fr": "Listener sinks",
+              "De": "Listener sinks",
+              "Es": "Listener sinks"
+            },
+            "value_default": "---",
+            "device_state": "listener_sinks",
+            "read_only": true,
+            "layout": {
+              "width": "100%",
+              "font": 13
+            }
+          },
+          "talker_capabilities": {
+            "type": "_TextInput",
+            "label": {
+              "En": "Talker capabilities",
+              "Fr": "Talker capabilities",
+              "De": "Talker capabilities",
+              "Es": "Talker capabilities"
+            },
+            "value_default": "---",
+            "device_state": "talker_capabilities",
+            "read_only": true,
+            "layout": {
+              "width": "100%",
+              "font": 13
+            }
+          },
+          "listener_capabilities": {
+            "type": "_TextInput",
+            "label": {
+              "En": "Listener capabilities",
+              "Fr": "Listener capabilities",
+              "De": "Listener capabilities",
+              "Es": "Listener capabilities"
+            },
+            "value_default": "---",
+            "device_state": "listener_capabilities",
+            "read_only": true,
+            "layout": {
+              "width": "100%",
+              "font": 13
+            }
+          },
+          "gptp_grandmaster": {
+            "type": "_TextInput",
+            "label": {
+              "En": "gPTP grandmaster",
+              "Fr": "gPTP grandmaster",
+              "De": "gPTP grandmaster",
+              "Es": "gPTP grandmaster"
+            },
+            "value_default": "---",
+            "device_state": "gptp_grandmaster",
+            "read_only": true,
+            "layout": {
+              "width": "100%",
+              "font": 13
+            }
+          },
+          "gptp_domain": {
+            "type": "_TextInput",
+            "label": {
+              "En": "gPTP domain",
+              "Fr": "gPTP domain",
+              "De": "gPTP domain",
+              "Es": "gPTP domain"
+            },
+            "value_default": "---",
+            "device_state": "gptp_domain",
+            "read_only": true,
+            "layout": {
+              "width": "100%",
+              "font": 13
+            }
+          },
+          "milan": {
+            "type": "_TextInput",
+            "label": {
+              "En": "Milan",
+              "Fr": "Milan",
+              "De": "Milan",
+              "Es": "Milan"
+            },
+            "value_default": "---",
+            "device_state": "milan",
+            "read_only": true,
+            "layout": {
+              "width": "100%",
+              "font": 13
+            }
+          },
+          "entity_model_id": {
+            "type": "_TextInput",
+            "label": {
+              "En": "Entity model",
+              "Fr": "Entity model",
+              "De": "Entity model",
+              "Es": "Entity model"
+            },
+            "value_default": "---",
+            "device_state": "entity_model_id",
+            "read_only": true,
+            "layout": {
+              "width": "100%",
+              "font": 13
+            }
+          },
+          "configuration_index": {
+            "type": "_TextInput",
+            "label": {
+              "En": "Configuration",
+              "Fr": "Configuration",
+              "De": "Configuration",
+              "Es": "Configuration"
+            },
+            "value_default": "---",
+            "device_state": "configuration_index",
+            "read_only": true,
+            "layout": {
+              "width": "100%",
+              "font": 13
+            }
+          },
+          "valid_time_s": {
+            "type": "_TextInput",
+            "label": {
+              "En": "Valid time (s)",
+              "Fr": "Valid time (s)",
+              "De": "Valid time (s)",
+              "Es": "Valid time (s)"
+            },
+            "value_default": "---",
+            "device_state": "valid_time_s",
+            "read_only": true,
+            "layout": {
+              "width": "100%",
+              "font": 13
+            }
+          },
+          "status": {
+            "type": "_SmartLight",
+            "label": {
+              "En": "Status",
+              "Fr": "Status",
+              "De": "Status",
+              "Es": "Status"
+            },
+            "value_default": "unknown",
+            "device_state": "status",
+            "notes": "A state, not a string: contracts/tokens/state.json decides the colour a _SmartLight draws. Every other field on this panel is a read-only _TextInput because a string is all it is.",
+            "layout": {
+              "width": "100%"
+            }
+          },
+          "last_seen": {
+            "type": "_TextInput",
+            "label": {
+              "En": "Last seen",
+              "Fr": "Last seen",
+              "De": "Last seen",
+              "Es": "Last seen"
+            },
+            "value_default": "---",
+            "device_state": "last_seen",
+            "read_only": true,
+            "layout": {
+              "width": "100%",
+              "font": 13
+            }
+          }
+        }
+      }
+    }
+  }
+}

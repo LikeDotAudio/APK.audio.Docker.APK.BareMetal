@@ -16,41 +16,41 @@ crossbeam-channel = "0.5"
 axum = { version = "0.7", features = ["ws"] }
 config = "0.14"
 
-apkaudio-osc = { path = "../../../../PROTOCOL:server:Stack/Protocol-osc" }
-apkaudio-midi = { path = "../../../../PROTOCOL:server:Stack/Protocol-midi" }
+apkaudio-osc = { path = "../../PLUGINS/PLUGIN:protocol:OSC" }
+apkaudio-midi = { path = "../../PLUGINS/PLUGIN:protocol:MIDI" }
 apkaudio-aes70 = { path = "../../PLUGINS/PLUGIN:audio:AES70" }
-apkaudio-visa = { path = "../../../../PROTOCOL:server:Stack/Protocol-visa" }
+apkaudio-visa = { path = "../../PLUGINS/PLUGIN:protocol:VISA" }
 apkaudio-dnssd = { path = "../../PLUGINS/PLUGIN:discovery:DNSSD" }
 apkaudio-chromecast = { path = "../../PLUGINS/PLUGIN:vendors:VENDORS/Google/Discovery:ChromeCast" }
 apkaudio-ravenna = { path = "../../PLUGINS/PLUGIN:discovery:RAVENNA" }
 apkaudio-dante = { path = "../../PLUGINS/PLUGIN:audio:DANTE" }
 apkaudio-printers = { path = "../../PLUGINS/PLUGIN:discovery:PRINTERS" }
 apkaudio-appletv = { path = "../../PLUGINS/PLUGIN:vendors:VENDORS/Apple/Discovery:AppleTV" }
-apkaudio-nmos = { path = "../../../../PROTOCOL:server:Stack/Protocol-nmos" }
-apkaudio-nmos-control = { path = "../../../../PROTOCOL:server:Stack/Protocol-nmos-control" }
+apkaudio-nmos = { path = "../../PLUGINS/PLUGIN:protocol:NMOS" }
+apkaudio-nmos-control = { path = "../../PLUGINS/PLUGIN:protocol:NMOS_CONTROL" }
 apkaudio-sap = { path = "../../PLUGINS/PLUGIN:discovery:SAP" }
 apkaudio-ptp = { path = "../../PLUGINS/PLUGIN:clock:PTP" }
 apkaudio-avb-milan = { package = "apkaudio-milan", path = "../../PLUGINS/PLUGIN:audio:MILAN" }
-apkaudio-sql = { path = "../../../../PROTOCOL:server:Stack/Protocol-sql" }
+apkaudio-sql = { path = "../../PLUGINS/PLUGIN:protocol:SQL" }
 # The rest of the workspace, linked for ONE reason: `self_test::REGISTRY`.
 # Eleven of these speak no MQTT and three are placeholders, so nothing else
 # here calls into them — but a self-test input that reaches only the crates
 # the supervisor happened to need is not an input every module has, which is
 # the whole of PLAN-459.01. The roster asserts this list against the
 # workspace members, so a crate added to one and not the other fails a test.
-apkaudio-ember = { path = "../../../../PROTOCOL:server:Stack/Protocol-ember" }
-apkaudio-maclookup = { path = "../../../../PROTOCOL:server:Stack/Protocol-MacLookup" }
+apkaudio-ember = { path = "../../PLUGINS/PLUGIN:protocol:EMBER" }
+apkaudio-maclookup = { path = "../../PLUGINS/PLUGIN:protocol:MAC_LOOKUP" }
 apkaudio-mdns = { path = "../../PLUGINS/PLUGIN:discovery:MDNS" }
-apkaudio-mqtt = { path = "../../../../PROTOCOL:server:Stack/Protocol-mqtt" }
-apkaudio-ncp = { path = "../../../../PROTOCOL:server:Stack/Protocol-ncp" }
+apkaudio-mqtt = { path = "../../PLUGINS/PLUGIN:protocol:MQTT" }
+apkaudio-ncp = { path = "../../PLUGINS/PLUGIN:protocol:NCP" }
 apkaudio-netbox = { path = "../../PLUGINS/PLUGIN:vendors:VENDORS/Netbox/apkaudio-netbox" }
 apkaudio-netgear = { path = "../../PLUGINS/PLUGIN:vendors:VENDORS/Netgear/apkaudio-netgear" }
 apkaudio-playstation = { path = "../../PLUGINS/PLUGIN:vendors:VENDORS/Sony/Discovery:PlayStation" }
-apkaudio-rest = { path = "../../../../PROTOCOL:server:Stack/Protocol-rest" }
-apkaudio-smpte2138 = { path = "../../../../PROTOCOL:server:Stack/Protocol-smpte2138" }
-apkaudio-snmp = { path = "../../../../PROTOCOL:server:Stack/Protocol-snmp" }
+apkaudio-rest = { path = "../../PLUGINS/PLUGIN:protocol:REST" }
+apkaudio-smpte2138 = { path = "../../PLUGINS/PLUGIN:protocol:SMPTE2138" }
+apkaudio-snmp = { path = "../../PLUGINS/PLUGIN:protocol:SNMP" }
 apkaudio-trendnet = { path = "../../PLUGINS/PLUGIN:vendors:VENDORS/TRENDnet/apkaudio-trendnet" }
-apkaudio-websocket = { path = "../../../../PROTOCOL:server:Stack/Protocol-websocket" }
+apkaudio-websocket = { path = "../../PLUGINS/PLUGIN:protocol:WEBSOCKET" }
 clap = { version = "4.5", features = ["derive", "env"] }
 # set-header: index.html must be revalidated, or the ?v= widget
 # cache-busting in it can never be seen. See the layer in main.rs.

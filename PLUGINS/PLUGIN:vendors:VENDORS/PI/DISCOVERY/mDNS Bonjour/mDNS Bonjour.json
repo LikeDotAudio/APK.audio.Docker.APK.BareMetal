@@ -1,0 +1,80 @@
+{
+  "mDNS_Bonjour": {
+    "type": "OcaBin",
+    "description": {
+      "En": "🍎 Sweep `_services._dns-sd._udp` for everything advertising itself, including APK nodes."
+    },
+    "implements": "APK:DOCKERS/APK:BareMetal/SRC/Discovery:mdns/src/lib.rs",
+    "behavior": {
+      "overflow_ns": "auto"
+    },
+    "blocks": {
+      "Identity": {
+        "type": "OcaBlock",
+        "description": {
+          "En": "mDNS Bonjour — identity and binding"
+        },
+        "layout_columns": 2,
+        "fields": {
+          "identity": {
+            "type": "_Label",
+            "domain": {
+              "units": null
+            },
+            "label": {
+              "En": "🍎 mDNS Bonjour"
+            },
+            "AES70": "OcaStringSensor"
+          },
+          "purpose": {
+            "type": "_Label",
+            "domain": {
+              "units": null
+            },
+            "label": {
+              "En": "Sweep `_services._dns-sd._udp` for everything advertising itself, including APK nodes."
+            },
+            "AES70": "OcaStringSensor"
+          },
+          "interface": {
+            "type": "_ValueBox",
+            "id": "mDNS_Bonjour_iface",
+            "lbl": "UDP/5353"
+          },
+          "topic": {
+            "type": "_ValueBox",
+            "id": "mDNS_Bonjour_topic",
+            "lbl": "APK.audio/System/BareMetal/PI/{host}/discovery/mdns_bonjour"
+          }
+        }
+      },
+      "Telemetry": {
+        "type": "OcaTable",
+        "description": "mDNS Bonjour — live telemetry",
+        "topic": "APK.audio/System/BareMetal/PI/{host}/discovery/mdns_bonjour",
+        "headers": [
+          "node",
+          "key",
+          "value",
+          "unit",
+          "quality",
+          "last_seen"
+        ],
+        "read_cvs": true,
+        "write_cvs": false,
+        "Add_Row": false,
+        "Delete_Row": false,
+        "Undo": false,
+        "height": 8,
+        "Sort": true,
+        "data": {},
+        "notes": "Sweep `_services._dns-sd._udp` for everything advertising itself, including APK nodes.",
+        "layout": {
+          "sticky": "ew",
+          "padx": 5,
+          "pady": 5
+        }
+      }
+    }
+  }
+}

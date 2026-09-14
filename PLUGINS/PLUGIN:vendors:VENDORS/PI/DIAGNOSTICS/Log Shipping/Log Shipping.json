@@ -1,0 +1,80 @@
+{
+  "Log_Shipping": {
+    "type": "OcaBin",
+    "description": {
+      "En": "📮 Aggregate node syslog and host journals into one searchable place."
+    },
+    "implements": null,
+    "behavior": {
+      "overflow_ns": "auto"
+    },
+    "blocks": {
+      "Identity": {
+        "type": "OcaBlock",
+        "description": {
+          "En": "Log Shipping — identity and binding"
+        },
+        "layout_columns": 2,
+        "fields": {
+          "identity": {
+            "type": "_Label",
+            "domain": {
+              "units": null
+            },
+            "label": {
+              "En": "📮 Log Shipping"
+            },
+            "AES70": "OcaStringSensor"
+          },
+          "purpose": {
+            "type": "_Label",
+            "domain": {
+              "units": null
+            },
+            "label": {
+              "En": "Aggregate node syslog and host journals into one searchable place."
+            },
+            "AES70": "OcaStringSensor"
+          },
+          "interface": {
+            "type": "_ValueBox",
+            "id": "Log_Shipping_iface",
+            "lbl": "rsyslog / vector"
+          },
+          "topic": {
+            "type": "_ValueBox",
+            "id": "Log_Shipping_topic",
+            "lbl": "APK.audio/System/BareMetal/PI/{host}/diagnostics/log_shipping"
+          }
+        }
+      },
+      "Telemetry": {
+        "type": "OcaTable",
+        "description": "Log Shipping — live telemetry",
+        "topic": "APK.audio/System/BareMetal/PI/{host}/diagnostics/log_shipping",
+        "headers": [
+          "node",
+          "key",
+          "value",
+          "unit",
+          "quality",
+          "last_seen"
+        ],
+        "read_cvs": true,
+        "write_cvs": false,
+        "Add_Row": false,
+        "Delete_Row": false,
+        "Undo": false,
+        "height": 8,
+        "Sort": true,
+        "data": {},
+        "notes": "Aggregate node syslog and host journals into one searchable place.",
+        "layout": {
+          "sticky": "ew",
+          "padx": 5,
+          "pady": 5
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,81 @@
+{
+  "CLOCK:NTP": {
+    "type": "OcaBin",
+    "description": {
+      "En": "⏰ Network Time Protocol (NTP) bare metal clock — stratum 1/2 time server and client discipline."
+    },
+    "implements": null,
+    "behavior": {
+      "overflow_ns": "auto"
+    },
+    "blocks": {
+      "Identity": {
+        "type": "OcaBlock",
+        "description": {
+          "En": "NTP Clock — identity and binding"
+        },
+        "layout_columns": 2,
+        "fields": {
+          "identity": {
+            "type": "_Label",
+            "domain": {
+              "units": null
+            },
+            "label": {
+              "En": "⏰ CLOCK:NTP"
+            },
+            "AES70": "OcaStringSensor"
+          },
+          "purpose": {
+            "type": "_Label",
+            "domain": {
+              "units": null
+            },
+            "label": {
+              "En": "Network Time Protocol (NTP) bare metal clock — stratum 1/2 server and client discipline."
+            },
+            "AES70": "OcaStringSensor"
+          },
+          "interface": {
+            "type": "_ValueBox",
+            "id": "NTP_iface",
+            "lbl": "UDP Port 123 · SNTP / NTPv4"
+          },
+          "topic": {
+            "type": "_ValueBox",
+            "id": "NTP_topic",
+            "lbl": "APK.audio/System/BareMetal/NTP/{node}"
+          }
+        }
+      },
+      "Servers": {
+        "type": "OcaTable",
+        "description": "NTP — Discovered and configured time servers",
+        "topic": "APK.audio/System/BareMetal/NTP/{node}",
+        "headers": [
+          "SERVER",
+          "STRATUM",
+          "OFFSET_MS",
+          "JITTER_MS",
+          "POLL_SEC",
+          "REACH",
+          "STATUS"
+        ],
+        "read_cvs": true,
+        "write_cvs": false,
+        "Add_Row": false,
+        "Delete_Row": false,
+        "Undo": false,
+        "height": 8,
+        "Sort": true,
+        "data": {},
+        "notes": "Network Time Protocol (NTP) servers, pool peers, stratum discipline and roundtrip offset.",
+        "layout": {
+          "sticky": "ew",
+          "padx": 5,
+          "pady": 5
+        }
+      }
+    }
+  }
+}

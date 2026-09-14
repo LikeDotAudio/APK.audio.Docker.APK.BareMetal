@@ -15,7 +15,7 @@ rumqttc = "0.24"
 # A clock identity is a MAC with FF:FE inserted, so the OUI in it names the
 # manufacturer. Non-blocking by contract — see the crate docs; this agent
 # resolves from a capture thread.
-apkaudio-maclookup = { path = "../../../../PROTOCOL:server:Stack/Protocol-MacLookup" }
+apkaudio-maclookup = { path = "../PLUGIN:protocol:MAC_LOOKUP" }
 
 parking_lot = { version = "0.12", optional = true }
 pyo3 = { version = "0.21.2", optional = true }

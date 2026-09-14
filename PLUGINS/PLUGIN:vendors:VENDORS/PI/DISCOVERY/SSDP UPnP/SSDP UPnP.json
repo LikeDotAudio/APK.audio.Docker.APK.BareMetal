@@ -1,0 +1,80 @@
+{
+  "SSDP_UPnP": {
+    "type": "OcaBin",
+    "description": {
+      "En": "📺 Consumer and AV devices that announce over SSDP."
+    },
+    "implements": null,
+    "behavior": {
+      "overflow_ns": "auto"
+    },
+    "blocks": {
+      "Identity": {
+        "type": "OcaBlock",
+        "description": {
+          "En": "SSDP UPnP — identity and binding"
+        },
+        "layout_columns": 2,
+        "fields": {
+          "identity": {
+            "type": "_Label",
+            "domain": {
+              "units": null
+            },
+            "label": {
+              "En": "📺 SSDP UPnP"
+            },
+            "AES70": "OcaStringSensor"
+          },
+          "purpose": {
+            "type": "_Label",
+            "domain": {
+              "units": null
+            },
+            "label": {
+              "En": "Consumer and AV devices that announce over SSDP."
+            },
+            "AES70": "OcaStringSensor"
+          },
+          "interface": {
+            "type": "_ValueBox",
+            "id": "SSDP_UPnP_iface",
+            "lbl": "UDP/1900"
+          },
+          "topic": {
+            "type": "_ValueBox",
+            "id": "SSDP_UPnP_topic",
+            "lbl": "APK.audio/System/BareMetal/PI/{host}/discovery/ssdp_upnp"
+          }
+        }
+      },
+      "Telemetry": {
+        "type": "OcaTable",
+        "description": "SSDP UPnP — live telemetry",
+        "topic": "APK.audio/System/BareMetal/PI/{host}/discovery/ssdp_upnp",
+        "headers": [
+          "node",
+          "key",
+          "value",
+          "unit",
+          "quality",
+          "last_seen"
+        ],
+        "read_cvs": true,
+        "write_cvs": false,
+        "Add_Row": false,
+        "Delete_Row": false,
+        "Undo": false,
+        "height": 8,
+        "Sort": true,
+        "data": {},
+        "notes": "Consumer and AV devices that announce over SSDP.",
+        "layout": {
+          "sticky": "ew",
+          "padx": 5,
+          "pady": 5
+        }
+      }
+    }
+  }
+}

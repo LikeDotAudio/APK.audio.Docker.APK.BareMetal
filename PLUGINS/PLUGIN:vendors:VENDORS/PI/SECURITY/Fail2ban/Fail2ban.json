@@ -1,0 +1,80 @@
+{
+  "Fail2ban": {
+    "type": "OcaBin",
+    "description": {
+      "En": "🚫 Rate-limit and ban brute force against SSH and the API."
+    },
+    "implements": null,
+    "behavior": {
+      "overflow_ns": "auto"
+    },
+    "blocks": {
+      "Identity": {
+        "type": "OcaBlock",
+        "description": {
+          "En": "Fail2ban — identity and binding"
+        },
+        "layout_columns": 2,
+        "fields": {
+          "identity": {
+            "type": "_Label",
+            "domain": {
+              "units": null
+            },
+            "label": {
+              "En": "🚫 Fail2ban"
+            },
+            "AES70": "OcaStringSensor"
+          },
+          "purpose": {
+            "type": "_Label",
+            "domain": {
+              "units": null
+            },
+            "label": {
+              "En": "Rate-limit and ban brute force against SSH and the API."
+            },
+            "AES70": "OcaStringSensor"
+          },
+          "interface": {
+            "type": "_ValueBox",
+            "id": "Fail2ban_iface",
+            "lbl": "fail2ban jails"
+          },
+          "topic": {
+            "type": "_ValueBox",
+            "id": "Fail2ban_topic",
+            "lbl": "APK.audio/System/BareMetal/PI/{host}/security/fail2ban"
+          }
+        }
+      },
+      "Telemetry": {
+        "type": "OcaTable",
+        "description": "Fail2ban — live telemetry",
+        "topic": "APK.audio/System/BareMetal/PI/{host}/security/fail2ban",
+        "headers": [
+          "node",
+          "key",
+          "value",
+          "unit",
+          "quality",
+          "last_seen"
+        ],
+        "read_cvs": true,
+        "write_cvs": false,
+        "Add_Row": false,
+        "Delete_Row": false,
+        "Undo": false,
+        "height": 8,
+        "Sort": true,
+        "data": {},
+        "notes": "Rate-limit and ban brute force against SSH and the API.",
+        "layout": {
+          "sticky": "ew",
+          "padx": 5,
+          "pady": 5
+        }
+      }
+    }
+  }
+}

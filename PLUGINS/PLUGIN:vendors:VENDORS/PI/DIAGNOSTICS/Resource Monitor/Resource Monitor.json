@@ -1,0 +1,80 @@
+{
+  "Resource_Monitor": {
+    "type": "OcaBin",
+    "description": {
+      "En": "📊 CPU, memory, disk, and IO pressure, published like any other telemetry."
+    },
+    "implements": null,
+    "behavior": {
+      "overflow_ns": "auto"
+    },
+    "blocks": {
+      "Identity": {
+        "type": "OcaBlock",
+        "description": {
+          "En": "Resource Monitor — identity and binding"
+        },
+        "layout_columns": 2,
+        "fields": {
+          "identity": {
+            "type": "_Label",
+            "domain": {
+              "units": null
+            },
+            "label": {
+              "En": "📊 Resource Monitor"
+            },
+            "AES70": "OcaStringSensor"
+          },
+          "purpose": {
+            "type": "_Label",
+            "domain": {
+              "units": null
+            },
+            "label": {
+              "En": "CPU, memory, disk, and IO pressure, published like any other telemetry."
+            },
+            "AES70": "OcaStringSensor"
+          },
+          "interface": {
+            "type": "_ValueBox",
+            "id": "Resource_Monitor_iface",
+            "lbl": "psutil, /proc/pressure"
+          },
+          "topic": {
+            "type": "_ValueBox",
+            "id": "Resource_Monitor_topic",
+            "lbl": "APK.audio/System/BareMetal/PI/{host}/diagnostics/resource_monitor"
+          }
+        }
+      },
+      "Telemetry": {
+        "type": "OcaTable",
+        "description": "Resource Monitor — live telemetry",
+        "topic": "APK.audio/System/BareMetal/PI/{host}/diagnostics/resource_monitor",
+        "headers": [
+          "node",
+          "key",
+          "value",
+          "unit",
+          "quality",
+          "last_seen"
+        ],
+        "read_cvs": true,
+        "write_cvs": false,
+        "Add_Row": false,
+        "Delete_Row": false,
+        "Undo": false,
+        "height": 8,
+        "Sort": true,
+        "data": {},
+        "notes": "CPU, memory, disk, and IO pressure, published like any other telemetry.",
+        "layout": {
+          "sticky": "ew",
+          "padx": 5,
+          "pady": 5
+        }
+      }
+    }
+  }
+}

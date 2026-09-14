@@ -1,0 +1,80 @@
+{
+  "Header_Pinout": {
+    "type": "OcaBin",
+    "description": {
+      "En": "📌 The authoritative per-host pin map, including what the HATs have already claimed."
+    },
+    "implements": null,
+    "behavior": {
+      "overflow_ns": "auto"
+    },
+    "blocks": {
+      "Identity": {
+        "type": "OcaBlock",
+        "description": {
+          "En": "Header Pinout — identity and binding"
+        },
+        "layout_columns": 2,
+        "fields": {
+          "identity": {
+            "type": "_Label",
+            "domain": {
+              "units": null
+            },
+            "label": {
+              "En": "📌 Header Pinout"
+            },
+            "AES70": "OcaStringSensor"
+          },
+          "purpose": {
+            "type": "_Label",
+            "domain": {
+              "units": null
+            },
+            "label": {
+              "En": "The authoritative per-host pin map, including what the HATs have already claimed."
+            },
+            "AES70": "OcaStringSensor"
+          },
+          "interface": {
+            "type": "_ValueBox",
+            "id": "Header_Pinout_iface",
+            "lbl": "BCM numbering table"
+          },
+          "topic": {
+            "type": "_ValueBox",
+            "id": "Header_Pinout_topic",
+            "lbl": "APK.audio/System/BareMetal/PI/{host}/gpio/header_pinout"
+          }
+        }
+      },
+      "Telemetry": {
+        "type": "OcaTable",
+        "description": "Header Pinout — live telemetry",
+        "topic": "APK.audio/System/BareMetal/PI/{host}/gpio/header_pinout",
+        "headers": [
+          "node",
+          "key",
+          "value",
+          "unit",
+          "quality",
+          "last_seen"
+        ],
+        "read_cvs": true,
+        "write_cvs": false,
+        "Add_Row": false,
+        "Delete_Row": false,
+        "Undo": false,
+        "height": 8,
+        "Sort": true,
+        "data": {},
+        "notes": "The authoritative per-host pin map, including what the HATs have already claimed.",
+        "layout": {
+          "sticky": "ew",
+          "padx": 5,
+          "pady": 5
+        }
+      }
+    }
+  }
+}

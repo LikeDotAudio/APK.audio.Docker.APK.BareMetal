@@ -1,0 +1,80 @@
+{
+  "Audit_Log": {
+    "type": "OcaBin",
+    "description": {
+      "En": "📔 Who logged in, what changed, what was commanded — append-only and shipped off-host."
+    },
+    "implements": null,
+    "behavior": {
+      "overflow_ns": "auto"
+    },
+    "blocks": {
+      "Identity": {
+        "type": "OcaBlock",
+        "description": {
+          "En": "Audit Log — identity and binding"
+        },
+        "layout_columns": 2,
+        "fields": {
+          "identity": {
+            "type": "_Label",
+            "domain": {
+              "units": null
+            },
+            "label": {
+              "En": "📔 Audit Log"
+            },
+            "AES70": "OcaStringSensor"
+          },
+          "purpose": {
+            "type": "_Label",
+            "domain": {
+              "units": null
+            },
+            "label": {
+              "En": "Who logged in, what changed, what was commanded — append-only and shipped off-host."
+            },
+            "AES70": "OcaStringSensor"
+          },
+          "interface": {
+            "type": "_ValueBox",
+            "id": "Audit_Log_iface",
+            "lbl": "auditd + remote syslog"
+          },
+          "topic": {
+            "type": "_ValueBox",
+            "id": "Audit_Log_topic",
+            "lbl": "APK.audio/System/BareMetal/PI/{host}/security/audit_log"
+          }
+        }
+      },
+      "Telemetry": {
+        "type": "OcaTable",
+        "description": "Audit Log — live telemetry",
+        "topic": "APK.audio/System/BareMetal/PI/{host}/security/audit_log",
+        "headers": [
+          "node",
+          "key",
+          "value",
+          "unit",
+          "quality",
+          "last_seen"
+        ],
+        "read_cvs": true,
+        "write_cvs": false,
+        "Add_Row": false,
+        "Delete_Row": false,
+        "Undo": false,
+        "height": 8,
+        "Sort": true,
+        "data": {},
+        "notes": "Who logged in, what changed, what was commanded — append-only and shipped off-host.",
+        "layout": {
+          "sticky": "ew",
+          "padx": 5,
+          "pady": 5
+        }
+      }
+    }
+  }
+}

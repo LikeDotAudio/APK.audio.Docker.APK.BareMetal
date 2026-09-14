@@ -1,0 +1,79 @@
+{
+  "ORCHESTRATOR_LINK": {
+    "type": "OcaBin",
+    "description": {
+      "En": "🧠 The seam between this host and the APK.audio kernel upstream."
+    },
+    "behavior": {
+      "overflow_ns": "auto"
+    },
+    "blocks": {
+      "Identity": {
+        "type": "OcaBlock",
+        "description": {
+          "En": "ORCHESTRATOR LINK — identity and binding"
+        },
+        "layout_columns": 2,
+        "fields": {
+          "identity": {
+            "type": "_Label",
+            "domain": {
+              "units": null
+            },
+            "label": {
+              "En": "🧠 ORCHESTRATOR LINK"
+            },
+            "AES70": "OcaStringSensor"
+          },
+          "purpose": {
+            "type": "_Label",
+            "domain": {
+              "units": null
+            },
+            "label": {
+              "En": "The seam between this host and the APK.audio kernel upstream."
+            },
+            "AES70": "OcaStringSensor"
+          },
+          "interface": {
+            "type": "_ValueBox",
+            "id": "ORCHESTRATOR_LINK_iface",
+            "lbl": "IPC + MQTT"
+          },
+          "topic": {
+            "type": "_ValueBox",
+            "id": "ORCHESTRATOR_LINK_topic",
+            "lbl": "APK.audio/System/BareMetal/PI/{host}/orchestrator_link"
+          }
+        }
+      },
+      "Telemetry": {
+        "type": "OcaTable",
+        "description": "ORCHESTRATOR LINK — live telemetry",
+        "topic": "APK.audio/System/BareMetal/PI/{host}/orchestrator_link",
+        "headers": [
+          "node",
+          "key",
+          "value",
+          "unit",
+          "quality",
+          "last_seen"
+        ],
+        "read_cvs": true,
+        "write_cvs": false,
+        "Add_Row": false,
+        "Delete_Row": false,
+        "Undo": false,
+        "height": 8,
+        "Sort": true,
+        "data": {},
+        "notes": "The seam between this host and the APK.audio kernel upstream.",
+        "layout": {
+          "sticky": "ew",
+          "padx": 5,
+          "pady": 5
+        }
+      }
+    }
+  }
+}

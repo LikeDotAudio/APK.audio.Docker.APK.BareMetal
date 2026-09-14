@@ -1,0 +1,80 @@
+{
+  "Ring_Recorder": {
+    "type": "OcaBin",
+    "description": {
+      "En": "🔄 Fixed-footprint continuous capture of audio, packets, or metrics."
+    },
+    "implements": null,
+    "behavior": {
+      "overflow_ns": "auto"
+    },
+    "blocks": {
+      "Identity": {
+        "type": "OcaBlock",
+        "description": {
+          "En": "Ring Recorder — identity and binding"
+        },
+        "layout_columns": 2,
+        "fields": {
+          "identity": {
+            "type": "_Label",
+            "domain": {
+              "units": null
+            },
+            "label": {
+              "En": "🔄 Ring Recorder"
+            },
+            "AES70": "OcaStringSensor"
+          },
+          "purpose": {
+            "type": "_Label",
+            "domain": {
+              "units": null
+            },
+            "label": {
+              "En": "Fixed-footprint continuous capture of audio, packets, or metrics."
+            },
+            "AES70": "OcaStringSensor"
+          },
+          "interface": {
+            "type": "_ValueBox",
+            "id": "Ring_Recorder_iface",
+            "lbl": "Rotating segment files"
+          },
+          "topic": {
+            "type": "_ValueBox",
+            "id": "Ring_Recorder_topic",
+            "lbl": "APK.audio/System/BareMetal/PI/{host}/storage/ring_recorder"
+          }
+        }
+      },
+      "Telemetry": {
+        "type": "OcaTable",
+        "description": "Ring Recorder — live telemetry",
+        "topic": "APK.audio/System/BareMetal/PI/{host}/storage/ring_recorder",
+        "headers": [
+          "node",
+          "key",
+          "value",
+          "unit",
+          "quality",
+          "last_seen"
+        ],
+        "read_cvs": true,
+        "write_cvs": false,
+        "Add_Row": false,
+        "Delete_Row": false,
+        "Undo": false,
+        "height": 8,
+        "Sort": true,
+        "data": {},
+        "notes": "Fixed-footprint continuous capture of audio, packets, or metrics.",
+        "layout": {
+          "sticky": "ew",
+          "padx": 5,
+          "pady": 5
+        }
+      }
+    }
+  }
+}

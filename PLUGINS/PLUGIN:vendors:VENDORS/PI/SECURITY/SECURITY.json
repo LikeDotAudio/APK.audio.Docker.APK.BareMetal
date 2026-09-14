@@ -1,0 +1,79 @@
+{
+  "SECURITY": {
+    "type": "OcaBin",
+    "description": {
+      "En": "🔐 A Pi in a rack with a relay board is physical access wearing a network stack."
+    },
+    "behavior": {
+      "overflow_ns": "auto"
+    },
+    "blocks": {
+      "Identity": {
+        "type": "OcaBlock",
+        "description": {
+          "En": "SECURITY — identity and binding"
+        },
+        "layout_columns": 2,
+        "fields": {
+          "identity": {
+            "type": "_Label",
+            "domain": {
+              "units": null
+            },
+            "label": {
+              "En": "🔐 SECURITY"
+            },
+            "AES70": "OcaStringSensor"
+          },
+          "purpose": {
+            "type": "_Label",
+            "domain": {
+              "units": null
+            },
+            "label": {
+              "En": "A Pi in a rack with a relay board is physical access wearing a network stack."
+            },
+            "AES70": "OcaStringSensor"
+          },
+          "interface": {
+            "type": "_ValueBox",
+            "id": "SECURITY_iface",
+            "lbl": "Hardening"
+          },
+          "topic": {
+            "type": "_ValueBox",
+            "id": "SECURITY_topic",
+            "lbl": "APK.audio/System/BareMetal/PI/{host}/security"
+          }
+        }
+      },
+      "Telemetry": {
+        "type": "OcaTable",
+        "description": "SECURITY — live telemetry",
+        "topic": "APK.audio/System/BareMetal/PI/{host}/security",
+        "headers": [
+          "node",
+          "key",
+          "value",
+          "unit",
+          "quality",
+          "last_seen"
+        ],
+        "read_cvs": true,
+        "write_cvs": false,
+        "Add_Row": false,
+        "Delete_Row": false,
+        "Undo": false,
+        "height": 8,
+        "Sort": true,
+        "data": {},
+        "notes": "A Pi in a rack with a relay board is physical access wearing a network stack.",
+        "layout": {
+          "sticky": "ew",
+          "padx": 5,
+          "pady": 5
+        }
+      }
+    }
+  }
+}

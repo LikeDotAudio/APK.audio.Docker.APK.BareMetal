@@ -1,0 +1,294 @@
+{
+  "printers_Console": {
+    "type": "OcaBin",
+    "id": "50.100.26.1",
+    "geometry": {
+      "anchor": "NSEW"
+    },
+    "behavior": {
+      "overflow_ns": "auto",
+      "overflow_ew": "auto",
+      "fluid_ew": true
+    },
+    "description": {
+      "En": "Printer — ${model}",
+      "Fr": "Printer — ${model}",
+      "De": "Printer — ${model}",
+      "Es": "Printer — ${model}"
+    },
+    "blocks": {
+      "Identity": {
+        "type": "OcaBlock",
+        "description": {
+          "En": "Printer",
+          "Fr": "Identité",
+          "De": "Identität",
+          "Es": "Identidad",
+          "show_label": true
+        },
+        "layout_columns": 2,
+        "layout": {
+          "pady": 4,
+          "sticky": "nsew"
+        },
+        "fields": {
+          "printer": {
+            "type": "_TextInput",
+            "label": {
+              "En": "Printer",
+              "Fr": "Printer",
+              "De": "Printer",
+              "Es": "Printer"
+            },
+            "value_default": "---",
+            "device_state": "printer",
+            "read_only": true,
+            "layout": {
+              "width": "100%",
+              "font": 13
+            }
+          },
+          "manufacturer": {
+            "type": "_TextInput",
+            "label": {
+              "En": "Manufacturer",
+              "Fr": "Manufacturer",
+              "De": "Manufacturer",
+              "Es": "Manufacturer"
+            },
+            "value_default": "---",
+            "device_state": "manufacturer",
+            "read_only": true,
+            "layout": {
+              "width": "100%",
+              "font": 13
+            }
+          },
+          "vendor": {
+            "type": "_TextInput",
+            "label": {
+              "En": "Vendor",
+              "Fr": "Vendor",
+              "De": "Vendor",
+              "Es": "Vendor"
+            },
+            "value_default": "---",
+            "device_state": "vendor",
+            "read_only": true,
+            "layout": {
+              "width": "100%",
+              "font": 13
+            }
+          },
+          "model": {
+            "type": "_TextInput",
+            "label": {
+              "En": "Model",
+              "Fr": "Model",
+              "De": "Model",
+              "Es": "Model"
+            },
+            "value_default": "---",
+            "device_state": "model",
+            "read_only": true,
+            "layout": {
+              "width": "100%",
+              "font": 13
+            }
+          },
+          "color": {
+            "type": "_TextInput",
+            "label": {
+              "En": "Colour",
+              "Fr": "Colour",
+              "De": "Colour",
+              "Es": "Colour"
+            },
+            "value_default": "---",
+            "device_state": "color",
+            "read_only": true,
+            "layout": {
+              "width": "100%",
+              "font": 13
+            }
+          },
+          "duplex": {
+            "type": "_TextInput",
+            "label": {
+              "En": "Duplex",
+              "Fr": "Duplex",
+              "De": "Duplex",
+              "Es": "Duplex"
+            },
+            "value_default": "---",
+            "device_state": "duplex",
+            "read_only": true,
+            "layout": {
+              "width": "100%",
+              "font": 13
+            }
+          },
+          "scan": {
+            "type": "_TextInput",
+            "label": {
+              "En": "Scan",
+              "Fr": "Scan",
+              "De": "Scan",
+              "Es": "Scan"
+            },
+            "value_default": "---",
+            "device_state": "scan",
+            "read_only": true,
+            "layout": {
+              "width": "100%",
+              "font": 13
+            }
+          },
+          "fax": {
+            "type": "_TextInput",
+            "label": {
+              "En": "Fax",
+              "Fr": "Fax",
+              "De": "Fax",
+              "Es": "Fax"
+            },
+            "value_default": "---",
+            "device_state": "fax",
+            "read_only": true,
+            "layout": {
+              "width": "100%",
+              "font": 13
+            }
+          },
+          "paper_max": {
+            "type": "_TextInput",
+            "label": {
+              "En": "Max paper",
+              "Fr": "Max paper",
+              "De": "Max paper",
+              "Es": "Max paper"
+            },
+            "value_default": "---",
+            "device_state": "paper_max",
+            "read_only": true,
+            "layout": {
+              "width": "100%",
+              "font": 13
+            }
+          },
+          "transports": {
+            "type": "_TextInput",
+            "label": {
+              "En": "Transports",
+              "Fr": "Transports",
+              "De": "Transports",
+              "Es": "Transports"
+            },
+            "value_default": "---",
+            "device_state": "transports",
+            "read_only": true,
+            "layout": {
+              "width": "100%",
+              "font": 13
+            }
+          },
+          "languages": {
+            "type": "_TextInput",
+            "label": {
+              "En": "Languages",
+              "Fr": "Languages",
+              "De": "Languages",
+              "Es": "Languages"
+            },
+            "value_default": "---",
+            "device_state": "languages",
+            "read_only": true,
+            "layout": {
+              "width": "100%",
+              "font": 13
+            }
+          },
+          "addresses": {
+            "type": "_TextInput",
+            "label": {
+              "En": "Address",
+              "Fr": "Address",
+              "De": "Address",
+              "Es": "Address"
+            },
+            "value_default": "---",
+            "device_state": "addresses",
+            "read_only": true,
+            "layout": {
+              "width": "100%",
+              "font": 13
+            }
+          },
+          "admin_url": {
+            "type": "_TextInput",
+            "label": {
+              "En": "Admin URL",
+              "Fr": "Admin URL",
+              "De": "Admin URL",
+              "Es": "Admin URL"
+            },
+            "value_default": "---",
+            "device_state": "admin_url",
+            "read_only": true,
+            "layout": {
+              "width": "100%",
+              "font": 13
+            }
+          },
+          "uuid": {
+            "type": "_TextInput",
+            "label": {
+              "En": "UUID",
+              "Fr": "UUID",
+              "De": "UUID",
+              "Es": "UUID"
+            },
+            "value_default": "---",
+            "device_state": "uuid",
+            "read_only": true,
+            "layout": {
+              "width": "100%",
+              "font": 13
+            }
+          },
+          "status": {
+            "type": "_SmartLight",
+            "label": {
+              "En": "Status",
+              "Fr": "Status",
+              "De": "Status",
+              "Es": "Status"
+            },
+            "value_default": "unknown",
+            "device_state": "status",
+            "notes": "A state, not a string: contracts/tokens/state.json decides the colour a _SmartLight draws. Every other field on this panel is a read-only _TextInput because a string is all it is.",
+            "layout": {
+              "width": "100%"
+            }
+          },
+          "last_seen": {
+            "type": "_TextInput",
+            "label": {
+              "En": "Last seen",
+              "Fr": "Last seen",
+              "De": "Last seen",
+              "Es": "Last seen"
+            },
+            "value_default": "---",
+            "device_state": "last_seen",
+            "read_only": true,
+            "layout": {
+              "width": "100%",
+              "font": 13
+            }
+          }
+        }
+      }
+    }
+  }
+}

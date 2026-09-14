@@ -1,0 +1,80 @@
+{
+  "Switch": {
+    "type": "OcaBin",
+    "description": {
+      "En": "🔀 A managed switch on the far end of a cable — ports, VLANs, PoE, neighbours."
+    },
+    "implements": null,
+    "behavior": {
+      "overflow_ns": "auto"
+    },
+    "blocks": {
+      "Identity": {
+        "type": "OcaBlock",
+        "description": {
+          "En": "Switch — identity and binding"
+        },
+        "layout_columns": 2,
+        "fields": {
+          "identity": {
+            "type": "_Label",
+            "domain": {
+              "units": null
+            },
+            "label": {
+              "En": "🔀 Switch"
+            },
+            "AES70": "OcaStringSensor"
+          },
+          "purpose": {
+            "type": "_Label",
+            "domain": {
+              "units": null
+            },
+            "label": {
+              "En": "A managed switch on the far end of a cable — ports, VLANs, PoE, neighbours."
+            },
+            "AES70": "OcaStringSensor"
+          },
+          "interface": {
+            "type": "_ValueBox",
+            "id": "Switch_iface",
+            "lbl": "Ethernet, one per cabled interface"
+          },
+          "topic": {
+            "type": "_ValueBox",
+            "id": "Switch_topic",
+            "lbl": "APK.audio/System/BareMetal/NETWORK/{node}/switch"
+          }
+        }
+      },
+      "Telemetry": {
+        "type": "OcaTable",
+        "description": "Switch — live telemetry",
+        "topic": "APK.audio/System/BareMetal/NETWORK/{node}/switch",
+        "headers": [
+          "node",
+          "key",
+          "value",
+          "unit",
+          "quality",
+          "last_seen"
+        ],
+        "read_cvs": true,
+        "write_cvs": false,
+        "Add_Row": false,
+        "Delete_Row": false,
+        "Undo": false,
+        "height": 8,
+        "Sort": true,
+        "data": {},
+        "notes": "A managed switch on the far end of a cable — ports, VLANs, PoE, neighbours.",
+        "layout": {
+          "sticky": "ew",
+          "padx": 5,
+          "pady": 5
+        }
+      }
+    }
+  }
+}

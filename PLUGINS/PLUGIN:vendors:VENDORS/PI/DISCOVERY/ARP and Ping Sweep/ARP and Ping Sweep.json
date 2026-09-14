@@ -1,0 +1,80 @@
+{
+  "ARP_and_Ping_Sweep": {
+    "type": "OcaBin",
+    "description": {
+      "En": "🗺️ Layer-2 truth: everything with an address, whether or not it wants to be found."
+    },
+    "implements": null,
+    "behavior": {
+      "overflow_ns": "auto"
+    },
+    "blocks": {
+      "Identity": {
+        "type": "OcaBlock",
+        "description": {
+          "En": "ARP and Ping Sweep — identity and binding"
+        },
+        "layout_columns": 2,
+        "fields": {
+          "identity": {
+            "type": "_Label",
+            "domain": {
+              "units": null
+            },
+            "label": {
+              "En": "🗺️ ARP and Ping Sweep"
+            },
+            "AES70": "OcaStringSensor"
+          },
+          "purpose": {
+            "type": "_Label",
+            "domain": {
+              "units": null
+            },
+            "label": {
+              "En": "Layer-2 truth: everything with an address, whether or not it wants to be found."
+            },
+            "AES70": "OcaStringSensor"
+          },
+          "interface": {
+            "type": "_ValueBox",
+            "id": "ARP_and_Ping_Sweep_iface",
+            "lbl": "ping, ip neigh, /proc/net/arp"
+          },
+          "topic": {
+            "type": "_ValueBox",
+            "id": "ARP_and_Ping_Sweep_topic",
+            "lbl": "APK.audio/System/BareMetal/PI/{host}/discovery/arp_and_ping_sweep"
+          }
+        }
+      },
+      "Telemetry": {
+        "type": "OcaTable",
+        "description": "ARP and Ping Sweep — live telemetry",
+        "topic": "APK.audio/System/BareMetal/PI/{host}/discovery/arp_and_ping_sweep",
+        "headers": [
+          "node",
+          "key",
+          "value",
+          "unit",
+          "quality",
+          "last_seen"
+        ],
+        "read_cvs": true,
+        "write_cvs": false,
+        "Add_Row": false,
+        "Delete_Row": false,
+        "Undo": false,
+        "height": 8,
+        "Sort": true,
+        "data": {},
+        "notes": "Layer-2 truth: everything with an address, whether or not it wants to be found.",
+        "layout": {
+          "sticky": "ew",
+          "padx": 5,
+          "pady": 5
+        }
+      }
+    }
+  }
+}

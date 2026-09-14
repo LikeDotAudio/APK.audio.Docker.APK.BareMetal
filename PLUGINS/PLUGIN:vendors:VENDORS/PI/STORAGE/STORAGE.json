@@ -1,0 +1,79 @@
+{
+  "STORAGE": {
+    "type": "OcaBin",
+    "description": {
+      "En": "💽 Bytes that outlive the process."
+    },
+    "behavior": {
+      "overflow_ns": "auto"
+    },
+    "blocks": {
+      "Identity": {
+        "type": "OcaBlock",
+        "description": {
+          "En": "STORAGE — identity and binding"
+        },
+        "layout_columns": 2,
+        "fields": {
+          "identity": {
+            "type": "_Label",
+            "domain": {
+              "units": null
+            },
+            "label": {
+              "En": "💽 STORAGE"
+            },
+            "AES70": "OcaStringSensor"
+          },
+          "purpose": {
+            "type": "_Label",
+            "domain": {
+              "units": null
+            },
+            "label": {
+              "En": "Bytes that outlive the process."
+            },
+            "AES70": "OcaStringSensor"
+          },
+          "interface": {
+            "type": "_ValueBox",
+            "id": "STORAGE_iface",
+            "lbl": "SD / SSD / NAS"
+          },
+          "topic": {
+            "type": "_ValueBox",
+            "id": "STORAGE_topic",
+            "lbl": "APK.audio/System/BareMetal/PI/{host}/storage"
+          }
+        }
+      },
+      "Telemetry": {
+        "type": "OcaTable",
+        "description": "STORAGE — live telemetry",
+        "topic": "APK.audio/System/BareMetal/PI/{host}/storage",
+        "headers": [
+          "node",
+          "key",
+          "value",
+          "unit",
+          "quality",
+          "last_seen"
+        ],
+        "read_cvs": true,
+        "write_cvs": false,
+        "Add_Row": false,
+        "Delete_Row": false,
+        "Undo": false,
+        "height": 8,
+        "Sort": true,
+        "data": {},
+        "notes": "Bytes that outlive the process.",
+        "layout": {
+          "sticky": "ew",
+          "padx": 5,
+          "pady": 5
+        }
+      }
+    }
+  }
+}

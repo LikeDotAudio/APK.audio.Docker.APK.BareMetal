@@ -1,0 +1,80 @@
+{
+  "Temperature_and_Throttle": {
+    "type": "OcaBin",
+    "description": {
+      "En": "🌡️ SoC temperature, throttle flags, and undervoltage events — the Pi's three classic lies."
+    },
+    "implements": null,
+    "behavior": {
+      "overflow_ns": "auto"
+    },
+    "blocks": {
+      "Identity": {
+        "type": "OcaBlock",
+        "description": {
+          "En": "Temperature and Throttle — identity and binding"
+        },
+        "layout_columns": 2,
+        "fields": {
+          "identity": {
+            "type": "_Label",
+            "domain": {
+              "units": null
+            },
+            "label": {
+              "En": "🌡️ Temperature and Throttle"
+            },
+            "AES70": "OcaStringSensor"
+          },
+          "purpose": {
+            "type": "_Label",
+            "domain": {
+              "units": null
+            },
+            "label": {
+              "En": "SoC temperature, throttle flags, and undervoltage events — the Pi's three classic lies."
+            },
+            "AES70": "OcaStringSensor"
+          },
+          "interface": {
+            "type": "_ValueBox",
+            "id": "Temperature_and_Throttle_iface",
+            "lbl": "vcgencmd get_throttled"
+          },
+          "topic": {
+            "type": "_ValueBox",
+            "id": "Temperature_and_Throttle_topic",
+            "lbl": "APK.audio/System/BareMetal/PI/{host}/diagnostics/temperature_and_throttle"
+          }
+        }
+      },
+      "Telemetry": {
+        "type": "OcaTable",
+        "description": "Temperature and Throttle — live telemetry",
+        "topic": "APK.audio/System/BareMetal/PI/{host}/diagnostics/temperature_and_throttle",
+        "headers": [
+          "node",
+          "key",
+          "value",
+          "unit",
+          "quality",
+          "last_seen"
+        ],
+        "read_cvs": true,
+        "write_cvs": false,
+        "Add_Row": false,
+        "Delete_Row": false,
+        "Undo": false,
+        "height": 8,
+        "Sort": true,
+        "data": {},
+        "notes": "SoC temperature, throttle flags, and undervoltage events — the Pi's three classic lies.",
+        "layout": {
+          "sticky": "ew",
+          "padx": 5,
+          "pady": 5
+        }
+      }
+    }
+  }
+}

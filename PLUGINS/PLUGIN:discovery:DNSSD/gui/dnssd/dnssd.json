@@ -1,0 +1,182 @@
+{
+  "dnssd_Console": {
+    "type": "OcaBin",
+    "id": "50.100.28.1",
+    "geometry": {
+      "anchor": "NSEW"
+    },
+    "behavior": {
+      "overflow_ns": "auto",
+      "overflow_ew": "auto",
+      "fluid_ew": true
+    },
+    "description": {
+      "En": "DNS-SD service — ${model}",
+      "Fr": "DNS-SD service — ${model}",
+      "De": "DNS-SD service — ${model}",
+      "Es": "DNS-SD service — ${model}"
+    },
+    "blocks": {
+      "Identity": {
+        "type": "OcaBlock",
+        "description": {
+          "En": "DNS-SD service",
+          "Fr": "Identité",
+          "De": "Identität",
+          "Es": "Identidad",
+          "show_label": true
+        },
+        "layout_columns": 2,
+        "layout": {
+          "pady": 4,
+          "sticky": "nsew"
+        },
+        "fields": {
+          "instance": {
+            "type": "_TextInput",
+            "label": {
+              "En": "Instance",
+              "Fr": "Instance",
+              "De": "Instance",
+              "Es": "Instance"
+            },
+            "value_default": "---",
+            "device_state": "instance",
+            "read_only": true,
+            "layout": {
+              "width": "100%",
+              "font": 13
+            }
+          },
+          "service_type": {
+            "type": "_TextInput",
+            "label": {
+              "En": "Service type",
+              "Fr": "Service type",
+              "De": "Service type",
+              "Es": "Service type"
+            },
+            "value_default": "---",
+            "device_state": "service_type",
+            "read_only": true,
+            "layout": {
+              "width": "100%",
+              "font": 13
+            }
+          },
+          "vendor": {
+            "type": "_TextInput",
+            "label": {
+              "En": "Vendor",
+              "Fr": "Vendor",
+              "De": "Vendor",
+              "Es": "Vendor"
+            },
+            "value_default": "---",
+            "device_state": "vendor",
+            "read_only": true,
+            "layout": {
+              "width": "100%",
+              "font": 13
+            }
+          },
+          "hostname": {
+            "type": "_TextInput",
+            "label": {
+              "En": "Hostname",
+              "Fr": "Hostname",
+              "De": "Hostname",
+              "Es": "Hostname"
+            },
+            "value_default": "---",
+            "device_state": "hostname",
+            "read_only": true,
+            "layout": {
+              "width": "100%",
+              "font": 13
+            }
+          },
+          "addresses": {
+            "type": "_TextInput",
+            "label": {
+              "En": "Address",
+              "Fr": "Address",
+              "De": "Address",
+              "Es": "Address"
+            },
+            "value_default": "---",
+            "device_state": "addresses",
+            "read_only": true,
+            "layout": {
+              "width": "100%",
+              "font": 13
+            }
+          },
+          "port": {
+            "type": "_TextInput",
+            "label": {
+              "En": "Port",
+              "Fr": "Port",
+              "De": "Port",
+              "Es": "Port"
+            },
+            "value_default": "---",
+            "device_state": "port",
+            "read_only": true,
+            "layout": {
+              "width": "100%",
+              "font": 13
+            }
+          },
+          "txt": {
+            "type": "_DataJsonTree",
+            "label": {
+              "En": "TXT",
+              "Fr": "TXT",
+              "De": "TXT",
+              "Es": "TXT"
+            },
+            "value_default": "{}",
+            "device_state": "txt",
+            "read_only": true,
+            "layout": {
+              "width": "100%",
+              "font": 13
+            }
+          },
+          "status": {
+            "type": "_SmartLight",
+            "label": {
+              "En": "Status",
+              "Fr": "Status",
+              "De": "Status",
+              "Es": "Status"
+            },
+            "value_default": "unknown",
+            "device_state": "status",
+            "notes": "A state, not a string: contracts/tokens/state.json decides the colour a _SmartLight draws. Every other field on this panel is a read-only _TextInput because a string is all it is.",
+            "layout": {
+              "width": "100%"
+            }
+          },
+          "last_seen": {
+            "type": "_TextInput",
+            "label": {
+              "En": "Last seen",
+              "Fr": "Last seen",
+              "De": "Last seen",
+              "Es": "Last seen"
+            },
+            "value_default": "---",
+            "device_state": "last_seen",
+            "read_only": true,
+            "layout": {
+              "width": "100%",
+              "font": 13
+            }
+          }
+        }
+      }
+    }
+  }
+}
