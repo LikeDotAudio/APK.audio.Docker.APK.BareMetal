@@ -54,6 +54,7 @@ COPY rust-toolchain.toml ./
 # JSON-array form because the tree contains directories with spaces; the shell
 # form splits on whitespace and reads those as several sources.
 COPY ["APK:DOCKERS/APK:BareMetal/SRC", "./APK:DOCKERS/APK:BareMetal/SRC"]
+COPY ["contracts", "./contracts"]
 
 # contracts/tokens rides along in the COPY above and must: tokens.rs compiles
 # the brand token in with include_str! rather than reading it at run time, so
