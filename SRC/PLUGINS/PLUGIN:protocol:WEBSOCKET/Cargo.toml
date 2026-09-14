@@ -1,8 +1,0 @@
-[package]
-workspace = "../.."
-name = "apkaudio-websocket"
-version = "0.1.0"
-edition.workspace = true
-
-[dependencies]
-apkaudio-contracts = { path = "../../contracts/rust" }

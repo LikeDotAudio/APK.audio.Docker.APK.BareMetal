@@ -1,0 +1,45 @@
+[submodule "SRC/PLUGINS/PLUGIN:protocol:MAC_LOOKUP"]
+	path = SRC/PLUGINS/PLUGIN:protocol:MAC_LOOKUP
+	url = https://github.com/LikeDotAudio/APK.plugin.protocol.MAC_LOOKUP.git
+[submodule "SRC/PLUGINS/PLUGIN:protocol:RS232"]
+	path = SRC/PLUGINS/PLUGIN:protocol:RS232
+	url = https://github.com/LikeDotAudio/APK.plugin.protocol.RS232.git
+[submodule "SRC/PLUGINS/PLUGIN:protocol:EMBER"]
+	path = SRC/PLUGINS/PLUGIN:protocol:EMBER
+	url = https://github.com/LikeDotAudio/APK.plugin.protocol.EMBER.git
+[submodule "SRC/PLUGINS/PLUGIN:protocol:MIDI"]
+	path = SRC/PLUGINS/PLUGIN:protocol:MIDI
+	url = https://github.com/LikeDotAudio/APK.plugin.protocol.MIDI.git
+[submodule "SRC/PLUGINS/PLUGIN:protocol:MQTT"]
+	path = SRC/PLUGINS/PLUGIN:protocol:MQTT
+	url = https://github.com/LikeDotAudio/APK.plugin.protocol.MQTT.git
+[submodule "SRC/PLUGINS/PLUGIN:protocol:NCP"]
+	path = SRC/PLUGINS/PLUGIN:protocol:NCP
+	url = https://github.com/LikeDotAudio/APK.plugin.protocol.NCP.git
+[submodule "SRC/PLUGINS/PLUGIN:protocol:NMOS"]
+	path = SRC/PLUGINS/PLUGIN:protocol:NMOS
+	url = https://github.com/LikeDotAudio/APK.plugin.protocol.NMOS.git
+[submodule "SRC/PLUGINS/PLUGIN:protocol:NMOS_CONTROL"]
+	path = SRC/PLUGINS/PLUGIN:protocol:NMOS_CONTROL
+	url = https://github.com/LikeDotAudio/APK.plugin.protocol.NMOS_CONTROL.git
+[submodule "SRC/PLUGINS/PLUGIN:protocol:OSC"]
+	path = SRC/PLUGINS/PLUGIN:protocol:OSC
+	url = https://github.com/LikeDotAudio/APK.plugin.protocol.OSC.git
+[submodule "SRC/PLUGINS/PLUGIN:protocol:REST"]
+	path = SRC/PLUGINS/PLUGIN:protocol:REST
+	url = https://github.com/LikeDotAudio/APK.plugin.protocol.REST.git
+[submodule "SRC/PLUGINS/PLUGIN:protocol:SMPTE2138"]
+	path = SRC/PLUGINS/PLUGIN:protocol:SMPTE2138
+	url = https://github.com/LikeDotAudio/APK.plugin.protocol.SMPTE2138.git
+[submodule "SRC/PLUGINS/PLUGIN:protocol:SNMP"]
+	path = SRC/PLUGINS/PLUGIN:protocol:SNMP
+	url = https://github.com/LikeDotAudio/APK.plugin.protocol.SNMP.git
+[submodule "SRC/PLUGINS/PLUGIN:protocol:SQL"]
+	path = SRC/PLUGINS/PLUGIN:protocol:SQL
+	url = https://github.com/LikeDotAudio/APK.plugin.protocol.SQL.git
+[submodule "SRC/PLUGINS/PLUGIN:protocol:VISA"]
+	path = SRC/PLUGINS/PLUGIN:protocol:VISA
+	url = https://github.com/LikeDotAudio/APK.plugin.protocol.VISA.git
+[submodule "SRC/PLUGINS/PLUGIN:protocol:WEBSOCKET"]
+	path = SRC/PLUGINS/PLUGIN:protocol:WEBSOCKET
+	url = https://github.com/LikeDotAudio/APK.plugin.protocol.WEBSOCKET.git
