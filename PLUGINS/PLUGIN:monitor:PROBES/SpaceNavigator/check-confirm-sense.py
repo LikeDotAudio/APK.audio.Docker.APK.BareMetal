@@ -37,7 +37,7 @@ NEEDS NO ROOT AND NO UDEV RULE where `/dev/uinput` is `crw-rw-rw-`. Where the
 node is absent -- a container without it -- this SKIPS LOUDLY and says why: a
 silent skip is how a gate that proves nothing reads green.
 
-    python3 "APK:DOCKERS/APK:BareMetal/SRC/Monitor Probes/SpaceNavigator/check-confirm-sense.py"
+    python3 "APK:PODS/APK:BareMetal/SRC/Monitor Probes/SpaceNavigator/check-confirm-sense.py"
 """
 
 import ast

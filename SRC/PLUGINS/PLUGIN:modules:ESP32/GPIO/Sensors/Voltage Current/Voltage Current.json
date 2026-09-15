@@ -4,7 +4,7 @@
     "description": {
       "En": "🔋 Per-rail power truth. Amps drawn is the earliest honest indicator that hardware is unhappy."
     },
-    "implements": "APK:DOCKERS/APK:BareMetal/SRC/firmware/ESP32_Beskar2d2/src/sensors/sensor_voltage_Current.cpp",
+    "implements": "APK:PODS/APK:BareMetal/SRC/firmware/ESP32_Beskar2d2/src/sensors/sensor_voltage_Current.cpp",
     "behavior": {
       "overflow_ns": "auto"
     },

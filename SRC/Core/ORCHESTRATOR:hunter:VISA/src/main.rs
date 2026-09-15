@@ -80,9 +80,18 @@ use axum::http::Method;
    not above them, and each one publishes what it finds to MQTT the moment it
    knows. The bus is the join. Nothing here waits for anything here. */
 
-/// The directory `APK:DOCKERS/` puts between the repository root and every tree
-/// filed under a stack.
+/// The directory `APK:DOCKERS/` puts between the root and every tree filed under
+/// a stack IN THE IMAGE: the build stage copies the node to
+/// `/src/APK:DOCKERS/APK:BareMetal/SRC` and stages `config.ini`s under
+/// `/app/APK:DOCKERS/APK:BareMetal` (see `Docker/Dockerfile`).
 pub(crate) const CONTAINER_SPLIT: &str = "APK:DOCKERS";
+
+/// The same split on a source checkout: every stack is reached through
+/// `<root>/APK:PODS/`.
+pub(crate) const CHECKOUT_SPLIT: &str = "APK:PODS";
+
+/// Both splits, checkout first.
+pub(crate) const SPLITS: [&str; 2] = [CHECKOUT_SPLIT, CONTAINER_SPLIT];
 
 /// And the half of a stack that holds its sources. Every stack was cut into
 /// `SRC/` and `Docker/` on 2026-09-10; this is the half every tree below lives
@@ -93,9 +102,10 @@ pub(crate) const STACK_SOURCE: &str = "SRC";
 /// serves, not a folder this crate happens to sit inside.
 const REPOSITORY_MARKER: &str = "APK:FrontEnd/Gui_Frames";
 
-/// `<root>/<tree>` if it is there, otherwise `<root>/APK:DOCKERS/<tree>` where
+/// `<root>/<tree>` if it is there, otherwise `<root>/<split>/<tree>` where
 /// the tree is itself a stack, otherwise the same tree one stack across —
-/// `<root>/APK:DOCKERS/<stack>/<tree>`.
+/// `<root>/<split>/<stack>/<tree>` — for each of `SPLITS` (`APK:PODS` on a
+/// checkout, `APK:DOCKERS` in the image).
 ///
 /// THE REORG PUT A DIRECTORY BETWEEN THE ROOT AND EVERY TREE THIS PROCESS READS.
 /// `APK:FrontEnd`, `APK:Libraries`, `APK:OS` and `APK:Softapps` were filed under
@@ -117,15 +127,19 @@ pub(crate) fn tree_in_root(root: &Path, tree: &str) -> Option<PathBuf> {
     if direct.is_dir() {
         return Some(direct);
     }
-    let mut stacks: Vec<PathBuf> = std::fs::read_dir(root.join(CONTAINER_SPLIT))
-        .ok()?
-        .flatten()
-        .map(|entry| entry.path())
-        .collect();
-    stacks.sort();
-    // A TREE MAY BE A STACK ITSELF -- `APK:BareMetal` is not filed inside a
-    // stack, it IS one -- so `/BareMetal` mounted a path no checkout has.
-    stacks.insert(0, root.join(CONTAINER_SPLIT));
+    let mut stacks: Vec<PathBuf> = Vec::new();
+    for split in SPLITS {
+        let Ok(entries) = std::fs::read_dir(root.join(split)) else { continue };
+        let mut found: Vec<PathBuf> = entries.flatten().map(|entry| entry.path()).collect();
+        found.sort();
+        // A TREE MAY BE A STACK ITSELF -- `APK:BareMetal` is not filed inside a
+        // stack, it IS one -- so `/BareMetal` mounted a path no checkout has.
+        stacks.push(root.join(split));
+        stacks.extend(found);
+    }
+    if stacks.is_empty() {
+        return None;
+    }
     // AND THEN THE SPLIT INSIDE THE STACK. On 2026-09-10 every stack was cut
     // into `<stack>/SRC/` and `<stack>/Docker/`, so the front end this walk is
     // looking for moved from `APK:DOCKERS/APK:audio:WebPortal/APK:FrontEnd` to
@@ -221,7 +235,7 @@ pub fn frontend_root(root: &Path) -> PathBuf {
 }
 
 /// The bench instrument library this process reads:
-/// `<root>/APK:DOCKERS/APK:BareMetal/SRC/Instruments:VISA` on a source checkout,
+/// `<root>/APK:PODS/APK:BareMetal/SRC/Instruments:VISA` on a source checkout,
 /// `<root>/Instruments` in the container.
 ///
 /// This tree holds the VISA bench and nothing else. It used to hold twelve
@@ -239,7 +253,7 @@ pub fn frontend_root(root: &Path) -> PathBuf {
 /// tab that is simply empty.
 pub fn library_root(root: &Path) -> PathBuf {
     [
-        "APK:DOCKERS/APK:BareMetal/SRC/Instruments:VISA",
+        "APK:PODS/APK:BareMetal/SRC/Instruments:VISA",
         "APK:BareMetal/Instruments:VISA",
         "Instruments:VISA",
         "Instruments",
@@ -251,7 +265,7 @@ pub fn library_root(root: &Path) -> PathBuf {
 
 /// The BareMetal tree, whose crates carry their own control surfaces.
 pub fn baremetal_root(root: &Path) -> PathBuf {
-    ["APK:DOCKERS/APK:BareMetal/SRC", "APK:BareMetal"]
+    ["APK:PODS/APK:BareMetal/SRC", "APK:BareMetal"]
         .into_iter()
         .find_map(|name| tree_in_root(root, name))
         .unwrap_or_else(|| root.join("APK:BareMetal"))

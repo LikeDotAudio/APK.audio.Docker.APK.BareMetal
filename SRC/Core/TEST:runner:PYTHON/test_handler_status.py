@@ -16,7 +16,7 @@
 # machine that has never run maturin, which is what makes them cheap enough to
 # gate. The importers already degrade to STATUS == "unavailable" there.
 #
-# Run from `APK:DOCKERS/APK:BareMetal/SRC/Core` with that directory on PYTHONPATH —
+# Run from `APK:PODS/APK:BareMetal/SRC/Core` with that directory on PYTHONPATH —
 # `check.sh corepy` is what does it.
 
 import importlib.util

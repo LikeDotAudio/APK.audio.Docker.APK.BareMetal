@@ -4,7 +4,7 @@
     "description": {
       "En": "📉 Vibration, tilt, and impact — catch a fan bearing going bad before it takes the amp with it."
     },
-    "implements": "APK:DOCKERS/APK:BareMetal/SRC/firmware/ESP32_Beskar2d2/src/sensors/sensor_accelerometer.cpp",
+    "implements": "APK:PODS/APK:BareMetal/SRC/firmware/ESP32_Beskar2d2/src/sensors/sensor_accelerometer.cpp",
     "behavior": {
       "overflow_ns": "auto"
     },

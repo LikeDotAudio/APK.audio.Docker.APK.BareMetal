@@ -1,6 +1,6 @@
 {
   "_generated_by": ".apk.scripts/build_router_cards.py",
-  "_source": "APK:DOCKERS/APK:BareMetal/SRC/Instruments:VISA/Router/HP 3235 - Programming and routing plan.xlsx",
+  "_source": "APK:PODS/APK:BareMetal/SRC/Instruments:VISA/Router/HP 3235 - Programming and routing plan.xlsx",
   "_contract": "Cards, banks and relays nest. Buses do not — see backplane.",
   "router": {
     "model": "HP 3235",

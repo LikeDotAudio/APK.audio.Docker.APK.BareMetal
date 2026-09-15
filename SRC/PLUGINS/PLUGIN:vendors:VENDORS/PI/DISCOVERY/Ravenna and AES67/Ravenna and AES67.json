@@ -4,7 +4,7 @@
     "description": {
       "En": "🎼 Ravenna sessions and their SDP payloads, resolved to streams and channels."
     },
-    "implements": "APK:DOCKERS/APK:BareMetal/SRC/Discovery:ravenna/src/lib.rs",
+    "implements": "APK:PODS/APK:BareMetal/SRC/Discovery:ravenna/src/lib.rs",
     "behavior": {
       "overflow_ns": "auto"
     },

@@ -4,7 +4,7 @@
     "description": {
       "En": "🎚️ OCA/AES70 device control mapped onto topics — matches the aes70_manager already in config.ini."
     },
-    "implements": "APK:DOCKERS/APK:BareMetal/SRC/AUDIO/Audio:AES70/src/lib.rs",
+    "implements": "APK:PODS/APK:BareMetal/SRC/AUDIO/Audio:AES70/src/lib.rs",
     "behavior": {
       "overflow_ns": "auto"
     },

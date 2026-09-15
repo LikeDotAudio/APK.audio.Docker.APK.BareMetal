@@ -4,7 +4,7 @@
     "description": {
       "En": "⏱️ Who is grandmaster, what domain, what offset — the clock topology as data."
     },
-    "implements": "APK:DOCKERS/APK:BareMetal/SRC/CLOCK/CLOCK:PTP/src/monitor.rs",
+    "implements": "APK:PODS/APK:BareMetal/SRC/CLOCK/CLOCK:PTP/src/monitor.rs",
     "behavior": {
       "overflow_ns": "auto"
     },

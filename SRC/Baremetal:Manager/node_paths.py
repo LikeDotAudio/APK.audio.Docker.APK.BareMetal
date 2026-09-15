@@ -52,7 +52,7 @@ NODE_ROOT = os.environ.get("APK_NODE_ROOT") or os.path.dirname(MODULES_DIRECTORY
 
 # The repository root, for the tools that write into other top-level trees
 # (`interfaces_report` writes APK:OS frames). Four levels up from this file:
-# Baremetal:Manager -> APK:BareMetal -> APK:DOCKERS -> repo. In the
+# Baremetal:Manager -> APK:BareMetal -> APK:PODS -> repo. In the
 # container this resolves to nonsense and nothing asks for it; the reporter
 # takes `--out` there, which is what `agents.json` passes.
 REPOSITORY_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(
@@ -62,7 +62,7 @@ REPOSITORY_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(
 # workspace at the node root because Cargo requires members to live below their
 # root, and komand is the definition plane rather than a wire protocol.
 # The stack's docker files are the SIBLING of the source tree, not part of
-# it: APK:DOCKERS/<project>/ holds SRC/ and Docker/ side by side. Derived off
+# it: APK:PODS/<project>/ holds SRC/ and Docker/ side by side. Derived off
 # NODE_ROOT so no depth is spelled twice -- this module's contract forbids it.
 DOCKER_DIRECTORY = os.path.join(os.path.dirname(NODE_ROOT), "Docker")
 
@@ -119,10 +119,10 @@ ROSTER_PATH = os.environ.get("APK_ROSTER") or os.path.join(NODE_ROOT, "agents.js
 # until this constant existed the two disagreed: the writer resolved
 # `<repo>/APK:OS/Interfaces` — a path that has not existed since `APK:OS`
 # stopped being top-level — while the reader looked under
-# `APK:DOCKERS/APK:audio:WebPortal/`. A hand-run report therefore landed
+# `APK:PODS/APK:audio:WebPortal/`. A hand-run report therefore landed
 # somewhere the drawing tool never looked, and neither side errored.
 APK_OS_DIRECTORY = os.path.join(
-    REPOSITORY_ROOT, "APK:DOCKERS", "APK:audio:WebPortal", "SRC", "APK:OS")
+    REPOSITORY_ROOT, "APK:PODS", "APK:audio:WebPortal", "SRC", "APK:OS")
 INTERFACES_DIRECTORY = os.path.join(APK_OS_DIRECTORY, "Interfaces")
 STATE_DIRECTORY = os.environ.get("APK_STATE_DIRECTORY", "/var/lib/apkaudio")
 

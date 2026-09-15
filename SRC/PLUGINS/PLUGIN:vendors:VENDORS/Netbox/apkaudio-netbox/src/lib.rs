@@ -30,7 +30,7 @@
 //!
 //! ## What is upstream of this crate
 //!
-//! The stack is `APK:DOCKERS/Server:Netbox/Docker/docker-compose.yml` — five upstream
+//! The stack is `APK:PODS/DATABASE:server:NETBOX/Docker/docker-compose.yml` — five upstream
 //! containers on `127.0.0.1:8081`, started by the container manager with the
 //! rest of the bench. `Server:Netbox/netbox_probe.py` asks the same first
 //! question this crate's `alive()` asks, and is the right tool when the

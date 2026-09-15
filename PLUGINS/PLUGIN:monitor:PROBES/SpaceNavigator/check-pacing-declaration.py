@@ -35,7 +35,7 @@ THE FAILURE IS PROVED. The same analysis is run against a MUTATED tree with the
 key removed, because a checker that only ever ran against the good tree would
 pass just as well with its analysis deleted.
 
-    python3 "APK:DOCKERS/APK:BareMetal/SRC/Monitor Probes/SpaceNavigator/check-pacing-declaration.py"
+    python3 "APK:PODS/APK:BareMetal/SRC/Monitor Probes/SpaceNavigator/check-pacing-declaration.py"
 """
 
 import ast
@@ -47,7 +47,7 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PROBE = os.path.join(HERE, "spacenavigator_probe.py")
-# The settings window lives in another stack. Four levels up is `APK:DOCKERS/`
+# The settings window lives in another stack. Four levels up is `APK:PODS/`
 # — `SpaceNavigator/` → `Monitor Probes/` → `SRC/` → `APK:BareMetal/` — which is
 # the level the 2026-09-06 split made the crossing point between stacks.
 WINDOW = os.path.normpath(os.path.join(

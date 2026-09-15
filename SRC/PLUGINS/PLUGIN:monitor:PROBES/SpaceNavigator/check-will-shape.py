@@ -40,7 +40,7 @@ passes just as well with its own assertions deleted, so the exact regression
 PLAN-852.02 names — a five-key dict written back into `will_set` — is applied to
 a copy of the probe in a temp directory and both arms are REQUIRED to go red.
 
-    python3 "APK:DOCKERS/APK:BareMetal/SRC/Monitor Probes/SpaceNavigator/check-will-shape.py"
+    python3 "APK:PODS/APK:BareMetal/SRC/Monitor Probes/SpaceNavigator/check-will-shape.py"
 """
 
 import ast

@@ -1,15 +1,15 @@
 ---
 subject:
-  - APK:DOCKERS/Server:Netbox/Docker/docker-compose.yml
-  - APK:DOCKERS/Server:Netbox/SRC/netbox_probe.py
-  - APK:DOCKERS/Server:Netbox/SRC/upstream.json
-  - APK:DOCKERS/DockTor/SRC/docker scripts/apps.sh
-  - APK:DOCKERS/DockTor/SRC/docker scripts/api.sh
-  - APK:DOCKERS/DockTor/SRC/docker scripts/endpoints.sh
-  - APK:DOCKERS/APK:BareMetal/SRC/Core/orchestrator/src/broker.rs
-  - APK:DOCKERS/APK:BareMetal/SRC/Core/orchestrator/src/mqtt.rs
-  - APK:DOCKERS/APK:BareMetal/SRC/Core/orchestrator/src/self_test.rs
-  - APK:DOCKERS/APK:BareMetal/SRC/contracts/schemas/DeviceRecord.schema.json
+  - APK:PODS/Server:Netbox/Docker/docker-compose.yml
+  - APK:PODS/Server:Netbox/SRC/netbox_probe.py
+  - APK:PODS/Server:Netbox/SRC/upstream.json
+  - APK:PODS/DockTor/SRC/docker scripts/apps.sh
+  - APK:PODS/DockTor/SRC/docker scripts/api.sh
+  - APK:PODS/DockTor/SRC/docker scripts/endpoints.sh
+  - APK:PODS/APK:BareMetal/SRC/Core/orchestrator/src/broker.rs
+  - APK:PODS/APK:BareMetal/SRC/Core/orchestrator/src/mqtt.rs
+  - APK:PODS/APK:BareMetal/SRC/Core/orchestrator/src/self_test.rs
+  - APK:PODS/APK:BareMetal/SRC/contracts/schemas/DeviceRecord.schema.json
   - APK:Documentation/003_📖🔧🧩 Manual and Artifacts/Netbox-DCIM-Container.md
   - .apk.scripts/audit_netbox_alignment.py
   - .apk.scripts/check.sh
@@ -27,7 +27,7 @@ Star's §4. **The lane had to be argued rather than read** — see F11.
 scripts that reach it, the three orchestrator sources that decide what it claims on the bus, the
 contract its writes are shaped by, the manual, and the two gate files.
 
-> **One subject is deliberately absent.** `APK:DOCKERS/APK:BareMetal/SRC/Vendors/Netbox/apkaudio-netbox/`
+> **One subject is deliberately absent.** `APK:PODS/APK:BareMetal/SRC/Vendors/Netbox/apkaudio-netbox/`
 > — nine Rust sources, the crate this audit is half about — was **untracked** at HEAD `6f5a74b6c` and
 > is being written by a concurrent session as this was measured (see §4). Naming an untracked path in
 > `subject:` makes `check_audit_contract.py` read the audit as *partial* — half about a ghost — which
@@ -200,8 +200,8 @@ is Lens 6 with no owner: nothing in `check.sh` can ask whether a manual is still
 
 ### F4 · 141 lanes and not one names the stack — PLAN-686.01
 
-Six lanes reach the crate, all of them by naming `APK:DOCKERS/APK:BareMetal` wholesale. Zero name
-`APK:DOCKERS/Server:Netbox`. The compose file, the probe and the image pin are on no push path.
+Six lanes reach the crate, all of them by naming `APK:PODS/APK:BareMetal` wholesale. Zero name
+`APK:PODS/Server:Netbox`. The compose file, the probe and the image pin are on no push path.
 `Server:Discovery:NMOS` has four dedicated lanes for comparison.
 
 ```bash
@@ -275,7 +275,7 @@ python3 ".apk.scripts/audit_netbox_alignment.py" --section J
 
 ### F11 · NetBox has no North Star lane, and neither do three sibling stacks
 
-CLAUDE.md §3 makes `NORTH-STAR.md` canonical for filing. It names exactly one `APK:DOCKERS/Server:*`
+CLAUDE.md §3 makes `NORTH-STAR.md` canonical for filing. It names exactly one `APK:PODS/Server:*`
 path — `Server:Storage:SQL database/APK:API/`, under PUBLISH, for its PHP tier alone.
 `Server:Netbox/`, `Server:Broker:MQTT/`, `Server:Discovery:NMOS/` and `Server:Ember/` are filed
 nowhere. This audit had to argue its own §2 rather than read it. Carried by PLAN-685.01 step 2.
@@ -288,7 +288,7 @@ Six surfaces exist and they are not interchangeable. The right one is decided by
 
 | The question | Use | Why that one |
 |---|---|---|
-| Is it up at all? | `python3 'APK:DOCKERS/Server:Netbox/SRC/netbox_probe.py'` | Zero build, zero token, and `/login/` is the only page an unauthenticated client may see |
+| Is it up at all? | `python3 'APK:PODS/Server:Netbox/SRC/netbox_probe.py'` | Zero build, zero token, and `/login/` is the only page an unauthenticated client may see |
 | Is it up, from a compiled context? | `netbox-cli alive` | Same question, same exit codes, no shell |
 | Is the queue being worked? | `netbox-cli status` or `docker scripts/apps.sh Netbox-App` | `rq-workers-running` is the number a healthy-looking `Netbox-Worker` hides |
 | What is on the bench? | `netbox-cli inventory` | Eight `limit=1` round trips, no row bodies, and a per-route reason for anything that refused |
@@ -371,7 +371,7 @@ python3 ".apk.scripts/audit_netbox_alignment.py" --section J
 python3 ".apk.scripts/audit_netbox_alignment.py" --section H
 
 # 38 tests
-cd "APK:DOCKERS/APK:BareMetal" && cargo test -p apkaudio-netbox
+cd "APK:PODS/APK:BareMetal" && cargo test -p apkaudio-netbox
 ```
 
 **F3 and F11 are read, not run** — they are two sentences in two documents, quoted in full above.

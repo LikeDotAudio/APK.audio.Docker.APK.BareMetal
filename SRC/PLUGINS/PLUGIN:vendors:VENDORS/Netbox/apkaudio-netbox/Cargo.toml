@@ -12,7 +12,7 @@ edition.workspace = true
 # NetBox is the opposite direction: it is the written-down answer to "what is
 # on the bench, and where", and this crate puts that answer on the DataBus so a
 # display does not have to hold a NetBox session to draw a rack. The stack it
-# reaches is `APK:DOCKERS/Server:Netbox/Docker/docker-compose.yml`, five upstream
+# reaches is `APK:PODS/DATABASE:server:NETBOX/Docker/docker-compose.yml`, five upstream
 # containers on `127.0.0.1:8081`.
 #
 # TWO BINARIES AND ONE LIBRARY, the same split both switch crates state their

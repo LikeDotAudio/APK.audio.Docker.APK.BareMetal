@@ -19,7 +19,7 @@ fails cheapest first.
 Must not: be mistaken for the repository gate. THERE IS NO REPOSITORY GATE. The
 lane runner that used to re-run these suites was deleted on 2026-09-10 and
 nothing replaced it: no CI job runs this file, no hook runs it, and the report
-it once wrote — `APK:DOCKERS/APK:audio:WebPortal/SRC/APK:OS/system/validated.json`,
+it once wrote — `APK:PODS/APK:audio:WebPortal/SRC/APK:OS/system/validated.json`,
 moved out of a top-level `APK:OS/` on 2026-09-03 — is now a dated artefact of
 the last run there will ever be, read by nothing. Passing the whole of this file
 proves the suites below ran on this node, and that is the ONLY place they are

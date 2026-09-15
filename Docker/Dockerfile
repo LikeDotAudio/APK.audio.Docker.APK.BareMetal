@@ -1,5 +1,5 @@
-# APK:DOCKERS/APK:BareMetal — the terminal-node image.
-#   docker compose -f 'APK:DOCKERS/APK:BareMetal/Docker/docker-compose.yml' up -d
+# APK:PODS/APK:BareMetal — the terminal-node image.
+#   docker compose -f 'APK:PODS/APK:BareMetal/Docker/docker-compose.yml' up -d
 # ONE image, deployed to every terminal machine: the supervisor plus every
 # bare-metal agent it can start. Which of them run on a given box is a roster
 # decision (agents.json + APK_AGENT_* overrides), not a second image.
@@ -254,7 +254,7 @@ ENV APK_NODE_ROOT=/app/BareMetal \
     MQTT_PORT=1883
 
 # WHICH SOURCE THIS IMAGE WAS BUILT FROM. Nothing here is bind-mounted —
-# compose cannot express a bind whose source crosses APK:DOCKERS, because the
+# compose cannot express a bind whose source crosses APK:PODS, because the
 # daemon splits source:target:mode on the colon (the long `type: bind` form
 # passes `docker compose config` and dies at create). Everything arrives by
 # COPY, so THE IMAGE IS THE DEPLOYMENT and a fix in the checkout reaches the

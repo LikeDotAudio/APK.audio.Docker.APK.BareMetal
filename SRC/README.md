@@ -14,7 +14,7 @@ contracts that tie them to the [APK.audio](../README.md) kernel.
 ## 📁 What's Actually Here
 
 ```
-APK:BareMetal/              — the node root, at APK:DOCKERS/APK:BareMetal
+APK:BareMetal/              — the node root, at APK:PODS/APK:BareMetal
 
   entry points
     Manager.py              Node entry point & service manager (supercedes rust.py)

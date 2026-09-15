@@ -1,6 +1,6 @@
 # APK:BareMetal — the overlay for a node with hardware plugged into it.
-#     docker compose -f 'APK:DOCKERS/APK:BareMetal/Docker/docker-compose.yml' \
-#                    -f 'APK:DOCKERS/APK:BareMetal/Docker/docker-compose.hardware.yml' up -d
+#     docker compose -f 'APK:PODS/APK:BareMetal/Docker/docker-compose.yml' \
+#                    -f 'APK:PODS/APK:BareMetal/Docker/docker-compose.hardware.yml' up -d
 # Host networking gives the container the LAN. It does NOT give it /dev — a
 # device node is handed over one at a time, and a device named here that is not
 # plugged in makes the container REFUSE to start rather than start without it.

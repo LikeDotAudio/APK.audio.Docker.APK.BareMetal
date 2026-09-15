@@ -22,7 +22,7 @@ PLAN-1014.01 is blocked on. A fourth collision fails. A declared collision that
 has GONE also fails — so the allowance cannot outlive the duplication, and
 whoever settles the naming deletes a line in the same act.
 
-    python3 "APK:DOCKERS/APK:BareMetal/SRC/test/check-crate-name-collisions.py"
+    python3 "APK:PODS/APK:BareMetal/SRC/test/check-crate-name-collisions.py"
 """
 
 import os

@@ -39,7 +39,7 @@ the accepted spellings, in the shape `check_hid_declaration.py` used for
 `STATUS_BUILDERS`; folding the guard into another method is a one-line edit here
 rather than a silent pass.
 
-    python3 "APK:DOCKERS/APK:BareMetal/SRC/Monitor Probes/SpaceNavigator/check-node-lock-order.py"
+    python3 "APK:PODS/APK:BareMetal/SRC/Monitor Probes/SpaceNavigator/check-node-lock-order.py"
 """
 
 import ast

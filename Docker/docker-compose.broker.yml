@@ -1,6 +1,6 @@
 # APK:BareMetal — the standalone-bench overlay: this node runs its own broker.
-#     docker compose -f 'APK:DOCKERS/APK:BareMetal/Docker/docker-compose.yml' \
-#                    -f 'APK:DOCKERS/APK:BareMetal/Docker/docker-compose.broker.yml' up -d
+#     docker compose -f 'APK:PODS/APK:BareMetal/Docker/docker-compose.yml' \
+#                    -f 'APK:PODS/APK:BareMetal/Docker/docker-compose.broker.yml' up -d
 # Use this when the terminal machine IS the bench — no house broker to report to,
 # or none reachable yet. A node that reports to a central broker does not need
 # this file (that is the base stack with MQTT_HOST set), and running both puts a

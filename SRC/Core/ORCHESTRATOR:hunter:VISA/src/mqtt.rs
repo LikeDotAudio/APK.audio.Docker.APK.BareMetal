@@ -432,7 +432,7 @@ mod tests {
         // way the repository's other parity tests do, and it fails NAMING what
         // it looked for rather than skipping.
         let bridges = std::fs::read_to_string(
-            root.join("APK:DOCKERS/APK:BareMetal/SRC/Core/orchestrator/src/services/bridges.rs"),
+            root.join("APK:PODS/APK:BareMetal/SRC/Core/ORCHESTRATOR:hunter:VISA/src/services/bridges.rs"),
         )
         .expect("services/bridges.rs is not where this test looked for it");
         assert!(

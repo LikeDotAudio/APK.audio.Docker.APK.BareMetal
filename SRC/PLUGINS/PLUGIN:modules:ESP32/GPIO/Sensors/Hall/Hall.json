@@ -4,7 +4,7 @@
     "description": {
       "En": "🧲 Magnetic position and rotation counting; contactless so nothing wears out."
     },
-    "implements": "APK:DOCKERS/APK:BareMetal/SRC/firmware/ESP32_Beskar2d2/src/sensors/sensor_Hall.cpp",
+    "implements": "APK:PODS/APK:BareMetal/SRC/firmware/ESP32_Beskar2d2/src/sensors/sensor_Hall.cpp",
     "behavior": {
       "overflow_ns": "auto"
     },

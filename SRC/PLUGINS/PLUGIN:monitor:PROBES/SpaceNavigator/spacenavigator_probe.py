@@ -104,7 +104,7 @@ LOCAL_CONFIG = os.path.join(SCRIPT_DIR, "config.ini")
 # THE COPY OF THIS FILE THAT IS ON THE BUS IS NOT THE ONE IN YOUR CHECKOUT, and
 # until 2026-09-07 nothing on the wire could tell you so. `/app/BareMetal` is
 # COPYed into the terminal-node image and never bind-mounted -- compose cannot
-# express a bind whose source crosses `APK:DOCKERS`, because the daemon splits
+# express a bind whose source crosses `APK:PODS`, because the daemon splits
 # `source:target:mode` on the colon and refuses the whole `up` (measured; the
 # long `type: bind` form passes `compose config` and dies at create). So editing
 # this file changes nothing about the running node until somebody rebuilds, and

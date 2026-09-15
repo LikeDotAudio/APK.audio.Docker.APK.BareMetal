@@ -88,7 +88,8 @@ fn first_existing_dir(root: &Path, names: &[&str]) -> PathBuf {
 fn resolve_repo_root(root: &Path) -> PathBuf {
     let mut current = root.to_path_buf();
     while let Some(parent) = current.parent().map(|p| p.to_path_buf()) {
-        if parent.join("APK:DOCKERS").exists() {
+        // `APK:PODS` on a checkout; `APK:DOCKERS` is the image's staged layout.
+        if parent.join("APK:PODS").exists() || parent.join("APK:DOCKERS").exists() {
             return parent;
         }
         current = parent;
@@ -129,7 +130,7 @@ impl NodePaths {
             .map(PathBuf::from)
             .unwrap_or_else(|_| root.join("agents.json"));
         let interfaces_directory = repo_root
-            .join("APK:DOCKERS")
+            .join("APK:PODS")
             .join("APK:audio:WebPortal")
             .join("SRC")
             .join("APK:OS")

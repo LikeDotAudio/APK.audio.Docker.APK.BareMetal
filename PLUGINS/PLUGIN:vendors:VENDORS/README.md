@@ -181,7 +181,7 @@ down: `Core/orchestrator` is **its own workspace**, so `cargo metadata` run at
 `APK:BareMetal/SRC` reports thirty packages and none of these six edges. The
 answer comes from the orchestrator's own root:
 
-    cd "APK:DOCKERS/APK:BareMetal/SRC/Core/orchestrator"
+    cd "APK:PODS/APK:BareMetal/SRC/Core/orchestrator"
     cargo metadata --no-deps --format-version 1 --offline \
       | python3 -c 'import json,sys; [print(d["name"], d["path"].split("/Vendors/")[1]) \
           for p in json.load(sys.stdin)["packages"] for d in p["dependencies"] \

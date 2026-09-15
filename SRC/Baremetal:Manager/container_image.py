@@ -17,7 +17,7 @@ at all — and a tool that guessed would hide the drift it exists to find.
 
 Must not: offer a compose bind mount for a path in this repository. Compose
 re-serialises even the long `type: bind` form into `source:target:mode` and every
-path here crosses `APK:DOCKERS`. Measured 2026-09-07: `compose config` echoes the
+path here crosses `APK:PODS`. Measured 2026-09-07: `compose config` echoes the
 long form back unchanged and `up` dies with `invalid volume specification`. A host
 path that must reach docker goes through `mount_arguments()`, never `-v`.
 
@@ -27,7 +27,7 @@ than your edit, and without the second it leaves the OLD container running the
 freshly built one. `drift()` catches it when that happens anyway. PLAN-856.01.
 
 THE BUILD CONTEXT IS THE REPOSITORY ROOT, not this directory — the image also
-stages from `APK:DOCKERS/APK:audio:WebPortal/`, so every COPY source is written
+stages from `APK:PODS/APK:audio:WebPortal/`, so every COPY source is written
 repo-root-relative and preflight resolves it the way the daemon will.
 
 WHY PREFLIGHT EXISTS: on 2026-09-04 the nested `APK:BareMetal/` level dissolved,
@@ -268,7 +268,7 @@ def mount_arguments(pairs):
     """`--mount type=bind,...` for each `(host, container)`.
 
     NEVER `-v`. `docker run -v` splits its argument on `:` and every path in
-    this repository carries at least one, so `-v "APK:DOCKERS/x:/app"` is read
+    this repository carries at least one, so `-v "APK:PODS/x:/app"` is read
     as four fields and refused with `too many colons` — or worse, accepted as
     the wrong three.
     """

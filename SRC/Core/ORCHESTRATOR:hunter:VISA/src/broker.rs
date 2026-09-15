@@ -172,7 +172,7 @@ is given. --local-only keeps the whole run on the bench.",
 /// THIS WAS `backend_dir`, AND THE NAME WAS THE DEFECT. It resolved
 /// `<stack>/backend`, a level that dissolved on 2026-09-04 when 6,505 files rose
 /// one directory. Neither spelling it tried could reach the node anyway:
-/// `tree_in_root` crosses `APK:DOCKERS/` to a tree filed INSIDE a stack, and
+/// `tree_in_root` crosses `APK:PODS/` (or the image's `APK:DOCKERS/`) to a tree filed INSIDE a stack, and
 /// `APK:BareMetal` IS the stack, so both candidates joined the name to itself and
 /// the `unwrap_or_else` fallback answered on every bench. Every reader below it
 /// then failed the way this module's comments say readers here always fail —
@@ -208,6 +208,9 @@ pub fn node_directory(root: &Path) -> PathBuf {
         root.to_path_buf(),
         root.join("APK:BareMetal"),
         root.join("APK_BareMetal"),
+        // A source checkout: `<root>/APK:PODS/APK:BareMetal/SRC`. The
+        // `CONTAINER_SPLIT` candidates below are the image's staged layout.
+        root.join(crate::CHECKOUT_SPLIT).join("APK:BareMetal").join(crate::STACK_SOURCE),
         root.join(crate::CONTAINER_SPLIT).join("APK:BareMetal"),
         // AND THE HALF OF THE STACK THE CRATES ARE IN. Every stack was cut into
         // `SRC/` and `Docker/` on 2026-09-10 and the module crates went with the
@@ -799,10 +802,10 @@ mod ini_reading_tests {
         // crates -- which is the one thing this test exists to refuse.
         // PLAN-788.01.
         let split = scratch("node-dir-split");
-        let across = split.join("APK:DOCKERS/APK:BareMetal/SRC/Protocol-mqtt");
+        let across = split.join("APK:PODS/APK:BareMetal/SRC/Protocol-mqtt");
         std::fs::create_dir_all(&across).unwrap();
         std::fs::write(across.join("config.ini"), "[mqtt]\n").unwrap();
-        assert_eq!(node_directory(&split), split.join("APK:DOCKERS/APK:BareMetal/SRC"));
+        assert_eq!(node_directory(&split), split.join("APK:PODS/APK:BareMetal/SRC"));
 
         // A folder with the right name and no crates in it loses to nothing --
         // there is no better candidate -- but it must not read as populated.

@@ -4,7 +4,7 @@
     "description": {
       "En": "🔬 Bench instruments over LXI/USBTMC, matching the visa_manager and the Lab_Instruments discovery frames."
     },
-    "implements": "APK:DOCKERS/APK:BareMetal/SRC/Protocol/Protocol-visa/src/lib.rs",
+    "implements": "APK:PODS/APK:BareMetal/SRC/Protocol/Protocol-visa/src/lib.rs",
     "behavior": {
       "overflow_ns": "auto"
     },

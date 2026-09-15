@@ -4,7 +4,7 @@
     "description": {
       "En": "🪟 The browser as the node's screen — the same data, without the hardware."
     },
-    "implements": "APK:DOCKERS/APK:BareMetal/SRC/firmware/ESP32_Beskar2d2/src/webpage.cpp",
+    "implements": "APK:PODS/APK:BareMetal/SRC/firmware/ESP32_Beskar2d2/src/webpage.cpp",
     "behavior": {
       "overflow_ns": "auto"
     },

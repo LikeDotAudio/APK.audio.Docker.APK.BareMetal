@@ -23,7 +23,7 @@ opt-in behind their own flags.
 
 USAGE, from the repository root:
 
-    M="APK:DOCKERS/APK:BareMetal/SRC/Baremetal:Manager"
+    M="APK:PODS/APK:BareMetal/SRC/Baremetal:Manager"
     python3 "$M/crate_tests.py" --list      # the targets
     python3 "$M/crate_tests.py" --verify    # they all resolve
     python3 "$M/crate_tests.py" --protocol Protocol-midi

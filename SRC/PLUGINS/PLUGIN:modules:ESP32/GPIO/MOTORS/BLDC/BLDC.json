@@ -4,7 +4,7 @@
     "description": {
       "En": "🌀 Brushless drive with commutation and RPM telemetry — fans, blowers, spin rigs."
     },
-    "implements": "APK:DOCKERS/APK:BareMetal/SRC/firmware/ESP32_Beskar2d2/src/drivers/driver_bldc_motor.cpp",
+    "implements": "APK:PODS/APK:BareMetal/SRC/firmware/ESP32_Beskar2d2/src/drivers/driver_bldc_motor.cpp",
     "behavior": {
       "overflow_ns": "auto"
     },

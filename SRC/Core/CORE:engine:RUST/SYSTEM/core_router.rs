@@ -16,7 +16,7 @@ struct CoreRouter {
     // Unbounded channels are used to prevent backpressure from stalling the
     // protocol managers. The memory overhead is acceptable as the Python-side
     // supervisor monitors queue lengths for system health — that is
-    // APK:DOCKERS/APK:BareMetal/supervisor.py, PID 1 in the terminal-node
+    // APK:PODS/APK:BareMetal/supervisor.py, PID 1 in the terminal-node
     // image, since the host launcher that used to hold the role was deleted.
     inbound_transmitter: Sender<Py<PyAny>>,
     inbound_receiver: Receiver<Py<PyAny>>,

@@ -59,7 +59,7 @@ fn repository_root() -> PathBuf {
 /// The instrument library that ships, resolved the way the binary resolves it.
 ///
 /// Not a restated `<root>/…/Instruments:VISA`: the tree is a stack across the
-/// `APK:DOCKERS/` split from the root, and a symlink built by restating the
+/// `APK:PODS/` split from the root, and a symlink built by restating the
 /// path pointed at nothing — which reads here as a device that produced no
 /// console, not as a link that could not be followed.
 fn shipped_library() -> PathBuf {
@@ -83,7 +83,7 @@ fn shipped_library() -> PathBuf {
 /// Symlinked rather than copied so the test reads the templates that ship.
 fn stage_baremetal(temporary: &Path) -> PathBuf {
     let source = crate::baremetal_root(&repository_root());
-    let staged = temporary.join("APK:DOCKERS").join("APK:BareMetal").join("SRC");
+    let staged = temporary.join("APK:PODS").join("APK:BareMetal").join("SRC");
     std::fs::create_dir_all(&staged).unwrap();
     std::os::unix::fs::symlink(shipped_library(), staged.join("Instruments:VISA")).unwrap();
 
@@ -137,7 +137,7 @@ fn the_library_is_found_by_its_current_name_and_its_container_name() {
     let _ = std::fs::remove_dir_all(&temporary);
 
     // A source checkout: the bench sits beside the crates that read it.
-    let checkout = temporary.join("APK:DOCKERS").join("APK:BareMetal").join("SRC").join("Instruments:VISA");
+    let checkout = temporary.join("APK:PODS").join("APK:BareMetal").join("SRC").join("Instruments:VISA");
     std::fs::create_dir_all(&checkout).unwrap();
     assert_eq!(
         crate::library_root(&temporary),
@@ -451,7 +451,7 @@ fn every_manifest_authored_on_disk_is_one_the_template_walk_reaches() {
 fn a_crate_buried_past_the_depth_bound_is_reported_rather_than_going_dark() {
     let temporary = std::env::temp_dir().join(format!("oa-reach-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&temporary);
-    let baremetal = temporary.join("APK:DOCKERS").join("APK:BareMetal").join("SRC");
+    let baremetal = temporary.join("APK:PODS").join("APK:BareMetal").join("SRC");
 
     // `<node>/GROUP/<crate>/gui` — the shape `AUDIO/` and `CLOCK/` introduced,
     // and the one the walk learned to reach.

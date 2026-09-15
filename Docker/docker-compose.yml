@@ -1,5 +1,5 @@
-# APK:DOCKERS/APK:BareMetal — one container per terminal machine.
-#     docker compose -f 'APK:DOCKERS/APK:BareMetal/Docker/docker-compose.yml' up -d --build
+# APK:PODS/APK:BareMetal — one container per terminal machine.
+#     docker compose -f 'APK:PODS/APK:BareMetal/Docker/docker-compose.yml' up -d --build
 #     curl -s http://127.0.0.1:8100/status | python3 -m json.tool
 # THE BROKER IS THE ONLY THING A NODE HAS TO BE TOLD; everything else about a
 # terminal machine is the same everywhere, which is the point of one image:
@@ -40,7 +40,7 @@ services:
       context: "../../.."                                # repo root — the app IS the root
       dockerfile: "APK:PODS/POD:APK/APK:BareMetal/Docker/Dockerfile"  # relative to context, i.e. repo-root-relative
       # WHAT THE IMAGE WILL SAY IT WAS BUILT FROM. Nothing here is bind-mounted
-      # (a bind whose source crosses APK:DOCKERS cannot be created at all), so
+      # (a bind whose source crosses APK:PODS cannot be created at all), so
       # the image IS the deployment and the only honest way to know whether the
       # bench carries a given fix is for the image to sign itself.
       # Empty by default rather than absent: a plain `docker compose up --build`

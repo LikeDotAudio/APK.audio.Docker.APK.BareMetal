@@ -39,7 +39,7 @@
 //! the parser's own misunderstanding — a codec bug shared by both ends cancels
 //! out. The frames below come off the wire from `aes70_device.py`, or out of
 //! the vendored upstream aes70py encoder pinned in
-//! `APK:DOCKERS/PROTOCOL:DEV:AES70/SRC/upstream.json`. Do not add a frame to this
+//! `APK:PODS/PROTOCOL:DEV:AES70/SRC/upstream.json`. Do not add a frame to this
 //! file that was written by hand to match this parser.
 //!
 //! ONE lint is allowed crate-wide and it is not this crate's code:
@@ -1142,7 +1142,7 @@ mod tests {
     //!   writes the sync byte, the version, the size, the PduType and the
     //!   count. Nothing here chose a header byte.
     //! * `RSP_*` came off a TCP socket on 127.0.0.1:50014 from
-    //!   `APK:DOCKERS/PROTOCOL:DEV:AES70/SRC/aes70_device.py`, which writes the
+    //!   `APK:PODS/PROTOCOL:DEV:AES70/SRC/aes70_device.py`, which writes the
     //!   OCP.1 field widths out of AES70-3 and refuses to import aes70py — so
     //!   the requests and the responses agree without sharing a codec.
     //! * `NOTIFICATION` was laid out field by field from upstream's own

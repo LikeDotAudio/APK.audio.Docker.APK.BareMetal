@@ -4,7 +4,7 @@
     "description": {
       "En": "🎯 Bidirectional bridge to show-control desks and DAWs."
     },
-    "implements": "APK:DOCKERS/APK:BareMetal/SRC/Protocol/Protocol-osc/src/lib.rs",
+    "implements": "APK:PODS/APK:BareMetal/SRC/Protocol/Protocol-osc/src/lib.rs",
     "behavior": {
       "overflow_ns": "auto"
     },

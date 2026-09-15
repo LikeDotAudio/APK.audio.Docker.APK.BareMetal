@@ -37,7 +37,7 @@ deep half. A second one here would be a fourth copy of one rule. PLAN-1001.01.
     python3 test/check-schema-union.py --self-test # prove it can still go red
 
 A THIRD STACK JOINS BY BEING IN A COMPOSE FILE. The dependant set is DERIVED —
-every `docker-compose*.yml` under `APK:DOCKERS/` is walked, and a service
+every `docker-compose*.yml` under `APK:PODS/` is walked, and a service
 carrying `SCAN_DB_*` or `APK_SQL_*` credentials is a client by construction. It
 was a hand-written tuple until PLAN-1001.02, which was this file's own defect one
 level up: a container nobody had typed in was queried by nobody here, so its
@@ -60,7 +60,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 
 
 def _checkout_root(start):
-    """The tree that holds `APK:DOCKERS/`, walking up from `start`.
+    """The tree that holds `APK:PODS/`, walking up from `start`.
 
     IT WAS FIVE `..` HOPS AND IT WAS OFF BY ONE. The 2026-09-06 split moved
     every stack's sources under `<stack>/SRC/`, which put this file one
@@ -68,11 +68,11 @@ def _checkout_root(start):
     every path below resolved to `APK:DOCKERS/APK:DOCKERS/...` and the checker
     died on its first `open()` rather than reporting anything. A marker cannot
     be off by one; a count is off by one every time the tree moves.
-    `APK:DOCKERS` is the marker because every path this file reads is under it.
+    `APK:PODS` is the marker because every path this file reads is under it.
     """
     directory = start
     while True:
-        if os.path.isdir(os.path.join(directory, "APK:DOCKERS")):
+        if os.path.isdir(os.path.join(directory, "APK:PODS")):
             return directory
         parent = os.path.dirname(directory)
         if parent == directory:
@@ -103,13 +103,13 @@ parse_columns = _sibling("check-mirror-parity.py", "parse_text")
 
 REPO_ROOT = _checkout_root(HERE)
 if REPO_ROOT is None:                                     # pragma: no cover
-    sys.exit("check-schema-union: no APK:DOCKERS/ above " + HERE
+    sys.exit("check-schema-union: no APK:PODS/ above " + HERE
              + " — this is not a checkout of this repository.")
 
-APPLY_SCHEMA = "APK:DOCKERS/Server:Storage:SQL database/SRC/api/bin/apply-schema.php"
-DOCKERFILE = "APK:DOCKERS/Server:Storage:SQL database/Docker/Dockerfile.php"
+APPLY_SCHEMA = "APK:PODS/DATABASE:server:SQL/SRC/api/bin/apply-schema.php"
+DOCKERFILE = "APK:PODS/DATABASE:server:SQL/Docker/Dockerfile.php"
 
-DOCKERS = "APK:DOCKERS"
+DOCKERS = "APK:PODS"
 
 # WHO REACHES THE DATABASE IS DERIVED, NOT LISTED. This was a tuple of three
 # hand-written entries, and that was the same defect one level up from the one
@@ -145,14 +145,14 @@ DB_SERVICE = "mariadb"
 SOURCE_ROOTS = {
     "broker-sqlcapture:local": {
         "name": "Broker-SqlCapture (Protocol-sql)",
-        "roots": (DOCKERS + "/APK:BareMetal/SRC/Protocol/Protocol-sql/src",),
+        "roots": (DOCKERS + "/APK:BareMetal/SRC/PLUGINS/PLUGIN:protocol:SQL/src",),
         "suffix": ".rs",
         "lang": "rust",
     },
     "storage-php:local": {
         "name": "APK PHP tier (Web_Front/public/api + SQL database/SRC/api)",
         "roots": (DOCKERS + "/APK:audio:WebPortal/SRC/APK:Softapps/SCAN/Web_Front/public/api",
-                  DOCKERS + "/Server:Storage:SQL database/SRC/api"),
+                  DOCKERS + "/DATABASE:server:SQL/SRC/api"),
         "suffix": ".php",
         "lang": "php",
     },
