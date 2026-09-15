@@ -53,7 +53,7 @@ COPY rust-toolchain.toml ./
 # crosses the wire is ~18 MB.
 # JSON-array form because the tree contains directories with spaces; the shell
 # form splits on whitespace and reads those as several sources.
-COPY ["APK:DOCKERS/APK:BareMetal/SRC", "./APK:DOCKERS/APK:BareMetal/SRC"]
+COPY ["APK:PODS/POD:APK/APK:BareMetal/SRC", "./APK:DOCKERS/APK:BareMetal/SRC"]
 COPY ["contracts", "./contracts"]
 
 # contracts/tokens rides along in the COPY above and must: tokens.rs compiles
@@ -63,7 +63,7 @@ COPY ["contracts", "./contracts"]
 # Protocol-visa embeds the device knowledge base at COMPILE time, so a binary
 # running anywhere recognises an instrument with no on-disk copy. A tree without
 # it does not fail at runtime — it fails to build.
-COPY APK:DOCKERS/APK:BareMetal/SRC/PLUGINS/PLUGIN:instruments:VISA/_komand/knownDevices.json ./Instruments:VISA/_komand/knownDevices.json
+COPY APK:PODS/POD:APK/APK:BareMetal/SRC/PLUGINS/PLUGIN:instruments:VISA/_komand/knownDevices.json ./Instruments:VISA/_komand/knownDevices.json
 
 # THE ONE CRATE `Core` DEPENDS ON THAT IS NOT UNDER THE NODE. oaRustCore
 # re-exports apkaudio-data-migration as data_migration, so the four report
@@ -72,8 +72,8 @@ COPY APK:DOCKERS/APK:BareMetal/SRC/PLUGINS/PLUGIN:instruments:VISA/_komand/known
 # both legs resolve only if this lands at its real relative position. 3.2 MB,
 # most of it the test_data/ the four test_* runners read through
 # CARGO_MANIFEST_DIR.
-COPY ["APK:DOCKERS/APK:audio:WebPortal/APK:Softapps", "./APK:DOCKERS/APK:audio:WebPortal/APK:Softapps"]
-COPY ["APK:DOCKERS/APK:audio:komand", "./APK:DOCKERS/APK:audio:komand"]
+COPY ["APK:PODS/POD:APK/APK:audio:WebPortal/APK:Softapps", "./APK:DOCKERS/APK:audio:WebPortal/APK:Softapps"]
+COPY ["APK:PODS/POD:APK/APK:audio:komand", "./APK:DOCKERS/APK:audio:komand"]
 
 # Four binaries, three workspaces, one build stage. komand is its own workspace,
 # so it needs its own invocation rather than a -p; apkaudio-playstation lives in
@@ -138,7 +138,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # The file is shared by APK:audio:WebPortal and APK:BareMetal rather than copied
 # into each, so the orchestrator cannot end up with a different pyvisa than the
 # terminal node that talks to the same instruments.
-COPY APK:DOCKERS/requirements.txt /tmp/requirements.txt
+COPY APK:PODS/requirements.txt /tmp/requirements.txt
 # The version bounds are QUOTED: `>` in a RUN shell-form line is a redirection,
 # and `pip3 install psutil>=5.9` writes a file called `=5.9` and installs the
 # latest psutil instead of failing.
@@ -183,12 +183,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends libcap2-bin \
 # Directory names containing a SPACE need the JSON exec form: the shell form
 # reads "Monitor Probes" as two sources and fails with "Monitor: no such file
 # or directory" rather than anything that names the real problem.
-COPY ["APK:DOCKERS/APK:BareMetal/SRC/Baremetal:Manager", "./BareMetal/Baremetal:Manager"]
-COPY ["APK:DOCKERS/STORAGE:agent:MQTT", "./BareMetal/Storage:MQTT"]
-COPY ["APK:DOCKERS/APK:BareMetal/SRC/PLUGINS/PLUGIN:monitor:PROBES", "./BareMetal/Monitor Probes"]
-COPY APK:DOCKERS/APK:BareMetal/SRC/Manager.py         ./BareMetal/Manager.py
-COPY APK:DOCKERS/APK:BareMetal/SRC/test_rust.py       ./BareMetal/test_rust.py
-COPY APK:DOCKERS/APK:BareMetal/SRC/build_container.py ./BareMetal/build_container.py
+COPY ["APK:PODS/POD:APK/APK:BareMetal/SRC/Baremetal:Manager", "./BareMetal/Baremetal:Manager"]
+COPY ["APK:PODS/POD:databus/DATABUS:agent:MQTT", "./BareMetal/Storage:MQTT"]
+COPY ["APK:PODS/POD:APK/APK:BareMetal/SRC/PLUGINS/PLUGIN:monitor:PROBES", "./BareMetal/Monitor Probes"]
+COPY APK:PODS/POD:APK/APK:BareMetal/SRC/Manager.py         ./BareMetal/Manager.py
+COPY APK:PODS/POD:APK/APK:BareMetal/SRC/test_rust.py       ./BareMetal/test_rust.py
+COPY APK:PODS/POD:APK/APK:BareMetal/SRC/build_container.py ./BareMetal/build_container.py
 
 # The instrument panel template library and the KOMAND definition tree — one
 # directory serves both. instruments.rs stamps one panel instance per
@@ -196,7 +196,7 @@ COPY APK:DOCKERS/APK:BareMetal/SRC/build_container.py ./BareMetal/build_containe
 # THE BENCH ONLY: the twelve protocol families that used to sit beside it are
 # each in the crate that speaks their protocol now, reached through
 # `template_roots` and the crate COPYs above.
-COPY APK:DOCKERS/APK:BareMetal/SRC/PLUGINS/PLUGIN:instruments:VISA ./Instruments
+COPY APK:PODS/POD:APK/APK:BareMetal/SRC/PLUGINS/PLUGIN:instruments:VISA ./Instruments
 
 # Gui_Frames only — see the note at the top of this file.
 # WORLD-WRITABLE BECAUSE THE ORCHESTRATOR WRITES HERE AND IS NOT ROOT: compose
@@ -209,16 +209,16 @@ COPY APK:DOCKERS/APK:BareMetal/SRC/PLUGINS/PLUGIN:instruments:VISA ./Instruments
 #    it was seeded with, so fixing this chmod does not fix an existing volume.
 #    `docker volume rm apkaudio-baremetal_gui-frames` is the other half, and it
 #    costs nothing — every file under it is generated.
-COPY APK:DOCKERS/APK:audio:WebPortal/APK:FrontEnd/Gui_Frames ./FrontEnd/Gui_Frames
+COPY APK:PODS/POD:APK/APK:audio:WebPortal/APK:FrontEnd/Gui_Frames ./FrontEnd/Gui_Frames
 RUN find /app/FrontEnd/Gui_Frames -type d -exec chmod 0777 {} + \
  && find /app/FrontEnd/Gui_Frames -type f -exec chmod 0666 {} +
 
 # komand reads the config.ini of whatever directory it was launched from, so it
 # gets a directory rather than a stray file at /app.
-COPY ["APK:DOCKERS/APK:audio:komand/config.ini", "./komand/config.ini"]
+COPY ["APK:PODS/POD:APK/APK:audio:komand/config.ini", "./komand/config.ini"]
 
 # The roster sits at the node root, where `node_paths.ROSTER_PATH` looks for it.
-COPY APK:DOCKERS/APK:BareMetal/SRC/agents.json ./BareMetal/agents.json
+COPY APK:PODS/POD:APK/APK:BareMetal/SRC/agents.json ./BareMetal/agents.json
 RUN chmod +x /app/BareMetal/Manager.py /app/BareMetal/test_rust.py \
              /app/BareMetal/build_container.py
 

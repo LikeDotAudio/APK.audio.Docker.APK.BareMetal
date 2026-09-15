@@ -40,26 +40,21 @@
       "title": "The bench metronome — phase-locked beats on their own topics",
       "argv": ["apkaudio-heartbeat"],
       "working_directory": "/app",
-      "broker": {"kind": "environment", "host": "APK_MQTT_HOST", "port": "APK_MQTT_PORT"},
+      "broker": {"kind": "environment", "host": "MQTT_HOST", "port": "MQTT_PORT"},
       "environment": {},
-      "enabled": false,
+      "enabled": true,
       "restart": "always",
       "why": [
-        "OFF by default, and this is the one entry where the default differs from",
-        "the APK.audio stack. The metronome is ONE clock for the whole bench: every",
-        "terminal machine beating its own would put N phase-locked publishers on",
-        "the same topics, and a subscriber cannot tell them apart. Turn it on with",
-        "APK_AGENT_HEARTBEAT=on for exactly one node, or leave it to the central",
-        "stack, which already runs it."
+        "Metronome clock for the bench — phase-locked beats on their own topics."
       ]
     },
     {
       "id": "komand",
       "title": "GUI intent to vendor SCPI — the definition plane",
       "argv": ["apkaudio-komand"],
-      "working_directory": "/app/PLUGINS/APK:audio:komand",
+      "working_directory": "/app/komand",
       "broker": {"kind": "environment", "host": "MQTT_HOST", "port": "MQTT_PORT"},
-      "environment": {"KOMAND_REPO_PATH": "/app/PLUGINS/Instruments:VISA"},
+      "environment": {"KOMAND_REPO_PATH": "/app/Instruments"},
       "enabled": true,
       "restart": "always",
       "why": [

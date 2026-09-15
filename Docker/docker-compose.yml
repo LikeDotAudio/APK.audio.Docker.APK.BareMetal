@@ -38,7 +38,7 @@ services:
   baremetal:
     build:
       context: "../../.."                                # repo root — the app IS the root
-      dockerfile: "APK:DOCKERS/APK:BareMetal/Docker/Dockerfile"  # relative to context, i.e. repo-root-relative
+      dockerfile: "APK:PODS/POD:APK/APK:BareMetal/Docker/Dockerfile"  # relative to context, i.e. repo-root-relative
       # WHAT THE IMAGE WILL SAY IT WAS BUILT FROM. Nothing here is bind-mounted
       # (a bind whose source crosses APK:DOCKERS cannot be created at all), so
       # the image IS the deployment and the only honest way to know whether the
@@ -118,6 +118,8 @@ services:
       - APK_AGENT_HEARTBEAT=${APK_AGENT_HEARTBEAT:-off}
       # OFF unless this box has a puck; see docker-compose.hardware.yml.
       - APK_AGENT_SPACENAVIGATOR=${APK_AGENT_SPACENAVIGATOR:-off}
+      # LOGGER STORAGE: this container's folder on the bench-wide log volume.
+      - APKAUDIO_LOG_DIR=/logs/Node-BareMetal
 
     volumes:
       # State that must outlive --force-recreate: the MQTT exchange database
@@ -135,6 +137,10 @@ services:
       - type: volume
         source: gui-frames
         target: /app/FrontEnd/Gui_Frames
+      # LOGGER STORAGE: APK:Documentation/LOGS on the host.
+      - type: volume
+        source: apk-audio-logs
+        target: /logs
 
     healthcheck:
       # The supervisor answering is the honest liveness signal: it is up, it
@@ -152,3 +158,7 @@ volumes:
     name: apkaudio-baremetal_baremetal-state
   gui-frames:
     name: apkaudio-baremetal_gui-frames
+  # LOGGER STORAGE — owned by DATABSE:volume:Log STORAGE, which is up first.
+  apk-audio-logs:
+    name: apk-audio-logs
+    external: true
