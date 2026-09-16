@@ -43,3 +43,24 @@
 [submodule "SRC/PLUGINS/PLUGIN:protocol:WEBSOCKET"]
 	path = SRC/PLUGINS/PLUGIN:protocol:WEBSOCKET
 	url = https://github.com/LikeDotAudio/APK.plugin.protocol.WEBSOCKET.git
+[submodule "PLUGINS/PLUGIN:audio:AES70"]
+	path = PLUGINS/PLUGIN:audio:AES70
+	url = https://github.com/LikeDotAudio/APK.audio.Docker.PLUGIN.audio.AES70.git
+[submodule "PLUGINS/PLUGIN:audio:AVB"]
+	path = PLUGINS/PLUGIN:audio:AVB
+	url = https://github.com/LikeDotAudio/APK.audio.Docker.PLUGIN.audio.AVB.git
+[submodule "PLUGINS/PLUGIN:audio:DANTE"]
+	path = PLUGINS/PLUGIN:audio:DANTE
+	url = https://github.com/LikeDotAudio/APK.audio.Docker.PLUGIN.audio.DANTE.git
+[submodule "PLUGINS/PLUGIN:audio:MILAN"]
+	path = PLUGINS/PLUGIN:audio:MILAN
+	url = https://github.com/LikeDotAudio/APK.audio.Docker.PLUGIN.audio.MILAN.git
+[submodule "PLUGINS/PLUGIN:audio:SOUNDCARD_TO_WEBRTC"]
+	path = PLUGINS/PLUGIN:audio:SOUNDCARD_TO_WEBRTC
+	url = https://github.com/LikeDotAudio/APK.audio.Docker.PLUGIN.audio.SOUNDCARD_TO_WEBRTC.git
+[submodule "PLUGINS/PLUGIN:audio:WEBRTC_TO_SOUNDCARD"]
+	path = PLUGINS/PLUGIN:audio:WEBRTC_TO_SOUNDCARD
+	url = https://github.com/LikeDotAudio/APK.audio.Docker.PLUGIN.audio.WEBRTC_TO_SOUNDCARD.git
+[submodule "PLUGINS/PLUGIN:clock:NTP"]
+	path = PLUGINS/PLUGIN:clock:NTP
+	url = https://github.com/LikeDotAudio/APK.audio.Docker.PLUGIN.clock.NTP.git
