@@ -16,7 +16,7 @@
 # machine that has never run maturin, which is what makes them cheap enough to
 # gate. The importers already degrade to STATUS == "unavailable" there.
 #
-# Run from `APK:PODS/APK:BareMetal/SRC/Core` with that directory on PYTHONPATH —
+# Run from `APK:PODS/POD:APK/APK:BareMetal/SRC/Core` with that directory on PYTHONPATH —
 # `check.sh corepy` is what does it.
 
 import importlib.util
@@ -25,7 +25,7 @@ from pathlib import Path
 
 import importer_logging
 
-SOFTAPPS_DIR = Path(__file__).resolve().parents[4] / "APK:audio:WebPortal" / "APK:Softapps"
+SOFTAPPS_DIR = Path(__file__).resolve().parents[4] / "APK:web:Static" / "SRC" / "APK:Softapps"
 
 def load_entry(rel_path):
     file_path = SOFTAPPS_DIR / rel_path

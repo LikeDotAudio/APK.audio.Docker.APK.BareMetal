@@ -3,7 +3,7 @@
 # MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 """The supervisor's IS-04 surface: the roster, and nothing the roster cannot say.
 
-    python3 "APK:PODS/APK:BareMetal/SRC/test/check-nmos-node.py"
+    python3 "APK:PODS/POD:APK/APK:BareMetal/SRC/test/check-nmos-node.py"
 
 WHAT THIS OWNS
 

@@ -72,7 +72,7 @@ def run_drift(args) -> int:
         if state == "changed":
             print(f"                 tree {mine}   image {theirs}")
     print("\n  The image is the deployment; nothing here is mounted. Rebuild:")
-    print("      python3 'APK:PODS/APK:BareMetal/SRC/build_container.py' up")
+    print("      python3 'APK:PODS/POD:APK/APK:BareMetal/SRC/build_container.py' up")
     return 1
 
 

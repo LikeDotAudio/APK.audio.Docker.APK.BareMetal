@@ -23,7 +23,7 @@ opt-in behind their own flags.
 
 USAGE, from the repository root:
 
-    M="APK:PODS/APK:BareMetal/SRC/Baremetal:Manager"
+    M="APK:PODS/POD:APK/APK:BareMetal/SRC/Baremetal:Manager"
     python3 "$M/crate_tests.py" --list      # the targets
     python3 "$M/crate_tests.py" --verify    # they all resolve
     python3 "$M/crate_tests.py" --protocol Protocol-midi
@@ -219,13 +219,13 @@ def list_all():
 # outlive the duplication it was written for: whoever finally settles the naming
 # deletes a line here in the same act.
 KNOWN_CRATE_COLLISIONS = {
-    # `AUDIO/Audio:AVB` and `AUDIO/Audio:MILAN` are one crate in two folders.
-    # The deduplication is reserved to the author by PLAN-340.01 and is what
-    # PLAN-1014.01 is blocked on; until it is taken, this holds the pair still
-    # rather than pretending it is not there.
-    "apkaudio-avb-milan": "one crate in AUDIO/Audio:AVB and AUDIO/Audio:MILAN — PLAN-1014.01",
-    "avdecc-probe": "the same pair's binary — PLAN-1014.01",
-    "avdecc-identify": "the same pair's binary — PLAN-1014.01",
+    # EMPTY, AND SETTLED RATHER THAN FORGOTTEN. `Audio:AVB` and `Audio:MILAN`
+    # were one crate in two folders (PLAN-1014.01) and this held the pair —
+    # `apkaudio-avb-milan`, `avdecc-probe`, `avdecc-identify` — still. AVB did not
+    # become a stack when every plugin became its own repository; MILAN did, as
+    # `APK:plugin:MILAN` (package `apkaudio-milan`), and the two binaries are
+    # declared once. The check below says so: an allowance that no longer
+    # collides fails.
 }
 
 
@@ -276,9 +276,20 @@ def crate_name_collisions(manifests):
 
 
 def read_manifests(root):
-    """Every `Cargo.toml` below `root`, skipping build output."""
+    """Every `Cargo.toml` below `root`, skipping build output — and, when `root`
+    is this node, below every module stack's `SRC/` in the pod beside it.
+
+    The crates left the node when each plugin became its own repository; a walk
+    of the node alone read 5 manifests where the build links thirty, and a
+    collision between two stacks would have been invisible.
+    """
     out = {}
-    for folder, dirs, files in os.walk(root):
+    roots = [root]
+    if os.path.abspath(str(root)) == os.path.abspath(node_paths.NODE_ROOT) and node_paths.POD_DIRECTORY:
+        roots += [os.path.join(node_paths.POD_DIRECTORY, name, "SRC")
+                  for name in sorted(os.listdir(node_paths.POD_DIRECTORY))
+                  if node_paths._is_module_stack(name)]
+    for folder, dirs, files in (entry for start in roots for entry in os.walk(start)):
         dirs[:] = [d for d in dirs if d != "target"]
         if "Cargo.toml" in files:
             path = os.path.join(folder, "Cargo.toml")
