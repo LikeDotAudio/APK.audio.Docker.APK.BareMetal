@@ -801,7 +801,10 @@ mod ini_reading_tests {
     #[test]
     fn the_root_is_the_repository_and_not_the_directory_this_was_started_in() {
         let working = std::env::current_dir().unwrap();
-        if holds_a_module(&node_directory(&working)) {
+        // The module WALK, not the node alone: the crates are in the plugin pod
+        // beside the node since every stack became a repository, and the node
+        // on a checkout holds none of them.
+        if !module_dirs(&working).is_empty() {
             // Started from the repository root, so both answers agree and there
             // is nothing here to tell apart. Not a failure -- the launcher is
             // simply not the one this test is about.
@@ -810,9 +813,9 @@ mod ini_reading_tests {
         let root = repository_root();
         assert_ne!(root, working);
         assert!(
-            holds_a_module(&node_directory(&root)),
-            "{} holds no module crate; the root did not survive the launch",
-            node_directory(&root).display()
+            !module_dirs(&root).is_empty(),
+            "{:?} hold no module crate; the root did not survive the launch",
+            module_roots(&root)
         );
     }
 

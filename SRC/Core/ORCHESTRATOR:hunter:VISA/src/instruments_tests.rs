@@ -421,9 +421,11 @@ fn every_manifest_authored_on_disk_is_one_the_template_walk_reaches() {
     let root = repository_root();
     let authored = families_authored_on_disk(&crate::baremetal_root(&root));
     // The yardstick has to fail when it measures nothing, or it agrees with
-    // everything. Thirteen `gui/manifest.json` declare fifteen families here.
+    // everything. Twelve `gui/manifest.json` declare fourteen families here —
+    // one fewer of each since `avb` left with `PLUGIN:audio:AVB`, which did not
+    // become a stack when the plugins became repositories.
     assert!(
-        authored.len() >= 15,
+        authored.len() >= 14,
         "only {} authored family(ies) found under the node root — the walk that \
          measures the other walk has itself stopped working",
         authored.len(),

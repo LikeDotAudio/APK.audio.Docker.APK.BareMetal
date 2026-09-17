@@ -422,8 +422,18 @@ pub fn build_grabbag(root: &Path) -> Value {
     // answered `components: []` on every request. `tree_in_root` is the same
     // search `frontend_root` uses, so this survives a checkout, the container
     // layout, and the 2026-09-06 stack split the way the other trees do.
-    let oag_root = crate::tree_in_root(root, "APK:Softapps/PythonAudioConsoleElements/oaGuiElements")
-        .unwrap_or_else(|| frontend.join("..").join("oaGuiElements"));
+    //
+    // BOTH SPELLINGS OF THE SOFTAPP. It is `PROTOTYPE.PythonAudioConsoleElements`
+    // now, beside the `AUDIO.*` / `CAPTURE.*` names the rest of `APK:Softapps`
+    // took, and the bare name stopped resolving with no error: the endpoint went
+    // back to `components: []`. Current name first.
+    let oag_root = [
+        "APK:Softapps/PROTOTYPE.PythonAudioConsoleElements/oaGuiElements",
+        "APK:Softapps/PythonAudioConsoleElements/oaGuiElements",
+    ]
+    .into_iter()
+    .find_map(|tree| crate::tree_in_root(root, tree))
+    .unwrap_or_else(|| frontend.join("..").join("oaGuiElements"));
     if oag_root.exists() {
         for entry in WalkDir::new(&oag_root).into_iter().filter_map(|e| e.ok()) {
             if entry.file_name() == "sample.json" {
