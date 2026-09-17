@@ -119,7 +119,7 @@ pub fn publish_protocol_configs(
     let mut published = Vec::new();
 
     for path in modules {
-        let Some(folder) = path.file_name().and_then(|n| n.to_str()) else {
+        let Some(folder) = crate::broker::module_name(&path) else {
             continue;
         };
         let Some(proto) = crate::broker::protocol_token(folder) else {
@@ -390,7 +390,7 @@ mod tests {
 
         let mut published = 0usize;
         for path in &modules {
-            let folder = path.file_name().unwrap().to_str().unwrap();
+            let folder = crate::broker::module_name(path).unwrap();
             let proto = crate::broker::protocol_token(folder).unwrap();
             let configuration = Ini::load_from_file(path.join("config.ini")).unwrap();
             let Some((token, topic)) = module_topic(&configuration, proto) else {
@@ -425,11 +425,11 @@ mod tests {
         let root = crate::repository_root();
         let folder = crate::broker::module_dirs(&root)
             .into_iter()
-            .find(|path| path.file_name().and_then(|n| n.to_str()) == Some("Audio:AES70"))
-            .expect("Audio:AES70 is not among the module crates");
+            .find(|path| crate::broker::module_name(path) == Some("APK:plugin:AES70"))
+            .expect("APK:plugin:AES70 is not among the module crates");
         let configuration = Ini::load_from_file(folder.join("config.ini")).unwrap();
         let (_token, retained) = module_topic(&configuration, "AES70")
-            .expect("Audio:AES70/config.ini declares no section this folder names");
+            .expect("APK:plugin:AES70/SRC/config.ini declares no section this folder names");
 
         // What `bridges.rs` prefixes every event with. Compiled in from the same
         // file, so a change to it moves both or neither.

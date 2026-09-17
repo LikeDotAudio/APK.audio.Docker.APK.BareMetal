@@ -136,9 +136,13 @@ fn the_library_is_found_by_its_current_name_and_its_container_name() {
     let temporary = std::env::temp_dir().join(format!("oa-lib-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&temporary);
 
-    // A source checkout: the bench sits beside the crates that read it.
-    let checkout = temporary.join("APK:PODS").join("APK:BareMetal").join("SRC").join("Instruments:VISA");
+    // A source checkout: the bench is its own data repository in the pod, and
+    // the pre-split spelling beside it must lose.
+    let checkout = temporary.join("APK:PODS").join("POD:APK").join("APK:data:INSTRUMENTS").join("SRC");
     std::fs::create_dir_all(&checkout).unwrap();
+    std::fs::create_dir_all(
+        temporary.join("APK:PODS").join("APK:BareMetal").join("SRC").join("Instruments:VISA"),
+    ).unwrap();
     assert_eq!(
         crate::library_root(&temporary),
         checkout,

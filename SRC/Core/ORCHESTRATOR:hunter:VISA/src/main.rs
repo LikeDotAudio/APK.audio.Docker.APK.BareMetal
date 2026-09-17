@@ -127,15 +127,30 @@ pub(crate) fn tree_in_root(root: &Path, tree: &str) -> Option<PathBuf> {
         return Some(direct);
     }
     let mut stacks: Vec<PathBuf> = Vec::new();
+    let mut pod_stacks: Vec<PathBuf> = Vec::new();
     for split in SPLITS {
         let Ok(entries) = std::fs::read_dir(root.join(split)) else { continue };
         let mut found: Vec<PathBuf> = entries.flatten().map(|entry| entry.path()).collect();
         found.sort();
+        // AND ONE POD DOWN. Every stack became its own repository under a pod
+        // folder — `APK:PODS/POD:APK/APK:web:Static/SRC/APK:FrontEnd` — so the
+        // stack is two directories below the split, not one. Collected apart and
+        // tried after every first-level stack, so a layout that still files a
+        // stack directly under the split answers exactly as it did.
+        for pod in found.iter().filter(|path| {
+            path.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with("POD:"))
+        }) {
+            let Ok(children) = std::fs::read_dir(pod) else { continue };
+            let mut inside: Vec<PathBuf> = children.flatten().map(|entry| entry.path()).collect();
+            inside.sort();
+            pod_stacks.extend(inside);
+        }
         // A TREE MAY BE A STACK ITSELF -- `APK:BareMetal` is not filed inside a
         // stack, it IS one -- so `/BareMetal` mounted a path no checkout has.
         stacks.push(root.join(split));
         stacks.extend(found);
     }
+    stacks.extend(pod_stacks);
     if stacks.is_empty() {
         return None;
     }
@@ -234,7 +249,7 @@ pub fn frontend_root(root: &Path) -> PathBuf {
 }
 
 /// The bench instrument library this process reads:
-/// `<root>/APK:PODS/APK:BareMetal/SRC/Instruments:VISA` on a source checkout,
+/// `<root>/APK:PODS/POD:APK/APK:data:INSTRUMENTS/SRC` on a source checkout,
 /// `<root>/Instruments` in the container.
 ///
 /// This tree holds the VISA bench and nothing else. It used to hold twelve
@@ -252,6 +267,9 @@ pub fn frontend_root(root: &Path) -> PathBuf {
 /// tab that is simply empty.
 pub fn library_root(root: &Path) -> PathBuf {
     [
+        // Its own data repository since the stacks became repositories:
+        // `tree_in_root` crosses `APK:PODS/POD:APK/` to reach it.
+        "APK:data:INSTRUMENTS/SRC",
         "APK:PODS/APK:BareMetal/SRC/Instruments:VISA",
         "APK:BareMetal/Instruments:VISA",
         "Instruments:VISA",
@@ -262,9 +280,16 @@ pub fn library_root(root: &Path) -> PathBuf {
     .unwrap_or_else(|| root.join("Instruments"))
 }
 
-/// The BareMetal tree, whose crates carry their own control surfaces.
+/// The tree whose crates carry their own control surfaces.
+///
+/// THE POD, NOT THE NODE, on a source checkout. The plugin crates left
+/// `APK:BareMetal/` to become one repository each —
+/// `APK:PODS/POD:APK/APK:plugin:DANTE/SRC/gui`, and a vendor crate one level
+/// further, `APK:plugin:APPLETV/SRC/Discovery:AppleTV/gui` — so the node holds
+/// no `gui/` any more and walking it found no family at all. The pod is tried
+/// first; the node spellings stay behind it for a staged fixture or an image.
 pub fn baremetal_root(root: &Path) -> PathBuf {
-    ["APK:PODS/APK:BareMetal/SRC", "APK:BareMetal"]
+    ["POD:APK", "APK:PODS/APK:BareMetal/SRC", "APK:BareMetal"]
         .into_iter()
         .find_map(|name| tree_in_root(root, name))
         .unwrap_or_else(|| root.join("APK:BareMetal"))

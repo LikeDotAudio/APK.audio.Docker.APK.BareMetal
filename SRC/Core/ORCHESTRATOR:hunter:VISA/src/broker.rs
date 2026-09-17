@@ -211,6 +211,9 @@ pub fn node_directory(root: &Path) -> PathBuf {
         // A source checkout: `<root>/APK:PODS/APK:BareMetal/SRC`. The
         // `CONTAINER_SPLIT` candidates below are the image's staged layout.
         root.join(crate::CHECKOUT_SPLIT).join("APK:BareMetal").join(crate::STACK_SOURCE),
+        // The same node one pod down, where a checkout keeps it since every
+        // stack became its own repository: `<root>/APK:PODS/POD:APK/APK:BareMetal/SRC`.
+        root.join(crate::CHECKOUT_SPLIT).join(PLUGIN_POD).join("APK:BareMetal").join(crate::STACK_SOURCE),
         root.join(crate::CONTAINER_SPLIT).join("APK:BareMetal"),
         // AND THE HALF OF THE STACK THE CRATES ARE IN. Every stack was cut into
         // `SRC/` and `Docker/` on 2026-09-10 and the module crates went with the
@@ -224,20 +227,72 @@ pub fn node_directory(root: &Path) -> PathBuf {
         root.join(crate::CONTAINER_SPLIT).join("APK_BareMetal"),
     ]
     .into_iter()
-    .find(|candidate| holds_a_module(candidate))
+    // A NODE THAT HOLDS NO MODULE IS STILL THE NODE. The plugin crates left it
+    // for their own repositories (see `PLUGIN_POD`), so on a checkout the
+    // BareMetal sources carry `Core/` and the roster's `Core/Database/` and not
+    // one module folder — and "holds a module" alone rejected every candidate
+    // and answered the image's path on a checkout. A `Core` workspace beside it
+    // is the other thing only the node has.
+    .find(|candidate| holds_a_module(candidate) || candidate.join("Core").join("Cargo.toml").is_file())
     .unwrap_or_else(|| root.join(crate::CONTAINER_SPLIT).join("APK:BareMetal"))
 }
 
-/// Whether `directory` carries at least one `<Kind><sep><token>/config.ini`.
+/// The pod every plugin, library and data stack sits in, as a folder name under
+/// a split: `<root>/APK:PODS/POD:APK/APK:plugin:DANTE/SRC`.
+pub(crate) const PLUGIN_POD: &str = "POD:APK";
+
+/// Every directory a module walk starts from: the node, then the plugin pod when
+/// it holds a module and is not the node.
+///
+/// TWO ROOTS SINCE EVERY STACK BECAME ITS OWN REPOSITORY. The module crates moved
+/// out of `APK:BareMetal/` to `APK:PODS/POD:APK/APK:{plugin,lib}:<NAME>/SRC`, a
+/// sibling of the node rather than anything under it, so a walk from the node
+/// alone found zero modules — the quiet failure this file has now explained four
+/// times. The node stays first: the image stages its `config.ini`s under
+/// `APK:DOCKERS/APK:BareMetal`, and that is still where it reads them.
+pub fn module_roots(root: &Path) -> Vec<PathBuf> {
+    let mut roots = vec![node_directory(root)];
+    for split in crate::SPLITS {
+        let pod = root.join(split).join(PLUGIN_POD);
+        if !roots.contains(&pod) && holds_a_module(&pod) {
+            roots.push(pod);
+        }
+    }
+    roots
+}
+
+/// The name a module folder is known by: its own, or — for a stack's `SRC/` —
+/// the stack's. `APK:plugin:DANTE/SRC` is named `APK:plugin:DANTE`.
+pub fn module_name(path: &Path) -> Option<&str> {
+    let own = path.file_name()?.to_str()?;
+    if own == crate::STACK_SOURCE {
+        return path.parent()?.file_name()?.to_str();
+    }
+    Some(own)
+}
+
+/// A module folder: a name the taxonomy recognises and a `config.ini` in it.
+fn is_module(path: &Path) -> bool {
+    module_name(path).and_then(protocol_token).is_some() && path.join("config.ini").is_file()
+}
+
+/// Whether `directory` carries at least one `<Kind><sep><token>/config.ini` —
+/// directly, or as a stack's `<stack>/SRC/config.ini`.
 fn holds_a_module(directory: &Path) -> bool {
     let Ok(entries) = fs::read_dir(directory) else {
         return false;
     };
     entries.flatten().any(|entry| {
-        entry.file_name().to_str().and_then(protocol_token).is_some()
-            && entry.path().join("config.ini").is_file()
+        let path = entry.path();
+        is_module(&path) || is_module(&path.join(crate::STACK_SOURCE))
     })
 }
+
+/// Never descended into by the module walk. None of these can be a module
+/// folder or contain one, so skipping them changes only how long the answer
+/// takes — which matters now the walk starts at a pod holding every stack's
+/// build output. `protocol_census.NEVER_A_GROUP` is the same list.
+const NEVER_A_GROUP: [&str; 3] = ["target", "node_modules", "__pycache__"];
 
 /// How far below the node a module crate is allowed to sit.
 ///
@@ -284,20 +339,17 @@ const MAX_MODULE_DEPTH: usize = 5;
 /// benches serving the same commit publish the same list in the same order —
 /// `read_dir` order is a fact about a filesystem, not about this repository.
 pub fn module_dirs(root: &Path) -> Vec<PathBuf> {
-    fn is_module(path: &Path) -> bool {
-        path.file_name()
-            .and_then(|n| n.to_str())
-            .and_then(protocol_token)
-            .is_some()
-            && path.join("config.ini").is_file()
-    }
-
     fn modules_in(directory: &Path, depth: usize, out: &mut Vec<PathBuf>) {
         let Ok(entries) = fs::read_dir(directory) else {
             return;
         };
         let mut children: Vec<PathBuf> = entries
             .flatten()
+            .filter(|entry| {
+                entry.file_name().to_str().is_some_and(|name| {
+                    !name.starts_with('.') && !NEVER_A_GROUP.contains(&name)
+                })
+            })
             .map(|entry| entry.path())
             .filter(|path| path.is_dir())
             .collect();
@@ -316,7 +368,9 @@ pub fn module_dirs(root: &Path) -> Vec<PathBuf> {
     }
 
     let mut modules = Vec::new();
-    modules_in(&node_directory(root), 0, &mut modules);
+    for start in module_roots(root) {
+        modules_in(&start, 0, &mut modules);
+    }
     modules
 }
 
@@ -338,6 +392,30 @@ pub fn module_dirs(root: &Path) -> Vec<PathBuf> {
 /// reaches the census on its next run; a new kind that needs a KIND rather than
 /// just a prefix is still an edit in both files.
 const KIND_PREFIXES: [&str; 6] = ["Protocol", "Discovery", "Audio", "CLOCK", "apkaudio", "oaCom"];
+
+/// The planes a STACK name may carry and still be a module: `APK:<plane>:<NAME>`.
+///
+/// A stack is its own repository — `APK:plugin:DANTE/SRC/config.ini` — and its
+/// name is not `<Kind><sep><token>`: the first separator leaves `APK` as the
+/// prefix, which no kind names, so every plugin read as a stranger. The token is
+/// what follows the SECOND colon. Closed like `KIND_PREFIXES` and for the same
+/// reason: `APK:audio:komand` is the definition plane, `APK:data:*` carries data
+/// and no config contract, and `APK:plugins:Build` is the builder; none of them
+/// may be published as a module. `protocol_census.module_walk_rules()` reads this
+/// line too.
+const STACK_PLANES: [&str; 2] = ["plugin", "lib"];
+
+/// `APK:plugin:DANTE` -> `DANTE`, or `None` when the name is not a module stack.
+fn stack_token(dir_name: &str) -> Option<&str> {
+    let (plane, token) = dir_name.strip_prefix("APK:")?.split_once(':')?;
+    if token.is_empty() {
+        return None;
+    }
+    STACK_PLANES
+        .iter()
+        .any(|known| known.eq_ignore_ascii_case(plane))
+        .then_some(token)
+}
 
 /// The protocol a module folder is for, or `None` if it is not a module at all.
 ///
@@ -363,6 +441,9 @@ const KIND_PREFIXES: [&str; 6] = ["Protocol", "Discovery", "Audio", "CLOCK", "ap
 /// one module named `AVB-Milan` and not a module named `Milan` filed under a
 /// prefix of `Protocol-AVB`.
 pub fn protocol_token(dir_name: &str) -> Option<&str> {
+    if let Some(token) = stack_token(dir_name) {
+        return Some(token);
+    }
     let cut = dir_name.find(['-', ':'])?;
     let (prefix, proto) = (&dir_name[..cut], &dir_name[cut + 1..]);
     if proto.is_empty() {
@@ -399,7 +480,7 @@ pub fn protocol_crate_dir(root: &Path, proto: &str) -> Option<PathBuf> {
 
     let mut legacy = None;
     for path in module_dirs(root) {
-        let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+        let Some(name) = module_name(&path) else {
             continue;
         };
         let Some(token) = protocol_token(name) else {
@@ -688,7 +769,7 @@ mod ini_reading_tests {
 
         let mut found = 0usize;
         for path in &modules {
-            let name = path.file_name().unwrap().to_str().unwrap();
+            let name = module_name(path).unwrap();
             let token = protocol_token(name)
                 .unwrap_or_else(|| panic!("{name} was walked as a module and carries no token"));
             found += 1;
@@ -842,6 +923,48 @@ mod ini_reading_tests {
         std::fs::write(vendor.join("config.ini"), "[chromecast]\n").unwrap();
 
         assert_eq!(module_dirs(&directory), vec![node.join("Protocol-mqtt"), vendor.clone()]);
+        assert_eq!(protocol_crate_dir(&directory, "chromecast"), Some(vendor));
+        let _ = std::fs::remove_dir_all(&directory);
+    }
+
+    /// A stack's name carries its token after the SECOND colon, and only the
+    /// planes that hold modules count.
+    #[test]
+    fn a_stack_name_yields_the_token_after_its_plane() {
+        assert_eq!(protocol_token("APK:plugin:DANTE"), Some("DANTE"));
+        assert_eq!(protocol_token("APK:lib:MQTT"), Some("MQTT"));
+        assert_eq!(protocol_token("APK:plugins:Build"), None);
+        assert_eq!(protocol_token("APK:data:INSTRUMENTS"), None);
+        assert_eq!(protocol_token("APK:web:Static"), None);
+        assert_eq!(protocol_token("APK:plugin:"), None);
+    }
+
+    /// EVERY STACK ITS OWN REPOSITORY: the crates are `<pod>/APK:plugin:<NAME>/SRC`
+    /// beside the node, not under it, and a vendor crate is one level further
+    /// down in its stack's `SRC/`. The node still resolves — it holds `Core/` and
+    /// no module — and the walk reaches the pod from it.
+    #[test]
+    fn the_plugin_pod_beside_the_node_is_walked_too() {
+        let directory = scratch("pod-stacks");
+        let pod = directory.join("APK:PODS").join(PLUGIN_POD);
+        let node = pod.join("APK:BareMetal/SRC");
+        std::fs::create_dir_all(node.join("Core")).unwrap();
+        std::fs::write(node.join("Core/Cargo.toml"), "[workspace]\n").unwrap();
+        let mqtt = pod.join("APK:lib:MQTT/SRC");
+        std::fs::create_dir_all(&mqtt).unwrap();
+        std::fs::write(mqtt.join("config.ini"), "[mqtt]\n").unwrap();
+        let vendor = pod.join("APK:plugin:CHROMECAST/SRC/Discovery:ChromeCast");
+        std::fs::create_dir_all(&vendor).unwrap();
+        std::fs::write(vendor.join("config.ini"), "[chromecast]\n").unwrap();
+        // Not a module: the builder's plane is not one, and a target dir is skipped.
+        let builder = pod.join("APK:plugins:Build/SRC");
+        std::fs::create_dir_all(&builder).unwrap();
+        std::fs::write(builder.join("config.ini"), "[build]\n").unwrap();
+
+        assert_eq!(node_directory(&directory), node);
+        assert_eq!(module_dirs(&directory), vec![mqtt.clone(), vendor.clone()]);
+        assert_eq!(module_name(&mqtt), Some("APK:lib:MQTT"));
+        assert_eq!(protocol_crate_dir(&directory, "mqtt"), Some(mqtt));
         assert_eq!(protocol_crate_dir(&directory, "chromecast"), Some(vendor));
         let _ = std::fs::remove_dir_all(&directory);
     }

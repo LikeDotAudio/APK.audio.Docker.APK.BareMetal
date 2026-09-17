@@ -202,17 +202,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "apkaudio-heartbeat"
-version = "0.1.0"
-dependencies = [
- "apkaudio-contracts",
- "clap",
- "rumqttc",
- "serde_json",
- "tokio",
-]
-
-[[package]]
 name = "apkaudio-maclookup"
 version = "0.1.0"
 dependencies = [
