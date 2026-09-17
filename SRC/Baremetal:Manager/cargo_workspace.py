@@ -105,7 +105,13 @@ def resolve_target(name='auto'):
 
     ACTIVE_TARGET = chosen
     RUST_CORE_DIR = TARGETS[chosen]
-    ORCHESTRATOR_DIRECTORY = os.path.join(RUST_CORE_DIR, 'orchestrator')
+    # `ORCHESTRATOR:hunter:VISA` since the Core crates took the taxonomy; the bare
+    # `orchestrator` is the older spelling, kept behind it.
+    ORCHESTRATOR_DIRECTORY = next(
+        (candidate for candidate in (os.path.join(RUST_CORE_DIR, 'ORCHESTRATOR:hunter:VISA'),
+                                     os.path.join(RUST_CORE_DIR, 'orchestrator'))
+         if os.path.isdir(candidate)),
+        os.path.join(RUST_CORE_DIR, 'ORCHESTRATOR:hunter:VISA'))
     return chosen, RUST_CORE_DIR
 
 
@@ -653,7 +659,10 @@ class RustBackendManager:
         missing = []
         for crate_directory, name in (
                 (ORCHESTRATOR_DIRECTORY, "apkaudio-orchestrator"),
-                (os.path.abspath(os.path.join(
+                # Resolved through `node_paths` since the crate became its own
+                # repository, `APK:plugin:PTP/SRC`; the `ComProtocols` spelling
+                # it replaced had not existed since 2026-09-04.
+                (node_paths.crate_named("ptp") or os.path.abspath(os.path.join(
                     RUST_CORE_DIR, "..", "ComProtocols", "Protocol-ptp")), "ptp-monitor")):
             binary = locate_binary(crate_directory, name, mode)
             (targets if binary else missing).append(binary or name)

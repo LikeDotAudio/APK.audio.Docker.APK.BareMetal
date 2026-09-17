@@ -442,18 +442,22 @@ mod tests {
 
     /// The ordering, at the layer that actually enforces it: nothing runs
     /// against a module still in service.
+    ///
+    /// `snmp`, not `ptp`: ptp left `REGISTRY` for its own container (PLAN-3316.01),
+    /// so an engaged run of it is refused as "no such module in this build" and
+    /// this test was asserting about a module the process no longer carries.
     #[test]
     fn nothing_runs_until_the_module_is_withdrawn() {
         let mut register = Engagement::new();
-        let refused = run(&register, "ptp", Depth::Own);
+        let refused = run(&register, "snmp", Depth::Own);
         assert_eq!(
             refused.verdict(),
             apkaudio_contracts::self_test::Verdict::Refused
         );
         assert!(refused.checks().is_empty(), "a refused run executed checks");
 
-        register.set("ptp", Engaged::Engaged).unwrap();
-        let ran = run(&register, "ptp", Depth::Own);
+        register.set("snmp", Engaged::Engaged).unwrap();
+        let ran = run(&register, "snmp", Depth::Own);
         assert_eq!(ran.verdict(), apkaudio_contracts::self_test::Verdict::Pass);
         assert!(!ran.checks().is_empty());
     }

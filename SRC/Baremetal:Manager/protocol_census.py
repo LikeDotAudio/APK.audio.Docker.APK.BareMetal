@@ -478,10 +478,12 @@ def scan_directory(root: str, modules: list, unclassified: list):
         ini_path = os.path.join(folder, "config.ini")
         kind, folder_token, prefix = split_folder(name)
 
-        # THE STACK FOLDER ITSELF IS ONLY EVER A GROUP. Its crate is its `SRC/`,
-        # reached on the next level down; reporting the stack as a module with
-        # no config.ini would name every plugin twice, once as missing.
-        if listed != STACK_SOURCE and prefix.startswith("APK:"):
+        # THE STACK FOLDER ITSELF IS A GROUP ON A CHECKOUT. Its crate is its
+        # `SRC/`, reached on the next level down; reporting the stack as a module
+        # with no config.ini would name every plugin twice, once as missing. The
+        # image is the exception: it stages `APK:plugin:DANTE/config.ini` with no
+        # `SRC/` between, and that folder is the module.
+        if listed != STACK_SOURCE and prefix.startswith("APK:") and not os.path.isfile(ini_path):
             continue
         # And a stack `SRC/` that is not a crate is a group of vendor crates
         # (`APK:plugin:APPLETV/SRC/Discovery:AppleTV`), not a module without a
