@@ -362,7 +362,21 @@ pub fn module_dirs(root: &Path) -> Vec<PathBuf> {
         if depth + 1 >= MAX_MODULE_DEPTH {
             return;
         }
+        // A POD IS DESCENDED ONLY THROUGH ITS MODULE STACKS. It also holds the
+        // static site, whose `APK:OS/Footer/clock-faces` and
+        // `APK:OS/Header/audio-toggle` are kind-prefixed names inside the depth
+        // bound — groups today only because neither carries a `config.ini`.
+        // `protocol_census.scan_root` applies the same filter.
+        let in_pod = directory
+            .file_name()
+            .and_then(|n| n.to_str())
+            .is_some_and(|n| n.starts_with("POD:"));
         for group in groups {
+            if in_pod
+                && group.file_name().and_then(|n| n.to_str()).and_then(stack_token).is_none()
+            {
+                continue;
+            }
             modules_in(&group, depth + 1, out);
         }
     }

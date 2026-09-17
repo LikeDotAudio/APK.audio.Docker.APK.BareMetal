@@ -37,7 +37,7 @@ enum Commands {
         #[arg(long)]
         json: bool,
     },
-    /// Run protocol census across all crates in PLUGINS/ and node root
+    /// Run protocol census across all crates in the pod's module stacks and node root
     Protocols {
         #[arg(long)]
         json: bool,
@@ -59,19 +59,50 @@ fn resolve_node_root() -> PathBuf {
     if let Ok(env_root) = env::var("APK_NODE_ROOT") {
         return PathBuf::from(env_root);
     }
-    // Default to grandparent of this binary if in src/Core/manager, or CWD
+    // The node is the directory holding `Core/Cargo.toml` and the roster. It was
+    // "a `Cargo.toml` beside a `PLUGINS/`", and `PLUGINS/` dissolved when every
+    // plugin became its own repository in the pod — so no ancestor matched and
+    // this answered the working directory. Searched from this binary, then from
+    // the crate it was compiled out of (a cargo target dir is rarely under the
+    // node), then the working directory.
+    let is_node = |dir: &Path| dir.join("Core").join("Cargo.toml").is_file() && dir.join("agents.json").is_file();
     let exe = env::current_exe().unwrap_or_else(|_| PathBuf::from("."));
-    let mut current = exe.as_path();
-    while let Some(parent) = current.parent() {
-        if parent.join("Cargo.toml").exists() && parent.join("PLUGINS").exists() {
-            return parent.to_path_buf();
+    let compiled = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    for start in [exe.as_path(), compiled.as_path()] {
+        let mut current = Some(start);
+        while let Some(candidate) = current {
+            if is_node(candidate) {
+                return candidate.to_path_buf();
+            }
+            current = candidate.parent();
         }
-        current = parent;
     }
     env::current_dir().unwrap_or_else(|_| PathBuf::from("."))
 }
 
+/// The pod the node sits in on a checkout — `<pod>/APK:BareMetal/SRC` — when it
+/// holds a module stack; `None` in the image, where two above the node is `/`.
+fn resolve_pod_root(root: &Path) -> Option<PathBuf> {
+    let pod = root.parent()?.parent()?;
+    let entries = fs::read_dir(pod).ok()?;
+    entries
+        .flatten()
+        .any(|entry| entry.file_name().to_str().is_some_and(is_module_stack))
+        .then(|| pod.to_path_buf())
+}
+
+/// `APK:plugin:DANTE` / `APK:lib:MQTT`: a stack whose `SRC/` may hold a module.
+fn is_module_stack(name: &str) -> bool {
+    let mut parts = name.splitn(3, ':');
+    matches!(
+        (parts.next(), parts.next(), parts.next()),
+        (Some("APK"), Some(plane), Some(token))
+            if (plane.eq_ignore_ascii_case("plugin") || plane.eq_ignore_ascii_case("lib")) && !token.is_empty()
+    )
+}
+
 fn first_existing_dir(root: &Path, names: &[&str]) -> PathBuf {
+    let pod = resolve_pod_root(root);
     for name in names {
         let candidate = root.join(name);
         if candidate.is_dir() {
@@ -80,6 +111,12 @@ fn first_existing_dir(root: &Path, names: &[&str]) -> PathBuf {
         let candidate_plugin = root.join("PLUGINS").join(name);
         if candidate_plugin.is_dir() {
             return candidate_plugin;
+        }
+        // Each stack is its own repository in the pod beside the node.
+        if let Some(candidate_pod) = pod.as_ref().map(|pod| pod.join(name)) {
+            if candidate_pod.is_dir() {
+                return candidate_pod;
+            }
         }
     }
     root.join(names[0])
@@ -120,18 +157,32 @@ impl NodePaths {
         let repo_root = resolve_repo_root(&root);
 
         let core_workspace = root.join("Core");
-        let protocol_workspace = root.clone();
+        // The plugin workspace is the builder's repository in the pod since the
+        // plugins became stacks; the node itself is the fallback.
+        let protocol_workspace = resolve_pod_root(&root)
+            .map(|pod| pod.join("APK:plugins:Build").join("SRC"))
+            .filter(|build| build.join("Cargo.toml").is_file())
+            .unwrap_or_else(|| root.clone());
         let komand_workspace = first_existing_dir(&root, &["PLUGINS/APK:audio:komand", "APK:audio:komand"]);
         let contracts_directory = root.join("contracts");
-        let instruments_directory = first_existing_dir(&root, &["PLUGINS/Instruments:VISA", "Instruments:VISA", "Vendors/Visa Instruments"]);
-        let mqtt_directory = first_existing_dir(&root, &["PLUGINS/Storage:MQTT", "Storage:MQTT", "MQTT Data base"]);
-        let probes_directory = first_existing_dir(&root, &["PLUGINS/Monitor Probes", "Monitor Probes", "Monitor"]);
+        let instruments_directory = first_existing_dir(&root, &["PLUGINS/Instruments:VISA", "Instruments:VISA", "APK:data:INSTRUMENTS/SRC", "Vendors/Visa Instruments"]);
+        // The checkout keeps the agent in the databus pod; the image stages it as
+        // `/app/BareMetal/Storage:MQTT`.
+        let mut mqtt_directory = first_existing_dir(&root, &["PLUGINS/Storage:MQTT", "Storage:MQTT", "MQTT Data base"]);
+        if let Some(databus) = resolve_pod_root(&root)
+            .and_then(|pod| pod.parent().map(|pods| pods.join("POD:databus").join("DATABUS:agent:MQTT")))
+            .filter(|agent| agent.is_dir() && !mqtt_directory.is_dir())
+        {
+            mqtt_directory = databus;
+        }
+        let probes_directory = first_existing_dir(&root, &["PLUGINS/Monitor Probes", "Monitor Probes", "APK:plugin:DESKTOP_MONITOR/SRC", "Monitor"]);
         let roster_path = env::var("APK_ROSTER")
             .map(PathBuf::from)
             .unwrap_or_else(|_| root.join("agents.json"));
         let interfaces_directory = repo_root
             .join("APK:PODS")
-            .join("APK:audio:WebPortal")
+            .join("POD:APK")
+            .join("APK:web:Static")
             .join("SRC")
             .join("APK:OS")
             .join("Interfaces");
@@ -254,17 +305,40 @@ struct CrateConfig {
 
 fn find_crate_configs(paths: &NodePaths) -> Vec<CrateConfig> {
     let mut configs = Vec::new();
-    let search_roots = vec![paths.node_root.clone(), paths.node_root.join("PLUGINS")];
+    let mut search_roots = vec![paths.node_root.clone(), paths.node_root.join("PLUGINS")];
+    // Every module stack's `SRC/` in the pod, by name — not the whole pod, which
+    // also holds the static site's Softapp repositories and every build output.
+    if let Some(pod) = resolve_pod_root(&paths.node_root) {
+        if let Ok(entries) = fs::read_dir(&pod) {
+            let mut stacks: Vec<PathBuf> = entries
+                .flatten()
+                .filter(|entry| entry.file_name().to_str().is_some_and(is_module_stack))
+                .map(|entry| entry.path().join("SRC"))
+                .collect();
+            stacks.sort();
+            search_roots.extend(stacks);
+        }
+    }
 
     for root in search_roots {
         if !root.exists() {
             continue;
         }
-        for entry in WalkDir::new(root).into_iter().filter_map(|e| e.ok()) {
+        for entry in WalkDir::new(root)
+            .into_iter()
+            .filter_entry(|e| e.file_name().to_str().is_some_and(|n| n != "target" && !n.starts_with('.')))
+            .filter_map(|e| e.ok())
+        {
             if entry.file_name() == "config.ini" {
                 let parent = entry.path().parent().unwrap();
                 if parent.join("Cargo.toml").exists() {
-                    let folder_name = parent.file_name().unwrap().to_string_lossy().to_string();
+                    // A stack's crate folder is `SRC/`; it is known by the stack's name.
+                    let own = parent.file_name().unwrap().to_string_lossy().to_string();
+                    let folder_name = if own == "SRC" {
+                        parent.parent().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().to_string()).unwrap_or(own)
+                    } else {
+                        own
+                    };
                     if configs.iter().any(|c: &CrateConfig| c.folder_name == folder_name) {
                         continue;
                     }

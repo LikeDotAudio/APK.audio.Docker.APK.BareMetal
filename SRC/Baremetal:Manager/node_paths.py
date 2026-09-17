@@ -51,12 +51,46 @@ MODULES_DIRECTORY = os.path.dirname(os.path.abspath(__file__))
 NODE_ROOT = os.environ.get("APK_NODE_ROOT") or os.path.dirname(MODULES_DIRECTORY)
 
 # The repository root, for the tools that write into other top-level trees
-# (`interfaces_report` writes APK:OS frames). Four levels up from this file:
-# Baremetal:Manager -> APK:BareMetal -> APK:PODS -> repo. In the
-# container this resolves to nonsense and nothing asks for it; the reporter
-# takes `--out` there, which is what `agents.json` passes.
+# (`interfaces_report` writes APK:OS frames). Five levels up from this file:
+# Baremetal:Manager -> SRC -> APK:BareMetal -> POD:APK -> APK:PODS -> repo.
+# It was four until every stack became its own repository under a pod folder,
+# and four then named `APK:PODS/` — a root holding none of the trees asked for.
+# In the container this resolves to nonsense and nothing asks for it; the
+# reporter takes `--out` there, which is what `agents.json` passes.
 REPOSITORY_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(
-    os.path.dirname(MODULES_DIRECTORY))))
+    os.path.dirname(os.path.dirname(MODULES_DIRECTORY)))))
+
+# THE POD THIS NODE SITS IN, on a checkout: `APK:PODS/POD:APK/`, which holds
+# every stack as its own repository — `APK:plugin:DANTE/SRC`, `APK:lib:MQTT/SRC`,
+# `APK:data:INSTRUMENTS/SRC`, `APK:audio:komand`. The node is `<pod>/APK:BareMetal/SRC`,
+# so the pod is two above NODE_ROOT.
+#
+# `None` WHEN IT IS NOT A POD, and that is a guard rather than a nicety. In the
+# image NODE_ROOT is `/app/BareMetal` and two above it is `/`; the census walks
+# every directory under the root it is handed, and handing it `/` would walk
+# the container's whole filesystem. A pod is a directory holding a stack.
+STACK_PLANES = ("plugin", "lib")
+
+
+def _is_module_stack(name: str) -> bool:
+    """`APK:plugin:DANTE` / `APK:lib:MQTT` — a stack whose `SRC/` may hold a module."""
+    parts = name.split(":", 2)
+    return (len(parts) == 3 and parts[0] == "APK"
+            and parts[1].lower() in STACK_PLANES and bool(parts[2]))
+
+
+def _pod_directory():
+    candidate = os.path.dirname(os.path.dirname(NODE_ROOT))
+    try:
+        names = os.listdir(candidate)
+    except OSError:
+        return None
+    if any(_is_module_stack(name) for name in names):
+        return candidate
+    return None
+
+
+POD_DIRECTORY = _pod_directory()
 
 # The Rust workspaces. Three, not one: the protocol crates form their own
 # workspace at the node root because Cargo requires members to live below their
@@ -73,9 +107,16 @@ CORE_WORKSPACE = os.path.join(NODE_ROOT, "Core")
 # first, so an older checkout (or an image staging a `PLUGINS/` under the node
 # root) still answers; the first is returned when neither exists so a caller has
 # a path to name in its error.
+#
+# AND THEN THE BUILDER. `PLUGINS/` dissolved when every plugin became its own
+# repository: the workspace manifest, its lock and `apk-plugin-runner` are
+# `<pod>/APK:plugins:Build/SRC` now, and the crates it names are the stacks
+# beside it. Tried first; the `PLUGINS/` spellings stay behind it.
 PLUGINS_WORKSPACE = next(
-    (candidate for candidate in (os.path.join(os.path.dirname(NODE_ROOT), "PLUGINS"),
-                                 os.path.join(NODE_ROOT, "PLUGINS"))
+    (candidate for candidate in (
+        *([os.path.join(POD_DIRECTORY, "APK:plugins:Build", "SRC")] if POD_DIRECTORY else []),
+        os.path.join(os.path.dirname(NODE_ROOT), "PLUGINS"),
+        os.path.join(NODE_ROOT, "PLUGINS"))
      if os.path.isdir(candidate)),
     os.path.join(os.path.dirname(NODE_ROOT), "PLUGINS"),
 )
@@ -84,7 +125,7 @@ CONTRACTS_DIRECTORY = os.path.join(NODE_ROOT, "contracts")
 
 
 def _first_directory(*names):
-    """The first of `names` that is a directory at the node root or under PLUGINS, else the first.
+    """The first of `names` that is a directory at the node root, under PLUGINS or in the pod, else the first.
 
     NAMES IN THIS TREE MOVE, AND THEY MOVE WHILE YOU ARE READING THEM.
     `MQTT Data base` became `Storage:MQTT` on 2026-09-04 between two runs of
@@ -103,14 +144,25 @@ def _first_directory(*names):
         candidate_plugin = os.path.join(NODE_ROOT, "PLUGINS", name)
         if os.path.isdir(candidate_plugin):
             return candidate_plugin
+        # A stack is its own repository in the pod beside the node, and a
+        # checkout finds it there; the image stages it under the node instead.
+        if POD_DIRECTORY:
+            candidate_pod = os.path.join(POD_DIRECTORY, name)
+            if os.path.isdir(candidate_pod):
+                return candidate_pod
     return os.path.join(NODE_ROOT, names[0])
 
 
 KOMAND_WORKSPACE = _first_directory("PLUGINS/APK:audio:komand", "APK:audio:komand")
 
 
-# The bus-to-SQLite agent's tree. Both spellings, newest first.
-MQTT_DIRECTORY = _first_directory("Storage:MQTT", "MQTT Data base")
+# The bus-to-SQLite agent's tree. Both spellings, newest first — and then the
+# checkout's, which is not in this pod at all: the image stages
+# `APK:PODS/POD:databus/DATABUS:agent:MQTT` as `/app/BareMetal/Storage:MQTT`.
+MQTT_DIRECTORY = _first_directory(
+    "Storage:MQTT", "MQTT Data base",
+    *([os.path.join(os.path.dirname(POD_DIRECTORY), "POD:databus", "DATABUS:agent:MQTT")]
+      if POD_DIRECTORY else []))
 
 # The instrument catalogue. Both spellings, newest first.
 #
@@ -119,10 +171,16 @@ MQTT_DIRECTORY = _first_directory("Storage:MQTT", "MQTT Data base")
 # quietly wrong" `_first_directory` was written to end, and it duly did: the
 # folder left `Vendors/` under PLAN-336.01 and this went on naming a path that
 # was not there. Declared down here because the helper has to exist first.
-INSTRUMENTS_DIRECTORY = _first_directory("Instruments:VISA", "Vendors/Visa Instruments")
+#
+# The checkout's spelling since the stacks became repositories is a data stack
+# in the pod, `APK:data:INSTRUMENTS/SRC`; the image's is still `Instruments:VISA`.
+INSTRUMENTS_DIRECTORY = _first_directory(
+    "Instruments:VISA", "APK:data:INSTRUMENTS/SRC", "Vendors/Visa Instruments")
 
-# The telemetry probes the supervisor starts as agents.
-PROBES_DIRECTORY = _first_directory("Monitor Probes", "Monitor")
+# The telemetry probes the supervisor starts as agents. The checkout's copy is
+# the Linux desktop probe's own stack, `APK:plugin:DESKTOP_MONITOR/SRC`.
+PROBES_DIRECTORY = _first_directory(
+    "Monitor Probes", "APK:plugin:DESKTOP_MONITOR/SRC", "Monitor")
 ROSTER_PATH = os.environ.get("APK_ROSTER") or os.path.join(NODE_ROOT, "agents.json")
 
 # WHERE THE INTERFACE FRAMES GO, and the one copy of it. `interfaces_report`
@@ -132,40 +190,69 @@ ROSTER_PATH = os.environ.get("APK_ROSTER") or os.path.join(NODE_ROOT, "agents.js
 # stopped being top-level — while the reader looked under
 # `APK:PODS/APK:audio:WebPortal/`. A hand-run report therefore landed
 # somewhere the drawing tool never looked, and neither side errored.
+# `APK:audio:WebPortal` is `APK:web:Static` since it became its own repository
+# in the pod, and the tree kept its place under the stack's `SRC/`.
 APK_OS_DIRECTORY = os.path.join(
-    REPOSITORY_ROOT, "APK:PODS", "APK:audio:WebPortal", "SRC", "APK:OS")
+    REPOSITORY_ROOT, "APK:PODS", "POD:APK", "APK:web:Static", "SRC", "APK:OS")
 INTERFACES_DIRECTORY = os.path.join(APK_OS_DIRECTORY, "Interfaces")
 STATE_DIRECTORY = os.environ.get("APK_STATE_DIRECTORY", "/var/lib/apkaudio")
 
 
 def crate_directories():
-    """Every directory under node root or PLUGINS that looks like a protocol crate.
+    """Every directory under node root, PLUGINS or a pod stack that looks like a protocol crate.
 
     A candidate carries both `config.ini` and `Cargo.toml`. Classification —
     which of these is a protocol, a discovery mechanism, a transport or a
     clock — belongs to `protocol_census.KIND_PREFIXES` and is deliberately not
     repeated here; this returns the candidates and the census names them.
+
+    THE STACKS ARE WALKED BY NAME, NOT THE POD. The pod also holds the static
+    site's 83 Softapp repositories and every stack's build output; a walk of all
+    of it to find two dozen `config.ini`s is the cost of not knowing where the
+    crates are, and here it is known: `APK:{plugin,lib}:<NAME>/SRC`, and a vendor
+    crate one level down inside it.
     """
     found = []
     search_dirs = [NODE_ROOT, PLUGINS_WORKSPACE]
+    if POD_DIRECTORY:
+        search_dirs += [os.path.join(POD_DIRECTORY, name, "SRC")
+                        for name in sorted(os.listdir(POD_DIRECTORY)) if _is_module_stack(name)]
     for search_root in search_dirs:
         if not os.path.isdir(search_root):
             continue
         for root, dirs, files in os.walk(search_root):
+            dirs[:] = [d for d in dirs
+                       if not d.startswith(".") and d not in ("target", "node_modules", "__pycache__")]
             if "config.ini" in files and "Cargo.toml" in files:
                 if root not in found:
                     found.append(root)
     return sorted(found)
 
 
+def crate_name(folder: str) -> str:
+    """The name a crate folder is known by: its own, or its stack's for a `SRC/`.
+
+    `APK:plugin:DANTE/SRC` is `APK:plugin:DANTE` — the same rule
+    `broker.rs::module_name` applies, so the two read one tree the same way.
+    """
+    name = os.path.basename(folder)
+    if name == "SRC":
+        return os.path.basename(os.path.dirname(folder))
+    return name
+
+
 def crate_named(token: str):
     """One crate directory, matched case-folded on the full folder name or its
     token half. `Protocol-midi`, `protocol-midi` and `midi` all resolve, because
-    the folder prefix is a taxonomy a caller should not have to spell."""
+    the folder prefix is a taxonomy a caller should not have to spell — and so do
+    `APK:plugin:MIDI` and `midi`, the stack spelling's token being what follows
+    its plane."""
     wanted = token.strip().casefold()
     for folder in crate_directories():
-        name = os.path.basename(folder)
+        name = crate_name(folder)
         if name.casefold() == wanted:
+            return folder
+        if _is_module_stack(name) and name.split(":", 2)[2].casefold() == wanted:
             return folder
         for separator in ("-", ":"):
             if separator in name and name.split(separator, 1)[1].casefold() == wanted:

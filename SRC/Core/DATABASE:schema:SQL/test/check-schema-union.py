@@ -106,8 +106,8 @@ if REPO_ROOT is None:                                     # pragma: no cover
     sys.exit("check-schema-union: no APK:PODS/ above " + HERE
              + " — this is not a checkout of this repository.")
 
-APPLY_SCHEMA = "APK:PODS/DATABASE:server:SQL/SRC/api/bin/apply-schema.php"
-DOCKERFILE = "APK:PODS/DATABASE:server:SQL/Docker/Dockerfile.php"
+APPLY_SCHEMA = "APK:PODS/POD:database/DATABASE:server:SQL/SRC/api/bin/apply-schema.php"
+DOCKERFILE = "APK:PODS/POD:database/DATABASE:server:SQL/Docker/Dockerfile.php"
 
 DOCKERS = "APK:PODS"
 
@@ -145,14 +145,15 @@ DB_SERVICE = "mariadb"
 SOURCE_ROOTS = {
     "broker-sqlcapture:local": {
         "name": "Broker-SqlCapture (Protocol-sql)",
-        "roots": (DOCKERS + "/POD:APK/APK:BareMetal/PLUGINS/PLUGIN:protocol:SQL/src",),
+        # Its own repository since the plugins became stacks: APK:plugin:SQL/SRC.
+        "roots": (DOCKERS + "/POD:APK/APK:plugin:SQL/SRC/src",),
         "suffix": ".rs",
         "lang": "rust",
     },
     "storage-php:local": {
         "name": "APK PHP tier (Web_Front/public/api + SQL database/SRC/api)",
-        "roots": (DOCKERS + "/APK:audio:WebPortal/SRC/APK:Softapps/SCAN/Web_Front/public/api",
-                  DOCKERS + "/DATABASE:server:SQL/SRC/api"),
+        "roots": (DOCKERS + "/POD:APK/APK:web:Static/SRC/APK:Softapps/SCAN/Web_Front/public/api",
+                  DOCKERS + "/POD:database/DATABASE:server:SQL/SRC/api"),
         "suffix": ".php",
         "lang": "php",
     },

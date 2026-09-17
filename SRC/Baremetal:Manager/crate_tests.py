@@ -70,7 +70,9 @@ def discover_protocols():
     `Vendors/` out now that the crates sit beside them rather than under a
     `ComProtocols/` folder of their own.
     """
-    return sorted((Path(d).name for d in node_paths.crate_directories()), key=str.lower)
+    # By the crate's NAME, not its folder: a stack's crate folder is `SRC/`, and
+    # thirty crates all called `SRC` would each resolve to whichever came first.
+    return sorted((node_paths.crate_name(d) for d in node_paths.crate_directories()), key=str.lower)
 
 
 PROTOCOLS = discover_protocols()

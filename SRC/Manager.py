@@ -132,7 +132,7 @@ def run_config(args) -> int:
     import configparser
     pairs = node_paths.config_files()
     if not pairs:
-        print(f"no crate config.ini under {node_paths.PROTOCOL_WORKSPACE}", file=sys.stderr)
+        print(f"no crate config.ini under {node_paths.NODE_ROOT} or the pod {node_paths.POD_DIRECTORY}", file=sys.stderr)
         return 1
     if args.show:
         folder = node_paths.crate_named(args.show)
@@ -144,13 +144,13 @@ def run_config(args) -> int:
         with open(path, encoding="utf-8") as handle:
             sys.stdout.write(handle.read())
         return 0
-    print(f"{len(pairs)} crate config.ini file(s) under {node_paths.PROTOCOL_WORKSPACE}\n")
+    print(f"{len(pairs)} crate config.ini file(s) under {node_paths.NODE_ROOT} and the pod {node_paths.POD_DIRECTORY}\n")
     for folder, path in pairs:
         parser = configparser.ConfigParser()
         try:
             parser.read(path, encoding="utf-8")
         except Exception as failure:
-            print(f"  {os.path.basename(folder):24} UNPARSEABLE -- {failure}")
+            print(f"  {node_paths.crate_name(folder):24} UNPARSEABLE -- {failure}")
             continue
         sections = parser.sections()
         topic = ""
@@ -159,7 +159,7 @@ def run_config(args) -> int:
                 topic = parser.get(section, "topic")
                 break
         keys = sum(len(parser.options(section)) for section in sections)
-        print(f"  {os.path.basename(folder):24} {len(sections):2} section(s) "
+        print(f"  {node_paths.crate_name(folder):24} {len(sections):2} section(s) "
               f"{keys:3} key(s)  {topic}")
     return 0
 

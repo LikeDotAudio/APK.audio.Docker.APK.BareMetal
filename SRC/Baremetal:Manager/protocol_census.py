@@ -89,6 +89,9 @@ import node_paths
 
 TREE_PATHS = [
     os.environ.get("APK_COMPROTOCOLS", ""),
+    # The pod every plugin and library stack is its own repository in, on a
+    # checkout. `None` in the image, where it would otherwise be `/`.
+    node_paths.POD_DIRECTORY or "",
     node_paths.PLUGINS_WORKSPACE if hasattr(node_paths, "PLUGINS_WORKSPACE") else os.path.join(node_paths.PROTOCOL_WORKSPACE, "PLUGINS"),
     node_paths.PROTOCOL_WORKSPACE,
     "/app/APK:DOCKERS/APK:BareMetal/PLUGINS",
@@ -128,6 +131,21 @@ KIND_PREFIXES = {
     "oacom": "protocol",
 }
 
+# THE STACK PLANES, the second half of the taxonomy. Every plugin and library is
+# its own repository now, named `APK:<plane>:<NAME>` with its crate in `SRC/`, and
+# that name has no `<Kind><sep>` prefix at all -- split at the first colon it is
+# `APK` and a token of `plugin:DANTE`, which no kind names. So the plane is the
+# kind and the token follows the SECOND colon. `broker.rs::STACK_PLANES` is the
+# set of record; `module_walk_rules` reads it and the difference is reported.
+STACK_PLANES = {
+    "plugin": "plugin",
+    "lib": "library",
+}
+
+# The half of a stack its sources are in. A module folder named this is known by
+# its stack's name, as `broker.rs::module_name` has it.
+STACK_SOURCE = "SRC"
+
 # The three the config publisher writes about every folder it can read. Named
 # here once; see the contract above for why they are not evidence.
 PUBLISHER_TOPICS = ("config", "status", "host")
@@ -148,7 +166,16 @@ PUBLISHER_TOPICS = ("config", "status", "host")
 # A named tree is what broke, so there is no named tree any more, and the depth
 # and the taxonomy are read from the Rust at run time rather than kept a third
 # time here.
-BROKER_RS = os.path.join("Core", "orchestrator", "src", "broker.rs")
+#
+# TWO SPELLINGS OF THE CRATE. It is `Core/ORCHESTRATOR:hunter:VISA/`, and the
+# one-name constant here still said `Core/orchestrator/` -- which found no
+# `broker.rs`, returned `from: None`, and walked UNBOUNDED without a word. Current
+# name first.
+BROKER_RS_CANDIDATES = (
+    os.path.join("Core", "ORCHESTRATOR:hunter:VISA", "src", "broker.rs"),
+    os.path.join("Core", "orchestrator", "src", "broker.rs"),
+)
+BROKER_RS = BROKER_RS_CANDIDATES[0]
 
 # Never descended into. None of these can be a module folder -- a module needs a
 # kind prefix and a `config.ini` -- and none can contain one, so skipping them
@@ -163,9 +190,11 @@ def broker_rs_paths(root: str = ""):
     census is run from both.
     """
     here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    yield os.path.join(here, BROKER_RS)
+    for relative in BROKER_RS_CANDIDATES:
+        yield os.path.join(here, relative)
     if root:
-        yield os.path.join(root, BROKER_RS)
+        for relative in BROKER_RS_CANDIDATES:
+            yield os.path.join(root, relative)
 
 
 def module_walk_rules(root: str = ""):
@@ -190,16 +219,20 @@ def module_walk_rules(root: str = ""):
         depth = re.search(r"const\s+MAX_MODULE_DEPTH\s*:\s*usize\s*=\s*(\d+)\s*;", text)
         block = re.search(r"const\s+KIND_PREFIXES\s*:\s*\[&str;\s*\d+\]\s*=\s*\[([^\]]*)\]", text)
         names = re.findall(r'"([^"]+)"', block.group(1)) if block else []
-        if not depth or not names:
+        planes_block = re.search(r"const\s+STACK_PLANES\s*:\s*\[&str;\s*\d+\]\s*=\s*\[([^\]]*)\]", text)
+        planes = re.findall(r'"([^"]+)"', planes_block.group(1)) if planes_block else []
+        if not depth or not names or not planes:
             raise SystemExit(
                 "protocol_census: %s no longer declares the walk rules in the shape "
                 "this file reads -- expected `const MAX_MODULE_DEPTH: usize = N;` and "
-                "`const KIND_PREFIXES: [&str; N] = [..];`. Fix the reader rather than "
+                "`const KIND_PREFIXES: [&str; N] = [..];` and `const STACK_PLANES: [&str; N] = [..];`. "
+                "Fix the reader rather than "
                 "copying the values back into the census: two walks that disagree "
                 "silently is the defect both files exist to prevent." % path)
-        return {"from": path, "maxModuleDepth": int(depth.group(1)), "kindPrefixes": names}
+        return {"from": path, "maxModuleDepth": int(depth.group(1)), "kindPrefixes": names,
+                "stackPlanes": planes}
     return {"from": None, "maxModuleDepth": None,
-            "kindPrefixes": sorted(set(KIND_PREFIXES))}
+            "kindPrefixes": sorted(set(KIND_PREFIXES)), "stackPlanes": sorted(STACK_PLANES)}
 
 # How long to hold the subscription open. Retained messages are delivered at
 # once on SUBACK, so this is a settle time and not a sample window; it is long
@@ -226,7 +259,15 @@ def split_folder(name: str):
     Returns (kind, token, prefix) with kind None when the prefix is not in the
     taxonomy -- the caller decides what to do about that, and it is not
     "pretend the folder is not there".
+
+    A STACK NAME FIRST: `APK:plugin:DANTE` -> ('plugin', 'DANTE', 'APK:plugin').
+    Its token follows the plane, not the first colon; see `STACK_PLANES`.
     """
+    parts = name.split(":", 2)
+    if len(parts) == 3 and parts[0] == "APK" and parts[2].strip():
+        plane = STACK_PLANES.get(parts[1].strip().lower())
+        if plane is not None:
+            return plane, parts[2].strip(), "APK:" + parts[1]
     best = None
     for separator in ("-", ":"):
         index = name.find(separator)
@@ -356,6 +397,14 @@ def read_tree():
                 "onlyInBrokerRs": sorted(theirs - mine),
                 "brokerRs": rules["from"],
             }
+        mine_planes = set(STACK_PLANES)
+        theirs_planes = {name.lower() for name in rules.get("stackPlanes", [])}
+        if mine_planes != theirs_planes:
+            source["stackPlaneDrift"] = {
+                "onlyInCensus": sorted(mine_planes - theirs_planes),
+                "onlyInBrokerRs": sorted(theirs_planes - mine_planes),
+                "brokerRs": rules["from"],
+            }
     if unclassified:
         # Surfaced rather than counted: a crate carrying a config under a
         # prefix the taxonomy does not name is either a new kind that belongs
@@ -407,17 +456,39 @@ def scan_directory(root: str, modules: list, unclassified: list):
     handed back as a group, because that is what `is_module` calls it.
     """
     groups = []
-    for name in sorted(os.listdir(root)):
-        folder = os.path.join(root, name)
+    # A POD IS READ ONLY THROUGH ITS MODULE STACKS -- the filter
+    # `broker.rs::module_dirs` applies. The pod also holds the static site, whose
+    # `APK:OS/Footer/clock-faces` is a kind-prefixed name inside the depth bound,
+    # and `APK:audio:komand` / `APK:YoControl`, which are not modules by plane.
+    in_pod = os.path.basename(root).startswith("POD:")
+    for listed in sorted(os.listdir(root)):
+        folder = os.path.join(root, listed)
         if not os.path.isdir(folder):
             continue
-        if not (name.startswith(".") or name in NEVER_A_GROUP):
+        if in_pod and split_folder(listed)[2] not in ["APK:" + plane for plane in STACK_PLANES]:
+            continue
+        # A stack's `SRC/` is known by the stack's name -- `APK:plugin:DANTE/SRC`
+        # is the module `APK:plugin:DANTE` -- which is `broker.rs::module_name`.
+        name = os.path.basename(root) if listed == STACK_SOURCE else listed
+        if not (listed.startswith(".") or listed in NEVER_A_GROUP):
             ini = os.path.join(folder, "config.ini")
             kind_of, _, _ = split_folder(name)
             if not (kind_of is not None and os.path.isfile(ini)):
                 groups.append(folder)
         ini_path = os.path.join(folder, "config.ini")
         kind, folder_token, prefix = split_folder(name)
+
+        # THE STACK FOLDER ITSELF IS ONLY EVER A GROUP. Its crate is its `SRC/`,
+        # reached on the next level down; reporting the stack as a module with
+        # no config.ini would name every plugin twice, once as missing.
+        if listed != STACK_SOURCE and prefix.startswith("APK:"):
+            continue
+        # And a stack `SRC/` that is not a crate is a group of vendor crates
+        # (`APK:plugin:APPLETV/SRC/Discovery:AppleTV`), not a module without a
+        # config: the missing-config report is for a crate, so it needs a manifest.
+        if (listed == STACK_SOURCE and not os.path.isfile(ini_path)
+                and not os.path.isfile(os.path.join(folder, "Cargo.toml"))):
+            continue
 
         if kind is None:
             if os.path.isfile(ini_path) and os.path.isfile(os.path.join(folder, "Cargo.toml")):
@@ -1011,6 +1082,8 @@ def main() -> int:
         (tree.get("walkRules") or {}).get("from") or "NOWHERE — broker.rs not found, walk unbounded"))
     if tree.get("kindPrefixDrift"):
         print("  ⚠ kind prefixes differ from broker.rs: %s" % tree["kindPrefixDrift"])
+    if tree.get("stackPlaneDrift"):
+        print("  ⚠ stack planes differ from broker.rs: %s" % tree["stackPlaneDrift"])
     print("bus %s (%s topics) · %s" % (
         document["sources"]["bus"]["broker"],
         document["sources"]["bus"]["topics"],

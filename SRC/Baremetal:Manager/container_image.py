@@ -76,8 +76,12 @@ CONTAINER_NAME = os.environ.get("APK_CONTAINER", "Node-BareMetal")
 # host counterpart for and names them, rather than only checking what it knows.
 STAGED_PYTHON = (
     ("Baremetal:Manager", "/app/BareMetal/Baremetal:Manager"),
-    ("PLUGINS/Storage:MQTT", "/app/BareMetal/Storage:MQTT"),
-    ("PLUGINS/Monitor Probes", "/app/BareMetal/Monitor Probes"),
+    # RESOLVED, NOT SPELLED: both trees left the node for repositories of their
+    # own (`POD:databus/DATABUS:agent:MQTT`, `APK:plugin:DESKTOP_MONITOR/SRC`),
+    # and `PLUGINS/<name>` under the node named nothing. `node_paths` finds them
+    # in a checkout and in the image; an absolute path survives the join below.
+    (node_paths.MQTT_DIRECTORY, "/app/BareMetal/Storage:MQTT"),
+    (node_paths.PROBES_DIRECTORY, "/app/BareMetal/Monitor Probes"),
     ("Manager.py", "/app/BareMetal/Manager.py"),
     ("test_rust.py", "/app/BareMetal/test_rust.py"),
     ("build_container.py", "/app/BareMetal/build_container.py"),
