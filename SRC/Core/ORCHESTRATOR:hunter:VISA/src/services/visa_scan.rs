@@ -26,6 +26,12 @@ use super::visa::{harvest_retained_devices, probe_idn_by_host, scan_log,
 use crate::visa_constants::DEVICE_TOPIC_KEYS;
 use crate::{discovered, instruments};
 
+/// How long an instrument may go unsighted before its presence says offline.
+/// A pass is the five-minute idle plus the sweep (measured 2026-09-17: 21–24 s),
+/// so this is three passes: an instrument a GPIB gateway drops from one scan is
+/// not a departure.
+const PRESENCE_INACTIVE_AFTER: std::time::Duration = std::time::Duration::from_secs(3 * 330);
+
 /// Start the Discovered mirror and the VISA scan loop that feeds it.
 ///
 /// The mirror is spawned synchronously, before the task, for the same reason it
@@ -36,6 +42,18 @@ pub(crate) fn spawn(root: PathBuf, mqtt_host: String, mqtt_port: u16, no_scan: b
     // One mirror of the retained discovery tree serves both the scan loop, which
     // rebuilds the panel FILES, and the watcher task, which keeps the rows live.
     let discovered_mirror = discovered::Mirror::spawn(root.clone(), &mqtt_host, mqtt_port);
+
+    // The instruments' STATUS, one retained document per instrument at
+    // `APK.audio/Discovery/visa/{deviceId}` (PLAN-3318.01) — the same tracker
+    // every discovery plugin reports through, with its own session and its one
+    // five-second tick.
+    apk_plugin_runner::presence::start(
+        "visa",
+        &mqtt_host,
+        mqtt_port,
+        vec!["visa".to_string()],
+        Some(PRESENCE_INACTIVE_AFTER),
+    );
 
     let (visa_mqtt_host, visa_mqtt_port) = (mqtt_host.clone(), mqtt_port);
     let args_no_scan = no_scan;
@@ -154,10 +172,6 @@ pub(crate) fn spawn(root: PathBuf, mqtt_host: String, mqtt_port: u16, no_scan: b
         // heartbeat, the panels built from the retained tree, and the rescan
         // trigger. The instruments are the ones the last scan found.
         let mut skip_scan = args_no_scan;
-        // The DeviceRecord side of the scan, outside the loop so it survives a
-        // rescan: it is the record of what this agent has on the broker, and a
-        // per-pass register would forget the documents it still has to clear.
-        let mut discovered = apkaudio_contracts::device_publish::Register::new();
         loop {
 
         if skip_scan {
@@ -222,20 +236,12 @@ pub(crate) fn spawn(root: PathBuf, mqtt_host: String, mqtt_port: u16, no_scan: b
                 }
                 println!("   🧹 [VISA AGENT] cleared retained topics for {} previous device(s)", old_prefixes.len());
             }
-            // The DeviceRecords go with them, in the same breath and for the
-            // same reason: an instrument that changed category — or that has
-            // been unplugged since the last pass — must not be left in the
-            // registry after its row has gone from the Discovered tab. The
-            // sweep below republishes everything still there, so this is a
-            // clear-and-rewrite rather than a gap.
-            for publication in discovered.retract_all() {
-                let _ = mqtt_client.publish(
-                    publication.topic,
-                    rumqttc::QoS::AtLeastOnce,
-                    true,
-                    Vec::<u8>::new(),
-                );
-            }
+            // The Discovery documents do NOT go with them (PLAN-3318.01). They
+            // used to be retracted here and rewritten by the sweep — a
+            // clear-and-rewrite of every instrument every five minutes, which
+            // the capture recorded as history. They are presence now: an
+            // instrument that has been unplugged goes offline on the tracker's
+            // clock, and one still there writes nothing.
         }
 
         scanning_flag.store(true, std::sync::atomic::Ordering::Relaxed);
@@ -405,22 +411,13 @@ pub(crate) fn spawn(root: PathBuf, mqtt_host: String, mqtt_port: u16, no_scan: b
                             if serial_is_usable {
                                 sighting = sighting.serial(&serial);
                             }
-                            let now_ms = std::time::SystemTime::now()
-                                .duration_since(std::time::UNIX_EPOCH)
-                                .map(|d| d.as_millis() as i64)
-                                .unwrap_or(0);
-                            match discovered.observe(&sighting, now_ms) {
-                                Ok(Some(publication)) => {
-                                    let _ = mqtt_client.publish(
-                                        publication.topic,
-                                        rumqttc::QoS::AtLeastOnce,
-                                        true,
-                                        publication.payload.into_bytes(),
-                                    );
-                                }
-                                Ok(None) => {}
-                                Err(e) => scan_log(&mqtt_client, "warn",
-                                    format!("{model} at {dev} not published as a DeviceRecord: {e}")),
+                            // As presence (PLAN-3318.01): only an instrument that
+                            // answered is a sighting. One that misses a pass —
+                            // this bench's GPIB gateway answers three of four
+                            // on one scan and four on the next — stays online
+                            // until PRESENCE_INACTIVE_AFTER says otherwise.
+                            if is_online {
+                                apk_plugin_runner::presence::seen(&sighting, Some(&topic_prefix));
                             }
                         }
 
@@ -601,6 +598,19 @@ pub(crate) fn spawn(root: PathBuf, mqtt_host: String, mqtt_port: u16, no_scan: b
         set_scan_state(&mqtt_client, "idle");
         scan_log(&mqtt_client, "ok",
             format!("Scan complete — {} device(s) published to the bus", scan_topic_to_resource.len()));
+
+        // A row this pass did not publish again was cleared above; its link
+        // to presence (not one of DEVICE_TOPIC_KEYS) goes with it. PLAN-3318.01.
+        let unpublished: Vec<String> = topic_to_resource
+            .lock()
+            .unwrap()
+            .keys()
+            .filter(|prefix| !scan_topic_to_resource.contains_key(*prefix))
+            .cloned()
+            .collect();
+        for prefix in &unpublished {
+            apk_plugin_runner::presence::unlink(prefix);
+        }
 
         // Publish the fresh topic→resource mapping for the Write daemon.
         *topic_to_resource.lock().unwrap() = scan_topic_to_resource;

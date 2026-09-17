@@ -83,7 +83,7 @@ const ONLINE_WINDOW_SECONDS: f64 = 15.0 * 60.0;
 ///
 /// `online_since` is hidden for the same reason `last_online` is: the column
 /// the operator reads is `last_seen`, which `rows_for` writes out of both.
-const HIDDEN_COLUMNS: [&str; 8] = [
+const HIDDEN_COLUMNS: [&str; 11] = [
     "last_online",
     "online_since",
     "connected",
@@ -92,6 +92,9 @@ const HIDDEN_COLUMNS: [&str; 8] = [
     "_row_state",
     "_topic_prefix",
     "reachable",
+    presence_status::STATE_FIELD,
+    presence_status::ONLINE_FIELD,
+    presence_status::OFFLINE_FIELD,
 ];
 
 /// `{field: value}` for one device.
@@ -154,6 +157,11 @@ pub struct State {
     /// carried they rendered identically. The agents have always published
     /// this; nothing downstream was reading it.
     pub agents: Agents,
+    /// `{Discovery topic: status}` — the retained presence documents
+    /// (PLAN-3318.01). See `discovered_presence.rs`.
+    pub presence: BTreeMap<String, apkaudio_contracts::discovery_presence::DiscoveryPresence>,
+    /// `{hunter Device prefix: Discovery topic}` — how a row finds its status.
+    pub presence_links: BTreeMap<String, String>,
 }
 
 // ── Collection ───────────────────────────────────────────────────────────────
@@ -177,8 +185,11 @@ pub struct State {
 ///
 /// `SCAN_STATE_TOPIC` and `CLEAR_TOPIC` both live under this prefix, so they
 /// come along with it.
-const SUBSCRIPTIONS: [&str; 2] = [
+const SUBSCRIPTIONS: [&str; 3] = [
     "APK.audio/System/Protocols/#",
+    // Device STATUS (PLAN-3318.01): one retained presence document per device,
+    // written on a transition only, so this adds a replay and then silence.
+    presence_status::SUBSCRIPTION,
     // Our own output tree, narrowed to exactly the legacy `<category>/config`
     // topics we exist to delete. `Discovered/#` would also replay every table we
     // publish — tens of kilobytes of rows we already have, read back for nothing.
@@ -199,6 +210,10 @@ fn set_default(fields: &mut Fields, key: &str, value: String) {
 /// and a VISA instrument is identified by model plus device index.
 pub fn ingest(state: &mut State, topic: &str, payload: &str, retained: bool) {
     let value = payload.trim();
+
+    if presence_status::ingest(state, topic, payload) {
+        return;
+    }
 
     if topic == SCAN_STATE_TOPIC {
         state.scanning = value == "scanning";
@@ -541,6 +556,9 @@ pub fn ingest(state: &mut State, topic: &str, payload: &str, retained: bool) {
 /// nothing else reads it, and because `main.rs` is a god file three sessions are
 /// splitting at once — a `mod` line added there is a merge conflict for a fact
 /// that belongs in this file.
+#[path = "discovered_presence.rs"]
+pub(crate) mod presence_status;
+
 #[path = "families.rs"]
 pub(crate) mod families;
 
@@ -574,6 +592,15 @@ pub fn row_state(fields: &Fields, now: f64) -> &'static str {
             Some("0") | Some("false") | Some("False")
         )
     };
+
+    // The device's retained presence, when a hunter links this row to one
+    // (PLAN-3318.01). The tracker holds the sighting clock first-hand and says
+    // only transitions, so it is consulted ahead of the hunter's own fields.
+    match fields.get(presence_status::STATE_FIELD).map(String::as_str) {
+        Some("online") => return "online",
+        Some("offline") => return "offline",
+        _ => {}
+    }
 
     // Explicit negative from an agent that actually measures it.
     if falsey("connected") {
@@ -753,6 +780,23 @@ pub fn rows_for(category: &str, blocks: &Blocks, scanning: bool) -> (Vec<String>
                     .unwrap_or_else(|| raw.clone())
             };
             row.insert("last_seen".to_string(), readable);
+        }
+        // Presence speaks for the row when it is linked: since when it has been
+        // up, or since when it has been gone — both straight off the document.
+        let stamp = |key: &str| fields.get(key).and_then(|v| presence_status::unix_secs(v));
+        match fields.get(presence_status::STATE_FIELD).map(String::as_str) {
+            Some("online") => {
+                let since = stamp(presence_status::ONLINE_FIELD).map(|s| (s as i64).to_string()).unwrap_or_default();
+                row.insert("last_seen".to_string(), render_online_for(&since, now));
+            }
+            Some("offline") => {
+                let gone = stamp(presence_status::OFFLINE_FIELD)
+                    .and_then(|secs| Local.timestamp_opt(secs as i64, 0).single())
+                    .map(|dt| format!("offline since {}", dt.format("%Y-%m-%d %H:%M:%S")))
+                    .unwrap_or_else(|| "offline".to_string());
+                row.insert("last_seen".to_string(), gone);
+            }
+            _ => {}
         }
         // Consumed by OcaTable for row colouring; hidden from the columns.
         // While a scan is running every row is provisional — the instrument may
@@ -1765,12 +1809,13 @@ impl Mirror {
                         // drop it — this is what separates "the message never
                         // arrived" from "it arrived and ingest made nothing of
                         // it", which look identical from a missing tab.
-                        let arrived = publish
-                            .topic
-                            .split('/')
-                            .nth(3)
-                            .unwrap_or("?")
-                            .to_string();
+                        // Presence documents count as one family: their third
+                        // level is a device id, which would make a line per device.
+                        let arrived = if publish.topic.starts_with(presence_status::PRESENCE_ROOT) {
+                            "presence".to_string()
+                        } else {
+                            publish.topic.split('/').nth(3).unwrap_or("?").to_string()
+                        };
                         if let Ok(mut guard) = thread_state.lock() {
                             *guard.arrived.entry(arrived).or_insert(0) += 1;
                             if publish.retain {
@@ -1809,7 +1854,11 @@ impl Mirror {
     /// A snapshot of the collected tree and the current scan state.
     fn snapshot(&self) -> (Collected, Agents, bool) {
         match self.state.lock() {
-            Ok(g) => (g.collected.clone(), g.agents.clone(), g.scanning),
+            Ok(g) => {
+                let mut collected = g.collected.clone();
+                presence_status::fold(&mut collected, &g);
+                (collected, g.agents.clone(), g.scanning)
+            }
             Err(_) => (Collected::new(), Agents::new(), false),
         }
     }
