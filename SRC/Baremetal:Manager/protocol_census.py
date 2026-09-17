@@ -91,7 +91,7 @@ TREE_PATHS = [
     os.environ.get("APK_COMPROTOCOLS", ""),
     node_paths.PLUGINS_WORKSPACE if hasattr(node_paths, "PLUGINS_WORKSPACE") else os.path.join(node_paths.PROTOCOL_WORKSPACE, "PLUGINS"),
     node_paths.PROTOCOL_WORKSPACE,
-    "/app/APK:DOCKERS/APK:BareMetal/SRC/PLUGINS",
+    "/app/APK:DOCKERS/APK:BareMetal/PLUGINS",
     "/app/APK:DOCKERS/APK:BareMetal",
     "/app/BareMetal/PLUGINS",
     "/app/BareMetal",

@@ -179,7 +179,7 @@ fn adding_a_strip_is_a_json_edit_and_not_rust() {
 /// `Core` has a path dependency on it — and this module is `#[cfg(test)]`, so
 /// a release compile never resolves this path.
 const OA_EQ_JS: &str = include_str!(
-    "../../../../../../APK:audio:WebPortal/SRC/APK:Softapps/SAMPLE and PLAY/libControl/Effects/Equalizer/oaEq.js"
+    "../../../../../../APK:web:Static/SRC/APK:Softapps/AUDIO.Sampler/libControl/Effects/Equalizer/oaEq.js"
 );
 
 #[test]
@@ -356,6 +356,23 @@ fn a_retained_topic_is_not_rewritten_with_the_value_already_on_it() {
     bridge.ingest(CH1_HI, &bytes(FLAT), now);
     now += window();
     assert!(bridge.close_due(now, window()).is_empty(), "same value, second publish");
+}
+
+/// A send refused on a full queue is handed back, and the same value written
+/// again goes out instead of being skipped as already on the bus. PLAN-3317.01.
+#[test]
+fn a_refused_send_is_not_remembered_as_published() {
+    let mut bridge = Bridge::new();
+    let mut now = Instant::now();
+    bridge.ingest(CH1_HI, &bytes(FLAT), now);
+    now += window();
+    let out = bridge.close_due(now, window());
+    assert_eq!(out.len(), 1);
+    assert_eq!(out[0].source, CH1_HI);
+    bridge.not_published(&out[0].source, &out[0].payload);
+    bridge.ingest(CH1_HI, &bytes(FLAT), now);
+    now += window();
+    assert_eq!(bridge.close_due(now, window()).len(), 1, "the refused value was skipped as a rewrite");
 }
 
 #[test]

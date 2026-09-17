@@ -6,6 +6,15 @@ use ini::Ini;
 use rumqttc::{Client, MqttOptions, QoS};
 use serde_json::json;
 
+/// The modules whose container runs on `apk-plugin-runner` and so publishes its
+/// own `<topic>/config` and `/status` — one entry per `main!` token in
+/// APK:BareMetal/PLUGINS/*/src/bin/apk-*.rs. The bus tokens, not the folders:
+/// MILAN's section is `[avb]`. `aes70`, `midi` and `osc` joined with step 6.4.
+const CONTAINER_MODULES: [&str; 14] = [
+    "dante", "ravenna", "sap", "dnssd", "printers", "nmos", "nmos-control",
+    "appletv", "chromecast", "avb", "ptp", "aes70", "midi", "osc",
+];
+
 /// Publish every protocol crate's config to the broker THIS RUN SELECTED.
 ///
 /// WHERE THAT BROKER CAME FROM IS NOT THIS FUNCTION'S BUSINESS ANY MORE.
@@ -143,6 +152,15 @@ pub fn publish_protocol_configs(
             );
             continue;
         };
+
+        // A MODULE THAT RUNS IN ITS OWN CONTAINER PUBLISHES ITS OWN CONFIG, and
+        // its `/status` — `apk-plugin-runner` does it on every connect, with a
+        // last will behind it. Publishing it here as well put two writers on one
+        // retained topic, and this one said `online` for a container that was
+        // down. PLAN-3316.01.
+        if CONTAINER_MODULES.iter().any(|m| m.eq_ignore_ascii_case(token)) {
+            continue;
+        }
 
         let rel_path = ini_path.strip_prefix(root).unwrap_or(&ini_path).to_string_lossy();
 
@@ -431,13 +449,18 @@ mod tests {
         // publish. This half is what notices: it reads the shipped source, the
         // way the repository's other parity tests do, and it fails NAMING what
         // it looked for rather than skipping.
-        let bridges = std::fs::read_to_string(
-            root.join("APK:PODS/APK:BareMetal/SRC/Core/ORCHESTRATOR:hunter:VISA/src/services/bridges.rs"),
-        )
-        .expect("services/bridges.rs is not where this test looked for it");
+        //
+        // THE BRIDGE IS `apk-aes70` SINCE PLAN-3316.01 — the pump left
+        // services/bridges.rs for the crate's own binary — so that is the file
+        // read. Found beside this crate's manifest, not under the repo root.
+        let bridges = std::fs::read_to_string(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../../../APK:plugin:AES70/SRC/src/bin/apk-aes70.rs"
+        ))
+        .expect("APK:plugin:AES70/SRC/src/bin/apk-aes70.rs is not where this test looked for it");
         assert!(
             bridges.contains("apkaudio_aes70::configured_topic()"),
-            "bridges.rs no longer takes the AES70 prefix from the crate's config.ini"
+            "apk-aes70 no longer takes the AES70 prefix from the crate's config.ini"
         );
         // The CONSTRUCTION, not the prose: this file's own comments explain the
         // family of one by naming it, and a check that forbade the characters

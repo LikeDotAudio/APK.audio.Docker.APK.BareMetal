@@ -19,6 +19,20 @@ pub struct ApiState {
     pub root_dir: PathBuf,
 }
 
+/// Where the editor's API is mounted: `/api/frames/{tree,frame,grabbag,config,save}`.
+///
+/// NOT `/api`. `APK:OS/server.py` answers `/api/tree`, `/api/frame` and
+/// `/api/config` too, with different query shapes (`?display=` means nothing
+/// here), so while both claimed the bare prefix no single origin could serve the
+/// editor and the OS at once — whichever server owned the page answered the
+/// other's calls wrongly rather than not at all. Each backend now owns a prefix
+/// (the OS takes `/api/os/`) and the WebPortal gateway routes on it. PLAN-3314.01.
+///
+/// `main.rs` nests the router here and the FrontEnd callers spell the same
+/// string; the static fallbacks (`FrontEnd/api/tree.json`, `FrontEnd/api/grabbag`)
+/// deliberately stay where they are, because they are files, not routes.
+pub const MOUNT: &str = "/api/frames";
+
 // Inline comment: Logic for router
 pub fn router(state: ApiState) -> Router {
     Router::new()

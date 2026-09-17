@@ -78,41 +78,29 @@ use rumqttc::{Client, MqttOptions, QoS};
 /// and `run_as_json` is each crate's door. Nothing but `&str` and `String`
 /// crosses, and no lockfile can make the two disagree again.
 ///
-/// THE ORDER IS THE WORKSPACE'S and the count is asserted below: this table and
-/// `Cargo.toml`'s `members` are the same set, and a crate added to one without
-/// the other is a module whose self-test input silently does nothing. That is
-/// the failure this table exists to make impossible, so it is checked rather
-/// than described.
+/// NOT EVERY MEMBER ANY MORE, AND ON PURPOSE (PLAN-3316.01). A plugin that runs
+/// as its own container on `apk-plugin-runner` answers its own `selftest_run`
+/// from inside that container — appletv, avb, chromecast, dante, dnssd, nmos,
+/// nmos-control, printers, ptp, ravenna and sap left this table when they left
+/// this process, and aes70, midi and osc followed with their bridges (step
+/// 6.4), because two listeners on one inbox would both engage and both report.
+/// What remains is the libraries nothing else runs, VISA, SQL, and the vendor
+/// binaries not yet on the runner.
+/// The test that asserted this table equals the workspace's `members` went with
+/// them: that equality is exactly what the containers were built to end.
 pub const REGISTRY: &[(&str, fn(&str) -> String)] = &[
-    ("aes70", apkaudio_aes70::self_test::self_test_json),
-    ("appletv", apkaudio_appletv::self_test::self_test_json),
-    ("avb", apkaudio_avb_milan::self_test::self_test_json),
-    ("chromecast", apkaudio_chromecast::self_test::self_test_json),
-    ("dante", apkaudio_dante::self_test::self_test_json),
-    ("dnssd", apkaudio_dnssd::self_test::self_test_json),
     ("ember", apkaudio_ember::self_test::self_test_json),
     ("maclookup", apkaudio_maclookup::self_test::self_test_json),
-    ("mdns", apkaudio_mdns::self_test::self_test_json),
-    ("midi", apkaudio_midi::self_test::self_test_json),
     ("mqtt", apkaudio_mqtt::self_test::self_test_json),
     ("ncp", apkaudio_ncp::self_test::self_test_json),
     ("netbox", apkaudio_netbox::self_test::self_test_json),
     ("netgear", apkaudio_netgear::self_test::self_test_json),
-    ("nmos", apkaudio_nmos::self_test::self_test_json),
-    ("nmos-control", apkaudio_nmos_control::self_test::self_test_json),
-    ("osc", apkaudio_osc::self_test::self_test_json),
     ("playstation", apkaudio_playstation::self_test::self_test_json),
-    ("printers", apkaudio_printers::self_test::self_test_json),
-    ("ptp", apkaudio_ptp::self_test::self_test_json),
-    ("ravenna", apkaudio_ravenna::self_test::self_test_json),
-    ("rest", apkaudio_rest::self_test::self_test_json),
-    ("sap", apkaudio_sap::self_test::self_test_json),
     ("smpte2138", apkaudio_smpte2138::self_test::self_test_json),
     ("snmp", apkaudio_snmp::self_test::self_test_json),
     ("sql", apkaudio_sql::self_test::self_test_json),
     ("trendnet", apkaudio_trendnet::self_test::self_test_json),
     ("visa", apkaudio_visa::self_test::self_test_json),
-    ("websocket", apkaudio_websocket::self_test::self_test_json),
 ];
 
 /// Look one up. `None` for a module this build does not carry — which is a
@@ -414,35 +402,6 @@ fn unix_now() -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// The roster and the workspace are the same set.
-    ///
-    /// Read off `Cargo.toml` rather than counted, because a number in a test is
-    /// a number somebody updates to make the test pass. A crate added to the
-    /// workspace without a line here is a module whose self-test input is on
-    /// the bus and does nothing, which is worse than not having one.
-    #[test]
-    fn every_workspace_member_is_in_the_roster() {
-        let manifest = include_str!("../../../Cargo.toml");
-        let members: Vec<&str> = manifest
-            .split_once("members = [")
-            .and_then(|(_, rest)| rest.split_once(']'))
-            .map(|(list, _)| {
-                list.lines()
-                    .filter_map(|l| l.trim().strip_prefix('"'))
-                    .filter_map(|l| l.split('"').next())
-                    .collect()
-            })
-            .expect("the workspace manifest declares its members");
-
-        assert_eq!(
-            members.len(),
-            REGISTRY.len(),
-            "{} workspace members, {} in the roster",
-            members.len(),
-            REGISTRY.len()
-        );
-    }
 
     /// Two modules under one name would make one of them unreachable, and the
     /// press would land on whichever came first in the table.

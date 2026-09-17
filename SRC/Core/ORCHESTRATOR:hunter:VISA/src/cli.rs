@@ -15,7 +15,7 @@ pub struct Args {
 
     /// SECURITY: loopback by default.
     ///
-    /// The HTTP server exposes `POST /api/save`, which writes files, and there is
+    /// The HTTP server exposes `POST /api/frames/save`, which writes files, and there is
     /// no authentication in front of it. Binding all interfaces therefore hands
     /// every host on the network a write primitive. Widening this is a deliberate
     /// act with a prerequisite: put authentication on the mutating routes first.
@@ -24,17 +24,13 @@ pub struct Args {
         long,
         default_value = "127.0.0.1",
         help = "Address to bind the frontend server to (default 127.0.0.1, loopback only). \
-                Use 0.0.0.0 to expose on the network — only with auth in front of /api/save."
+                Use 0.0.0.0 to expose on the network — only with auth in front of /api/frames/save."
     )]
     pub bind: std::net::IpAddr,
 
-    /// SECURITY: loopback by default — see `--bind`.
-    #[arg(
-        long,
-        default_value = "127.0.0.1",
-        help = "Address the OSC agent listens on (default 127.0.0.1, loopback only)."
-    )]
-    pub osc_bind: std::net::IpAddr,
+    // NO `--osc-bind` SINCE PLAN-3316.01. The OSC agent is not in this process
+    // any more; its bind is `APK_OSC_BIND` on the APK:plugin:OSC container,
+    // loopback when unset, for the reason this flag defaulted to loopback.
 
     /// Broker hostname. Was hard-coded to "127.0.0.1" in six places, which meant
     /// the orchestrator could only ever run on the same host as the broker —

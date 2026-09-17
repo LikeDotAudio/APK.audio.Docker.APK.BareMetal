@@ -10,15 +10,15 @@
 
 services:
   baremetal:
-    environment:
-      - APK_AGENT_SPACENAVIGATOR=${APK_AGENT_SPACENAVIGATOR:-on}
-    devices:
-      # The SpaceNavigator. `by-id` rather than /dev/input/eventN: the number is
-      # assigned in plug order and moves between boots, so a container pinned to
-      # eventN starts one day and fails the next with nothing to say why.
-      - "/dev/input/by-id/usb-3Dconnexion_SpaceNavigator-event-if00:/dev/input/event0"
-      # USB-serial instruments — RS232 through an adapter. Same argument for
-      # by-id: /dev/ttyUSB0 is whichever adapter enumerated first.
-      # - "/dev/serial/by-id/usb-FTDI_FT232R_USB_UART_A50285BI-if00-port0:/dev/ttyUSB0"
-      # Audio interfaces, if this node is doing anything with ALSA.
-      # - "/dev/snd:/dev/snd"
+    # NO SPACENAVIGATOR HERE SINCE PLAN-3316.01. The puck probe is its own
+    # container, APK:PODS/POD:APK/APK:plugin:SPACENAVIGATOR (profile `puck`),
+    # and the by-id device line moved there with it. That left this list with
+    # nothing switched on, and an empty `devices:` is null, which compose
+    # refuses — so it is an explicit empty list until a bench adds a line:
+    # replace `[]` with the entries, one `- "host:container"` each.
+    #   USB-serial instruments — RS232 through an adapter. by-id, because
+    #   /dev/ttyUSB0 is whichever adapter enumerated first:
+    #   - "/dev/serial/by-id/usb-FTDI_FT232R_USB_UART_A50285BI-if00-port0:/dev/ttyUSB0"
+    #   Audio interfaces, if this node is doing anything with ALSA:
+    #   - "/dev/snd:/dev/snd"
+    devices: []

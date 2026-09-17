@@ -67,8 +67,19 @@ REPOSITORY_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(
 DOCKER_DIRECTORY = os.path.join(os.path.dirname(NODE_ROOT), "Docker")
 
 CORE_WORKSPACE = os.path.join(NODE_ROOT, "Core")
-PROTOCOL_WORKSPACE = NODE_ROOT
-PLUGINS_WORKSPACE = os.path.join(NODE_ROOT, "PLUGINS")
+# THE PLUGIN TREE IS A SIBLING OF THE NODE ROOT, not a child, since
+# PLAN-3316.01: `APK:BareMetal/PLUGINS/` beside `SRC/`, carrying the workspace
+# manifest that used to be `SRC/Cargo.toml`. Both spellings are tried, sibling
+# first, so an older checkout (or an image staging a `PLUGINS/` under the node
+# root) still answers; the first is returned when neither exists so a caller has
+# a path to name in its error.
+PLUGINS_WORKSPACE = next(
+    (candidate for candidate in (os.path.join(os.path.dirname(NODE_ROOT), "PLUGINS"),
+                                 os.path.join(NODE_ROOT, "PLUGINS"))
+     if os.path.isdir(candidate)),
+    os.path.join(os.path.dirname(NODE_ROOT), "PLUGINS"),
+)
+PROTOCOL_WORKSPACE = PLUGINS_WORKSPACE
 CONTRACTS_DIRECTORY = os.path.join(NODE_ROOT, "contracts")
 
 
@@ -136,7 +147,7 @@ def crate_directories():
     repeated here; this returns the candidates and the census names them.
     """
     found = []
-    search_dirs = [PROTOCOL_WORKSPACE, PLUGINS_WORKSPACE]
+    search_dirs = [NODE_ROOT, PLUGINS_WORKSPACE]
     for search_root in search_dirs:
         if not os.path.isdir(search_root):
             continue

@@ -15,7 +15,17 @@
     "machine with no puck on it turns spacenavigator off without a second image.",
     "",
     "`restart` is `always`, `on-failure` or `never`. `never` plus `every_seconds`",
-    "is the periodic shape: run it, let it exit, run it again on the clock."
+    "is the periodic shape: run it, let it exit, run it again on the clock.",
+    "",
+    "NO PLUGIN IS ON THIS ROSTER ANY MORE (PLAN-3316.01). `playstation` was, and it",
+    "is now its own container, APK:PODS/POD:APK/APK:plugin:PLAYSTATION, with the",
+    "other hunters beside it; a node picks them by COMPOSE_PROFILES, not by an",
+    "entry here. Listing it in both places would run two publishers on one tree.",
+    "`desktop-monitor` and `spacenavigator` left the same way (step 8): they are",
+    "APK:plugin:DESKTOP_MONITOR (every node — no profile) and",
+    "APK:plugin:SPACENAVIGATOR (profile `puck`), so APK_AGENT_DESKTOP_MONITOR and",
+    "APK_AGENT_SPACENAVIGATOR switch nothing any more. What is left here is the",
+    "node's own services, not plugins."
   ],
 
   "agents": [
@@ -64,41 +74,6 @@
       ]
     },
     {
-      "id": "playstation",
-      "title": "PlayStation consoles \u2014 discovery, power state, and the two APIs an awake one exposes",
-      "argv": ["apkaudio-playstation"],
-      "working_directory": "/app",
-      "broker": {"kind": "environment", "host": "MQTT_HOST", "port": "MQTT_PORT"},
-      "environment": {},
-      "enabled": true,
-      "restart": "always",
-      "why": [
-        "Its own process, rather than a thread in the orchestrator where it",
-        "started. Both cannot run: the browse loop writes retained topics keyed",
-        "on the console's host-id and the control bridge acts on Control/Wake,",
-        "so a second copy publishes every field twice and sends two WAKEUPs for",
-        "one press of one button.",
-        "",
-        "It is also the only agent here that POLLS. Every other hunter joins a",
-        "multicast group and waits to be told; a PS5 advertises nothing a browse",
-        "can identify it by, and answers no broadcast on a network with client",
-        "isolation or a managed switch -- both were measured. So this one asks",
-        "each address in turn: 506 datagrams every five minutes, then one",
-        "question every ten seconds. Cheap, but not a cost the orchestrator",
-        "should carry, and not a thread that should be able to hang it.",
-        "",
-        "APK_PLAYSTATION_HOSTS picks the addresses to sweep -- an address, an",
-        "a.b.c.0/24, or a comma-separated mix. Unset, it sweeps this host's /24.",
-        "",
-        "APK_PLAYSTATION_CREDENTIAL, or _<HOST-ID> per console, carries the wake",
-        "credential. It is environment-only and must never become a flag: argv",
-        "is world-readable out of /proc. Without it the agent still discovers",
-        "and reports everything -- only WAKE is refused, and the panel says so.",
-        "",
-        "Off on a box with no console on its segment: APK_AGENT_PLAYSTATION=off."
-      ]
-    },
-    {
       "id": "mqtt-exchange",
       "title": "MQTT hardware and manager exchange — bus to SQLite",
       "argv": ["python3", "/app/BareMetal/Storage:MQTT/mqtt_agent.py"],
@@ -139,40 +114,6 @@
         "mqtt_db_manager has no delete path. On a busy bench mqtt_logs grows without",
         "limit on the state volume; that is a real bill and it is stated here rather",
         "than discovered as a full disk."
-      ]
-    },
-    {
-      "id": "desktop-monitor",
-      "title": "Host telemetry — CPU, RAM, disks, network, temperatures, uptime",
-      "argv": ["python3", "/app/BareMetal/Monitor Probes/Linux Desktop Monitor/linux_desktop_monitor.py"],
-      "working_directory": "/app/BareMetal/Monitor Probes/Linux Desktop Monitor",
-      "broker": {"kind": "argv", "host": "--broker", "port": "--port"},
-      "environment": {},
-      "enabled": true,
-      "restart": "always",
-      "why": [
-        "This is the agent that makes a terminal machine visible AS a machine",
-        "rather than as a set of protocols. It reports the CONTAINER's view of the",
-        "host: under `network_mode: host` and with /proc mounted that is the host",
-        "itself, which is why compose runs this image on the host stack."
-      ]
-    },
-    {
-      "id": "spacenavigator",
-      "title": "3Dconnexion SpaceNavigator — six axes and two buttons on the bus",
-      "argv": ["python3", "/app/BareMetal/Monitor Probes/SpaceNavigator/spacenavigator_probe.py"],
-      "working_directory": "/app/BareMetal/Monitor Probes/SpaceNavigator",
-      "broker": {"kind": "argv", "host": "--broker", "port": "--port"},
-      "environment": {},
-      "enabled": false,
-      "restart": "on-failure",
-      "why": [
-        "OFF by default because it needs a physical puck on /dev/input, and a",
-        "restart loop against absent hardware is noise on every node that has",
-        "none. Turn it on with APK_AGENT_SPACENAVIGATOR=on and give the container",
-        "the device (see the `devices:` block in docker-compose.yml).",
-        "`on-failure` rather than `always`: a clean exit here means the probe",
-        "decided there is nothing to read, and restarting it does not change that."
       ]
     },
     {

@@ -145,7 +145,7 @@ DB_SERVICE = "mariadb"
 SOURCE_ROOTS = {
     "broker-sqlcapture:local": {
         "name": "Broker-SqlCapture (Protocol-sql)",
-        "roots": (DOCKERS + "/APK:BareMetal/SRC/PLUGINS/PLUGIN:protocol:SQL/src",),
+        "roots": (DOCKERS + "/POD:APK/APK:BareMetal/PLUGINS/PLUGIN:protocol:SQL/src",),
         "suffix": ".rs",
         "lang": "rust",
     },

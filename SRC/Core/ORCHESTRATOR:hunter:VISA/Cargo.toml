@@ -16,41 +16,31 @@ crossbeam-channel = "0.5"
 axum = { version = "0.7", features = ["ws"] }
 config = "0.14"
 
-apkaudio-osc = { path = "../../PLUGINS/PLUGIN:protocol:OSC" }
-apkaudio-midi = { path = "../../PLUGINS/PLUGIN:protocol:MIDI" }
-apkaudio-aes70 = { path = "../../PLUGINS/PLUGIN:audio:AES70" }
-apkaudio-visa = { path = "../../PLUGINS/PLUGIN:protocol:VISA" }
-apkaudio-dnssd = { path = "../../PLUGINS/PLUGIN:discovery:DNSSD" }
-apkaudio-chromecast = { path = "../../PLUGINS/PLUGIN:vendors:VENDORS/Google/Discovery:ChromeCast" }
-apkaudio-ravenna = { path = "../../PLUGINS/PLUGIN:discovery:RAVENNA" }
-apkaudio-dante = { path = "../../PLUGINS/PLUGIN:audio:DANTE" }
-apkaudio-printers = { path = "../../PLUGINS/PLUGIN:discovery:PRINTERS" }
-apkaudio-appletv = { path = "../../PLUGINS/PLUGIN:vendors:VENDORS/Apple/Discovery:AppleTV" }
-apkaudio-nmos = { path = "../../PLUGINS/PLUGIN:protocol:NMOS" }
-apkaudio-nmos-control = { path = "../../PLUGINS/PLUGIN:protocol:NMOS_CONTROL" }
-apkaudio-sap = { path = "../../PLUGINS/PLUGIN:discovery:SAP" }
-apkaudio-ptp = { path = "../../PLUGINS/PLUGIN:clock:PTP" }
-apkaudio-avb-milan = { package = "apkaudio-milan", path = "../../PLUGINS/PLUGIN:audio:MILAN" }
-apkaudio-sql = { path = "../../PLUGINS/PLUGIN:protocol:SQL" }
+# NO apkaudio-osc, -midi OR -aes70 SINCE PLAN-3316.01: their pumps left
+# services/bridges.rs for binaries in those crates (apk-osc, apk-midi,
+# apk-aes70), each its own container. AES70 is a dev-dependency below for the
+# one test in mqtt.rs that still reads its compiled-in topic.
+apkaudio-visa = { path = "../../../../APK:plugin:VISA/SRC" }
+apkaudio-sql = { path = "../../../../APK:plugin:SQL/SRC" }
 # The rest of the workspace, linked for ONE reason: `self_test::REGISTRY`.
 # Eleven of these speak no MQTT and three are placeholders, so nothing else
 # here calls into them — but a self-test input that reaches only the crates
 # the supervisor happened to need is not an input every module has, which is
-# the whole of PLAN-459.01. The roster asserts this list against the
-# workspace members, so a crate added to one and not the other fails a test.
-apkaudio-ember = { path = "../../PLUGINS/PLUGIN:protocol:EMBER" }
-apkaudio-maclookup = { path = "../../PLUGINS/PLUGIN:protocol:MAC_LOOKUP" }
-apkaudio-mdns = { path = "../../PLUGINS/PLUGIN:discovery:MDNS" }
-apkaudio-mqtt = { path = "../../PLUGINS/PLUGIN:protocol:MQTT" }
-apkaudio-ncp = { path = "../../PLUGINS/PLUGIN:protocol:NCP" }
-apkaudio-netbox = { path = "../../PLUGINS/PLUGIN:vendors:VENDORS/Netbox/apkaudio-netbox" }
-apkaudio-netgear = { path = "../../PLUGINS/PLUGIN:vendors:VENDORS/Netgear/apkaudio-netgear" }
-apkaudio-playstation = { path = "../../PLUGINS/PLUGIN:vendors:VENDORS/Sony/Discovery:PlayStation" }
-apkaudio-rest = { path = "../../PLUGINS/PLUGIN:protocol:REST" }
-apkaudio-smpte2138 = { path = "../../PLUGINS/PLUGIN:protocol:SMPTE2138" }
-apkaudio-snmp = { path = "../../PLUGINS/PLUGIN:protocol:SNMP" }
-apkaudio-trendnet = { path = "../../PLUGINS/PLUGIN:vendors:VENDORS/TRENDnet/apkaudio-trendnet" }
-apkaudio-websocket = { path = "../../PLUGINS/PLUGIN:protocol:WEBSOCKET" }
+# the whole of PLAN-459.01. NOT the whole workspace since PLAN-3316.01: the
+# plugins that run as their own containers (dante, ravenna, sap, dnssd,
+# printers, nmos, nmos-control, appletv, chromecast, milan, ptp, osc, midi,
+# aes70) answer their own
+# self test there and are not linked here at all.
+apkaudio-ember = { path = "../../../../APK:lib:EMBER/SRC" }
+apkaudio-maclookup = { path = "../../../../APK:lib:MAC_LOOKUP/SRC" }
+apkaudio-mqtt = { path = "../../../../APK:lib:MQTT/SRC" }
+apkaudio-ncp = { path = "../../../../APK:lib:NCP/SRC" }
+apkaudio-netbox = { path = "../../../../APK:plugin:NETBOX/SRC/apkaudio-netbox" }
+apkaudio-netgear = { path = "../../../../APK:plugin:NETGEAR/SRC/apkaudio-netgear" }
+apkaudio-playstation = { path = "../../../../APK:plugin:PLAYSTATION/SRC/Discovery:PlayStation" }
+apkaudio-smpte2138 = { path = "../../../../APK:lib:SMPTE2138/SRC" }
+apkaudio-snmp = { path = "../../../../APK:lib:SNMP/SRC" }
+apkaudio-trendnet = { path = "../../../../APK:plugin:TRENDNET/SRC/apkaudio-trendnet" }
 clap = { version = "4.5", features = ["derive", "env"] }
 # set-header: index.html must be revalidated, or the ?v= widget
 # cache-busting in it can never be seen. See the layer in main.rs.
@@ -69,6 +59,10 @@ chrono = "0.4"
 base64 = "0.21"
 oaRustCore = { path = ".." }
 regex = "1.10"
+
+[dev-dependencies]
+# mqtt.rs::the_aes70_bridge_publishes_where_the_retained_config_says_it_does.
+apkaudio-aes70 = { path = "../../../../APK:plugin:AES70/SRC" }
 
 [build-dependencies]
 cc = "1.0"

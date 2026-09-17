@@ -305,6 +305,9 @@ pub fn resolve_window(bucket: &[Proposal], stored: &Value) -> Resolution {
 pub struct Republish {
     pub topic: String,
     pub payload: String,
+    /// The SPOG topic whose window produced this -- the key to hand back to
+    /// [`Bridge::not_published`] when the send is refused.
+    pub source: String,
     /// Why, in one line, for the log and for a test's assertion message.
     pub because: String,
 }
@@ -389,9 +392,21 @@ impl Bridge {
                 (Some(full_id), false) => format!("{full_id} wrote {topic}"),
                 (None, _) => format!("{topic} resolved with no literal writer"),
             };
-            out.push(Republish { topic: destination.topic, payload, because });
+            out.push(Republish { topic: destination.topic, payload, because, source: topic });
         }
         out
+    }
+
+    /// The send of a `close_due` result was refused: stop believing the
+    /// payload is on the bus, so the next window resolving to the same value
+    /// sends it rather than skipping it as a rewrite of itself. Only if nothing
+    /// newer was recorded for that topic in the meantime.
+    pub fn not_published(&mut self, source: &str, payload: &str) {
+        if let Some(channel) = self.channels.get_mut(source) {
+            if channel.published.as_deref() == Some(payload) {
+                channel.published = None;
+            }
+        }
     }
 }
 
@@ -464,12 +479,32 @@ pub fn spawn(root: &Path, host: String, port: u16) {
     });
 }
 
+/// Close whatever windows are due and republish their resolutions.
+///
+/// THE LOCK IS RELEASED BEFORE ANYTHING IS SENT, AND NOTHING IS SENT BY
+/// WAITING. Both threads above come through here. It used to call the blocking
+/// `publish` inside the guard, and a full request queue (capacity 64, a broker
+/// that has gone away) then parked the thread holding the `Bridge` -- so the
+/// other thread parked on the lock, and when the parked one was the eventloop
+/// thread, the only thing that could ever empty that queue was the thing
+/// waiting on it. `try_publish` makes a full queue a line in the log instead.
+/// `close_due` has already recorded the payload as published, so a refused
+/// send is handed back through `not_published` (a second, brief lock, still
+/// with nothing sent under it); without that, the operator writing the same
+/// value again would be skipped as a rewrite of a value the bus never got.
+/// PLAN-3317.01.
 fn drain_windows(bridge: &Mutex<Bridge>, client: &rumqttc::Client, window: Duration) {
-    let Ok(mut guard) = bridge.lock() else { return };
-    for out in guard.close_due(Instant::now(), window) {
+    let due = {
+        let Ok(mut guard) = bridge.lock() else { return };
+        guard.close_due(Instant::now(), window)
+    };
+    for out in due {
         // Retained: a position, not an event.
-        if let Err(e) = client.publish(&out.topic, rumqttc::QoS::AtLeastOnce, true, out.payload.clone()) {
+        if let Err(e) = client.try_publish(&out.topic, rumqttc::QoS::AtLeastOnce, true, out.payload.clone()) {
             eprintln!("🛑 [{AGENT}] {} — {e}", out.topic);
+            if let Ok(mut guard) = bridge.lock() {
+                guard.not_published(&out.source, &out.payload);
+            }
         } else {
             println!("🌉 [{AGENT}] {} → {} {}", out.because, out.topic, out.payload);
         }

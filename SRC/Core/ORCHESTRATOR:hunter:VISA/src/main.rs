@@ -18,7 +18,8 @@
 //! closure is a program does not. `services::visa` owns the heartbeat, the
 //! write daemon, scan state and the retained-device harvest;
 //! `services::visa_scan` owns the scan loop and the Discovered mirror it
-//! rebuilds; `services::bridges` owns the OSC, MIDI and AES70 event pumps. Each
+//! rebuilds; `services::bridges` starts the SPOG translator — the OSC, MIDI and
+//! AES70 pumps it owned are containers since PLAN-3316.01. Each
 //! boundary was derived from the compiler rather than drawn by eye
 //! (PLAN-45.02, PLAN-19.05).
 
@@ -29,7 +30,6 @@ mod cli;
 mod discovered;
 mod instruments;
 mod mqtt;
-mod sys_monitor;
 /// The bus side of every module's self test — the two inputs, the withdrawal
 /// the first performs and the roster of all twenty-eight. PLAN-459.01.
 mod self_test;
@@ -42,7 +42,6 @@ mod visa_constants;
 // survive a URL -- do not (PLAN-343.01).
 mod served_trees;
 mod services;
-mod workers;
 
 use axum::{
     routing::get,
@@ -330,8 +329,8 @@ async fn main() {
     let mqtt_port = broker.port();
 
     // Whether this run is allowed to say which machine it is. One decision,
-    // read by the config publisher, the pulse and the system monitor, because
-    // three modules disagreeing about it is how a hostname leaks.
+    // read by the config publisher and the pulse, because two modules
+    // disagreeing about it is how a hostname leaks.
     let disclose_host = mqtt::broker_is_local(&mqtt_host) || args.public_telemetry;
 
     // MQTT Config Publisher
@@ -345,33 +344,17 @@ async fn main() {
         beat::spawn(mqtt_host.clone(), mqtt_port, disclose_host);
     }
 
-    // Host telemetry — this machine's own hostname, CPU, RAM, load and uptime,
-    // republished every 5s to
-    // `APK.audio/System/BareMetal/MonitorProbes/LinuxDesktop/<hostname>/`.
-    //
-    // The module has been compiled and never called since it was written, which
-    // is why the build carried five dead-code warnings. Wiring it up is one
-    // line; the reason it stayed unwired for so long is the line below it.
-    //
-    // Every other agent here describes OTHER people's equipment. This one
-    // describes the bench, and `--mqtt-host` still defaults to a public test
-    // broker, so an unconditional call would put a rolling profile of the
-    // operator's machine somewhere anyone can subscribe to. It publishes to a
-    // broker we own, or it says out loud that it did not.
-    if disclose_host {
-        sys_monitor::spawn_sys_monitor(mqtt_host.clone(), mqtt_port);
-    } else {
-        println!(
-            "🛑 [SYS MONITOR] standing down — broker {mqtt_host} is not local, and \
-             host telemetry (hostname, CPU, RAM, load, uptime) is not published to \
-             a public broker. --public-telemetry publishes it anyway; --local-only \
-             keeps the whole run on the bench."
-        );
-    }
+    // NO HOST TELEMETRY FROM HERE (PLAN-3316.01, step 7). `sys_monitor.rs`
+    // published this machine's CPU, RAM, load and uptime to
+    // `APK.audio/System/BareMetal/MonitorProbes/LinuxDesktop/<hostname>/` — the
+    // same topics, in the same tree, that the Linux Desktop Monitor probe writes.
+    // Two writers on one retained status. The probe is the one that stayed: it
+    // is its own container now, APK:PODS/POD:APK/APK:plugin:DESKTOP_MONITOR, and
+    // it keeps the no-public-broker rule this block enforced.
 
     // Every module can be withdrawn onto the workbench and tested from the bus.
     //
-    // NOT behind `disclose_host`, unlike the monitor above: this publishes
+    // NOT behind `disclose_host`: this publishes
     // nothing about the machine. It answers questions asked of the twenty-eight
     // modules, and the eleven that have no thread of their own are exactly the
     // ones with no other way to be asked — so gating it on the broker being
@@ -384,12 +367,18 @@ async fn main() {
     // Everything below starts now. Read the note above the imports for why the
     // gate that used to stand between these agents and the VISA sweep is gone.
 
-    // The three protocol bridges -- OSC, MIDI, AES70 -- each an event pump onto
-    // the bus on its own task. See services::bridges.
-    services::bridges::spawn_all(&root, mqtt_host.clone(), mqtt_port, args.osc_bind);
+    // The SPOG translator. The OSC, MIDI and AES70 event pumps that started here
+    // too are their own containers since PLAN-3316.01 — see services::bridges.
+    services::bridges::spawn_all(&root, mqtt_host.clone(), mqtt_port);
 
-    // Protocol discovery workers — see workers::discovery
-    workers::discovery::spawn_all(mqtt_host.clone(), mqtt_port, root.clone());
+    // NO DISCOVERY WORKERS. Chromecast, RAVENNA, SAP, SQL capture, Dante, PTP,
+    // AVB/Milan, Printers, AppleTV, NMOS + IS-04 and DNS-SD were threads spawned
+    // here, all sharing this process's restart and its raw capabilities. Each is
+    // its own container now — APK:PODS/POD:APK/APK:plugin:* on the image
+    // APK:plugins:Build makes — and SQL capture is the Broker-SqlCapture service
+    // it already had, which this thread was running a second copy of.
+    // PLAN-3316.01 deleted `workers/` rather than leave a launcher that launches
+    // nothing.
 
     // Discovered-device panels and live tables, and the VISA instrument scan
     // that rebuilds them. One mirror serves the scan loop and the watcher that
@@ -408,7 +397,7 @@ use axum::response::Redirect;
 
     let app = Router::new()
         .route("/", get(|| async { Redirect::temporary("/index.html") }))
-        .nest("/api", api_router)
+        .nest(api::MOUNT, api_router)
         .route("/api/health", get(|| async { "Rust Core is Healthy" }));
 
     // The three trees that are NOT the front end, each at the path it has in
@@ -452,7 +441,7 @@ use axum::response::Redirect;
 
     // Run on the frontend port, since orchestrator replaces the python server.
     // SECURITY: binds loopback unless --bind is given explicitly. This server
-    // exposes POST /api/save (a file write) with no authentication, so exposing
+    // exposes POST /api/frames/save (a file write) with no authentication, so exposing
     // it on the network is an opt-in decision, not the default. See cli.rs.
     let address = SocketAddr::from((args.bind, args.port));
     

@@ -29,8 +29,12 @@ ENV CARGO_TARGET_DIR=/src/target
 # ⚠️ SOURCE AND DESTINATION ARE THE SAME NAME, AND THAT IS THE WHOLE RULE. The
 #    node lands at the path it has in a checkout, so every relative path a crate
 #    writes resolves inside the image exactly as on disk.
-# The destination therefore carries `APK:DOCKERS/` and `SRC/` too: a crate that
-# leaves the node and comes back counts levels from the repo root.
+# The destination therefore carries `APK:PODS/POD:APK/` and `SRC/` too: a crate
+# that leaves the node and comes back counts levels from the repo root. It said
+# `APK:DOCKERS/` until PLAN-3316.01, one level shallower than the checkout, and
+# that is why `SRC/contracts` could not resolve in both: the link counted three
+# levels for the image and a checkout needs four. It counts four now, and so
+# does this destination.
 # `apkaudio-data-migration` is the one that does — Core reaches it OUT with
 # ../../../APK:audio:WebPortal/SRC/APK:Softapps/… and it reaches contracts BACK
 # with ../../../../APK:BareMetal/SRC/contracts/rust. With the node at
@@ -53,7 +57,10 @@ COPY rust-toolchain.toml ./
 # crosses the wire is ~18 MB.
 # JSON-array form because the tree contains directories with spaces; the shell
 # form splits on whitespace and reads those as several sources.
-COPY ["APK:PODS/POD:APK/APK:BareMetal/SRC", "./APK:DOCKERS/APK:BareMetal/SRC"]
+COPY ["APK:PODS/POD:APK/APK:BareMetal/SRC", "./APK:PODS/POD:APK/APK:BareMetal/SRC"]
+# ONE PLUGIN TREE, beside SRC rather than inside it (PLAN-3316.01). It carries
+# its own workspace manifest and lockfile at PLUGINS/Cargo.toml.
+COPY ["APK:PODS/POD:APK/APK:BareMetal/PLUGINS", "./APK:PODS/POD:APK/APK:BareMetal/PLUGINS"]
 COPY ["contracts", "./contracts"]
 
 # contracts/tokens rides along in the COPY above and must: tokens.rs compiles
@@ -63,7 +70,7 @@ COPY ["contracts", "./contracts"]
 # Protocol-visa embeds the device knowledge base at COMPILE time, so a binary
 # running anywhere recognises an instrument with no on-disk copy. A tree without
 # it does not fail at runtime — it fails to build.
-COPY APK:PODS/POD:APK/APK:BareMetal/SRC/PLUGINS/PLUGIN:instruments:VISA/_komand/knownDevices.json ./Instruments:VISA/_komand/knownDevices.json
+COPY APK:PODS/POD:APK/APK:BareMetal/PLUGINS/PLUGIN:instruments:VISA/_komand/knownDevices.json ./Instruments:VISA/_komand/knownDevices.json
 
 # THE ONE CRATE `Core` DEPENDS ON THAT IS NOT UNDER THE NODE. oaRustCore
 # re-exports apkaudio-data-migration as data_migration, so the four report
@@ -72,22 +79,21 @@ COPY APK:PODS/POD:APK/APK:BareMetal/SRC/PLUGINS/PLUGIN:instruments:VISA/_komand/
 # both legs resolve only if this lands at its real relative position. 3.2 MB,
 # most of it the test_data/ the four test_* runners read through
 # CARGO_MANIFEST_DIR.
-COPY ["APK:PODS/POD:APK/APK:audio:WebPortal/APK:Softapps", "./APK:DOCKERS/APK:audio:WebPortal/APK:Softapps"]
-COPY ["APK:PODS/POD:APK/APK:audio:komand", "./APK:DOCKERS/APK:audio:komand"]
+COPY ["APK:PODS/POD:APK/APK:audio:WebPortal/APK:Softapps", "./APK:PODS/POD:APK/APK:audio:WebPortal/APK:Softapps"]
+COPY ["APK:PODS/POD:APK/APK:audio:komand", "./APK:PODS/POD:APK/APK:audio:komand"]
 
-# Four binaries, three workspaces, one build stage. komand is its own workspace,
-# so it needs its own invocation rather than a -p; apkaudio-playstation lives in
-# the protocol workspace and needs a third, which it did not while the
-# orchestrator still spawned it in-process as a library.
+# Three binaries, two workspaces, one build stage. komand is its own workspace,
+# so it needs its own invocation rather than a -p.
+# NO PLUGIN BINARY IS BUILT HERE ANY MORE. apkaudio-playstation was, for the
+# roster entry that ran it; since PLAN-3316.01 every plugin binary comes out of
+# APK:plugins:Build's image and runs as its own container
+# (APK:PODS/POD:APK/APK:plugin:*), so building it here would be building it twice.
 RUN cargo build --release \
-      --manifest-path "APK:DOCKERS/APK:BareMetal/SRC/Core/Cargo.toml" \
+      --manifest-path "APK:PODS/POD:APK/APK:BareMetal/SRC/Core/Cargo.toml" \
       -p apkaudio-orchestrator \
       -p apkaudio-heartbeat \
  && cargo build --release \
-      --manifest-path "APK:DOCKERS/APK:audio:komand/Cargo.toml" \
- && cargo build --release \
-      --manifest-path "APK:DOCKERS/APK:BareMetal/SRC/Cargo.toml" \
-      -p apkaudio-playstation
+      --manifest-path "APK:PODS/POD:APK/APK:audio:komand/Cargo.toml"
 
 # The protocol config.ini files, and ONLY those, staged into the layout
 # broker::backend_dir() looks for. The orchestrator reads them to publish
@@ -107,8 +113,14 @@ RUN cargo build --release \
 # and a while on the right of a pipe is a subshell set -e does not kill — the
 # first attempt staged NOTHING and the stage still exited 0. Hence the count
 # check: failing quietly is the whole failure mode this block prevents.
+# TWO ROOTS SINCE PLAN-3316.01: the plugin crates left SRC/ for PLUGINS/, and a
+# find over SRC alone now stages only Core's handful — the gate below is what
+# says so, at build time, rather than a /api/config 404 at run time.
+# The STAGED path keeps `APK:DOCKERS/`: that is the runtime layout
+# broker::node_directory reads, not the build layout above.
 RUN set -eu; \
-    find "/src/APK:DOCKERS/APK:BareMetal/SRC" -name config.ini -exec sh -c \
+    find "/src/APK:PODS/POD:APK/APK:BareMetal/SRC" "/src/APK:PODS/POD:APK/APK:BareMetal/PLUGINS" \
+      -name config.ini -exec sh -c \
       'crate=$(dirname "$1"); \
        [ -f "$crate/Cargo.toml" ] || exit 0; \
        staged="/staged/APK:DOCKERS/APK:BareMetal/$(basename "$crate")"; \
@@ -151,24 +163,14 @@ WORKDIR /app
 COPY --from=build /src/target/release/apkaudio-orchestrator /usr/local/bin/
 COPY --from=build /src/target/release/apkaudio-heartbeat    /usr/local/bin/
 COPY --from=build /src/target/release/apkaudio-komand       /usr/local/bin/
-COPY --from=build /src/target/release/apkaudio-playstation  /usr/local/bin/
 COPY --from=build /staged/ /app/
 
-# AVDECC (AVB/Milan) is Layer 2 and needs raw packet capture. The container runs
-# as the host user, so it is NOT root and cannot inherit the capability from the
-# bounding set alone — FILE capabilities are what carry it to a non-root
-# process, and `+eip` puts it in the effective, inheritable and permitted sets.
-# ⚠️ compose must ALSO grant NET_RAW/NET_ADMIN via cap_add, or the bounding set
-#    clamps this away. Either half alone fails silently and the AVB agent
-#    reports "raw packet capture denied".
-# cap_net_bind_service is for PTP, not AVDECC: PTPv1/v2 arrive on UDP 319/320,
-# below 1024. Without it the PTP agent reports "partial" — it still hears gPTP
-# over raw Ethernet, but every UDP-carried clock is invisible, which looks
-# exactly like a network with no PTPv1/v2 on it.
-RUN apt-get update && apt-get install -y --no-install-recommends libcap2-bin \
-    && setcap cap_net_raw,cap_net_admin,cap_net_bind_service+eip /usr/local/bin/apkaudio-orchestrator \
-    && apt-get purge -y libcap2-bin && apt-get autoremove -y \
-    && rm -rf /var/lib/apt/lists/*
+# NO FILE CAPABILITIES ON THE ORCHESTRATOR (PLAN-3316.01). It carried
+# cap_net_raw,cap_net_admin,cap_net_bind_service because it ran the AVDECC and
+# PTP agents in-process. Those are the containers APK:plugin:MILAN and
+# APK:plugin:PTP now, and the setcap moved with them to the only two binaries
+# that open raw sockets — see APK:PODS/POD:APK/APK:plugins:Build/Docker/Dockerfile.
+# A process that serves an HTTP API holds no raw capability.
 
 # The Python side of the node, at the shape node_paths.py resolves: the three
 # tools and their modules land under /app/BareMetal, which APK_NODE_ROOT names
@@ -185,7 +187,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends libcap2-bin \
 # or directory" rather than anything that names the real problem.
 COPY ["APK:PODS/POD:APK/APK:BareMetal/SRC/Baremetal:Manager", "./BareMetal/Baremetal:Manager"]
 COPY ["APK:PODS/POD:databus/DATABUS:agent:MQTT", "./BareMetal/Storage:MQTT"]
-COPY ["APK:PODS/POD:APK/APK:BareMetal/SRC/PLUGINS/PLUGIN:monitor:PROBES", "./BareMetal/Monitor Probes"]
+COPY ["APK:PODS/POD:APK/APK:BareMetal/PLUGINS/PLUGIN:monitor:PROBES", "./BareMetal/Monitor Probes"]
 COPY APK:PODS/POD:APK/APK:BareMetal/SRC/Manager.py         ./BareMetal/Manager.py
 COPY APK:PODS/POD:APK/APK:BareMetal/SRC/test_rust.py       ./BareMetal/test_rust.py
 COPY APK:PODS/POD:APK/APK:BareMetal/SRC/build_container.py ./BareMetal/build_container.py
@@ -196,7 +198,7 @@ COPY APK:PODS/POD:APK/APK:BareMetal/SRC/build_container.py ./BareMetal/build_con
 # THE BENCH ONLY: the twelve protocol families that used to sit beside it are
 # each in the crate that speaks their protocol now, reached through
 # `template_roots` and the crate COPYs above.
-COPY APK:PODS/POD:APK/APK:BareMetal/SRC/PLUGINS/PLUGIN:instruments:VISA ./Instruments
+COPY APK:PODS/POD:APK/APK:BareMetal/PLUGINS/PLUGIN:instruments:VISA ./Instruments
 
 # Gui_Frames only — see the note at the top of this file.
 # WORLD-WRITABLE BECAUSE THE ORCHESTRATOR WRITES HERE AND IS NOT ROOT: compose
