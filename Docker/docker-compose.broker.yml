@@ -31,7 +31,7 @@ services:
       #    sub-key. `rprivate` is the default propagation; the sub-key selects
       #    the Mounts API. check.sh compose-binds holds this at zero.
       - type: bind
-        source: "../../Server:Broker:MQTT/SRC/mosquitto.conf"
+        source: "../../../POD:databus/DATABUS:Broker:MQTT/SRC/mosquitto.conf"
         target: /mosquitto/config/mosquitto.conf
         read_only: true
         bind:

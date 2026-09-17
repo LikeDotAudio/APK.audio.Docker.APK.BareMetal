@@ -37,7 +37,13 @@ name: apk-audio
 services:
   baremetal:
     build:
-      context: "../../.."                                # repo root — the app IS the root
+      # ⚠️ FOUR `..`, NOT THREE. This file now sits at
+      # APK:PODS/POD:<pod>/<stack>/Docker/, one rung deeper than when it was
+      # written, so `../../..` stopped being the checkout root and became
+      # APK:PODS — and the repo-root-relative dockerfile path below was then
+      # resolved under it, which is the `lstat .../APK:PODS/APK:PODS` every
+      # mount of this stack failed on.
+      context: "../../../.."                                # repo root — the app IS the root
       dockerfile: "APK:PODS/POD:APK/APK:BareMetal/Docker/Dockerfile"  # relative to context, i.e. repo-root-relative
       # WHAT THE IMAGE WILL SAY IT WAS BUILT FROM. Nothing here is bind-mounted
       # (a bind whose source crosses APK:PODS cannot be created at all), so
