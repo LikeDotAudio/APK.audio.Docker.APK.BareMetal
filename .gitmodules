@@ -64,3 +64,33 @@
 [submodule "PLUGINS/PLUGIN:clock:NTP"]
 	path = PLUGINS/PLUGIN:clock:NTP
 	url = https://github.com/LikeDotAudio/APK.audio.Docker.PLUGIN.clock.NTP.git
+[submodule "PLUGINS/PLUGIN:discovery:SAP"]
+	path = PLUGINS/PLUGIN:discovery:SAP
+	url = https://github.com/LikeDotAudio/APK.plugin.discovery.SAP.git
+[submodule "PLUGINS/PLUGIN:modules:NETWORK"]
+	path = PLUGINS/PLUGIN:modules:NETWORK
+	url = https://github.com/LikeDotAudio/APK.plugin.modules.NETWORK.git
+[submodule "PLUGINS/PLUGIN:vendors:VENDORS"]
+	path = PLUGINS/PLUGIN:vendors:VENDORS
+	url = https://github.com/LikeDotAudio/APK.plugin.vendors.VENDORS.git
+[submodule "PLUGINS/PLUGIN:discovery:DNSSD"]
+	path = PLUGINS/PLUGIN:discovery:DNSSD
+	url = https://github.com/LikeDotAudio/APK.plugin.discovery.DNSSD.git
+[submodule "PLUGINS/PLUGIN:monitor:PROBES"]
+	path = PLUGINS/PLUGIN:monitor:PROBES
+	url = https://github.com/LikeDotAudio/APK.plugin.monitor.PROBES.git
+[submodule "PLUGINS/PLUGIN:modules:ESP32"]
+	path = PLUGINS/PLUGIN:modules:ESP32
+	url = https://github.com/LikeDotAudio/APK.plugin.modules.ESP32.git
+[submodule "PLUGINS/PLUGIN:instruments:VISA"]
+	path = PLUGINS/PLUGIN:instruments:VISA
+	url = https://github.com/LikeDotAudio/APK.plugin.instruments.VISA.git
+[submodule "PLUGINS/PLUGIN:discovery:RAVENNA"]
+	path = PLUGINS/PLUGIN:discovery:RAVENNA
+	url = https://github.com/LikeDotAudio/APK.plugin.discovery.RAVENNA.git
+[submodule "PLUGINS/PLUGIN:discovery:MDNS"]
+	path = PLUGINS/PLUGIN:discovery:MDNS
+	url = https://github.com/LikeDotAudio/APK.plugin.discovery.MDNS.git
+[submodule "PLUGINS/PLUGIN:discovery:PRINTERS"]
+	path = PLUGINS/PLUGIN:discovery:PRINTERS
+	url = https://github.com/LikeDotAudio/APK.plugin.discovery.PRINTERS.git
