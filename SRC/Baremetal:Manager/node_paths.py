@@ -177,6 +177,11 @@ MQTT_DIRECTORY = _first_directory(
 INSTRUMENTS_DIRECTORY = _first_directory(
     "APK:INSTRUMENTS", "Instruments:VISA", "APK:data:INSTRUMENTS/SRC", "Vendors/Visa Instruments")
 
+# The plugin tree in the pod holding protocol & discovery plugins.
+PLUGINS_DIRECTORY = _first_directory(
+    "APK:plugin", "PLUGINS",
+    *([os.path.join(POD_DIRECTORY, "APK:plugin")] if POD_DIRECTORY else []))
+
 # The telemetry probes the supervisor starts as agents. The checkout's copy is
 # the Linux desktop probe's own stack, `APK:plugin:DESKTOP_MONITOR/SRC`.
 PROBES_DIRECTORY = _first_directory(
