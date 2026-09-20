@@ -138,7 +138,9 @@ def run_instruments(args) -> int:
     print(f"{len(instruments)} discovered instrument(s) in POD:APK_THICK "
           f"({report.get('running', 0)} container(s) running)\n"
           f"docker daemon reachable={report.get('dockerConnected', False)}  "
-          f"image={report.get('defaultImage')}\n")
+          f"image={report.get('defaultImage')}\n"
+          f"mounted instruments={report.get('instrumentsDirectory')}\n"
+          f"mounted plugins={report.get('pluginsDirectory')}\n")
     if not instruments:
         print("  (no instruments discovered yet; run `Manager.py discover` to scan)")
         return 0
@@ -151,6 +153,8 @@ def run_instruments(args) -> int:
         model = inst.get("model", "?")
         res = inst.get("resource", "no-resource")
         print(f"  {c_status:12} {c_name:32} {cid:12} {family}/{model} at {res}")
+        if inst.get("mounts"):
+            print(f"    Mounts: {len(inst['mounts'])} bind mount(s) attached (/instruments, /plugins, /instrument)")
         if inst.get("write_topic"):
             print(f"    Write: {inst['write_topic']}")
         if inst.get("last_error"):

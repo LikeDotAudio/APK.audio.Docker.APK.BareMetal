@@ -122,10 +122,15 @@ class DockerEngineClient:
         self, all_containers: bool = True, label_filter: Optional[str] = None
     ) -> List[dict]:
         """List containers on the system."""
-        query = "/v1.45/containers/json?all=1" if all_containers else "/v1.45/containers/json"
+        import urllib.parse
+        params = []
+        if all_containers:
+            params.append("all=1")
         if label_filter:
-            filters = json.dumps({"label": [label_filter]})
-            query += f"&filters={filters}"
+            params.append(f"filters={urllib.parse.quote(json.dumps({'label': [label_filter]}))}")
+        query = "/v1.45/containers/json"
+        if params:
+            query += "?" + "&".join(params)
 
         if self.use_socket and os.path.exists(self.socket_path):
             try:
@@ -680,8 +685,29 @@ class InstrumentPodManager:
                 else:
                     status = "running" if state.lower() == "running" else "stopped"
                 cid = c.get("Id", "")[:12]
+                c_name = names[0] if names else ""
                 for n in names:
                     by_name[n] = (cid, status)
+
+                # Adopt existing container into tracked instruments
+                labels = c.get("Labels") or {}
+                dev_id = labels.get("apk.audio.device_id")
+                if dev_id and dev_id not in self.instruments:
+                    family = labels.get("apk.audio.family", "Generic")
+                    model = labels.get("apk.audio.model", "Device")
+                    res = labels.get("apk.audio.resource", "")
+                    rec = InstrumentRecord(
+                        device_id=dev_id,
+                        family=family,
+                        model=model,
+                        make="",
+                        resource=res,
+                        container_name=c_name,
+                        container_id=cid,
+                        container_status=status,
+                    )
+                    rec.mounts = [f"{m['Source']} -> {m['Target']}" for m in self._build_mounts(rec)]
+                    self.instruments[dev_id] = rec
 
             for inst in self.instruments.values():
                 if inst.container_name in by_name:

@@ -118,6 +118,28 @@ class TestInstrumentPodManager(unittest.TestCase):
         self.assertIn("running", report)
         self.assertIn("dockerConnected", report)
         self.assertIn("defaultImage", report)
+        self.assertIn("instrumentsDirectory", report)
+        self.assertIn("pluginsDirectory", report)
+
+    def test_build_mounts(self):
+        inst = InstrumentRecord(
+            device_id="dev0",
+            family="dmm",
+            model="34401a",
+            make="hp",
+            resource="TCPIP::1.2.3.4::INSTR",
+        )
+        mounts = self.mgr._build_mounts(inst)
+        targets = [m["Target"] for m in mounts]
+        self.assertIn("/instruments", targets)
+        self.assertIn("/plugins", targets)
+        self.assertIn("/APK:PODS/POD:APK_THICK/APK:INSTRUMENTS", targets)
+        self.assertIn("/APK:PODS/POD:APK_THICK/APK:plugin", targets)
+
+    def test_find_specific_instrument_dir(self):
+        found = self.mgr._find_specific_instrument_dir("DMM", "34401A")
+        if found:
+            self.assertTrue(found.endswith("34401A"))
 
 
 if __name__ == "__main__":

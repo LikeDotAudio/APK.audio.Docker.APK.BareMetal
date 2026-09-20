@@ -169,6 +169,10 @@ class InstrumentWorker:
         prefix = WRITE_TOPIC.rsplit("/Write", 1)[0]
         reachable_topic = f"{prefix}/reachable"
 
+        gui_dir = os.environ.get("APK_INSTRUMENT_GUI_DIR", "")
+        cad_dir = os.environ.get("APK_INSTRUMENT_CAD_DIR", "")
+        komand_dir = os.environ.get("APK_INSTRUMENT_KOMAND_DIR", "")
+
         doc = {
             "schemaVersion": 1,
             "deviceId": INSTRUMENT_ID,
@@ -177,6 +181,11 @@ class InstrumentWorker:
             "model": MODEL,
             "make": MAKE,
             "resource": RESOURCE,
+            "guiDir": gui_dir,
+            "cadDir": cad_dir,
+            "komandDir": komand_dir,
+            "instrumentsMounted": os.path.isdir("/instruments"),
+            "pluginsMounted": os.path.isdir("/plugins"),
             "updatedAt": now_iso(),
             "container": socket.gethostname(),
         }
