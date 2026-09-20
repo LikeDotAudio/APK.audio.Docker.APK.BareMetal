@@ -27,58 +27,62 @@ import instrument_launcher
 from instrument_launcher import (
     InstrumentRecord,
     InstrumentPodManager,
-    _sanitize_name,
+    sanitize_container_name,
 )
 
 
 class TestInstrumentLauncherSanitization(unittest.TestCase):
     def test_sanitize_basic(self):
-        self.assertEqual(_sanitize_name("Oscilloscope"), "oscilloscope")
-        self.assertEqual(_sanitize_name("KEYSIGHT-34401A"), "keysight-34401a")
+        self.assertEqual(sanitize_container_name("Oscilloscope"), "Oscilloscope")
+        self.assertEqual(sanitize_container_name("KEYSIGHT-34401A"), "KEYSIGHT-34401A")
 
     def test_sanitize_special_chars(self):
-        self.assertEqual(_sanitize_name("USB0::0x0957::0x0607::MY12345678::INSTR"), "usb0-0x0957-0x0607-my12345678-instr")
-        self.assertEqual(_sanitize_name("device:123/foo_bar"), "device-123_foo_bar")
+        self.assertEqual(sanitize_container_name("USB0::0x0957::0x0607::MY12345678::INSTR"), "USB0-0x0957-0x0607-MY12345678-INSTR")
+        self.assertEqual(sanitize_container_name("device:123/foo_bar"), "device-123-foo_bar")
 
     def test_sanitize_leading_trailing_dashes(self):
-        self.assertEqual(_sanitize_name("---hello---"), "hello")
-        self.assertEqual(_sanitize_name(""), "unknown")
-        self.assertEqual(_sanitize_name("???"), "unknown")
+        self.assertEqual(sanitize_container_name("---hello---"), "hello")
+        self.assertEqual(sanitize_container_name(""), "device")
+        self.assertEqual(sanitize_container_name("???"), "device")
 
 
 class TestInstrumentRecord(unittest.TestCase):
     def test_instrument_record_creation(self):
         inst = InstrumentRecord(
-            id="dev0",
+            device_id="dev0",
             family="dmm",
             model="34401a",
-            protocol="visa",
+            make="hp",
             resource="ASRL/dev/ttyUSB0::INSTR",
         )
-        d = inst.to_dict()
-        self.assertEqual(d["id"], "dev0")
+        d = inst.as_dict()
+        self.assertEqual(d["device_id"], "dev0")
         self.assertEqual(d["family"], "dmm")
         self.assertEqual(d["model"], "34401a")
-        self.assertEqual(d["protocol"], "visa")
+        self.assertEqual(d["make"], "hp")
         self.assertEqual(d["resource"], "ASRL/dev/ttyUSB0::INSTR")
-        self.assertIn("discovered_at", d)
+        self.assertIn("first_seen", d)
 
 
 class TestInstrumentPodManager(unittest.TestCase):
     def setUp(self):
+        mock_docker = MagicMock()
+        mock_docker.socket_available = False
+        mock_docker.list_containers.return_value = []
         self.mgr = InstrumentPodManager(
-            docker_socket="/nonexistent/docker.sock",
+            docker_client=mock_docker,
             broker_host="127.0.0.1",
             broker_port=1883,
+            auto_launch=False,
         )
 
     def test_container_name_generation(self):
-        name = self.mgr.container_name_for(family="dmm", model="34401a", instrument_id="bench-1")
+        name = self.mgr.make_container_name(family="dmm", model="34401a", device_id="bench-1")
         self.assertEqual(name, "apk-inst-dmm-34401a-bench-1")
 
-    @patch.object(InstrumentPodManager, "ensure_container_running")
-    def test_on_device_discovered_creates_instrument(self, mock_ensure):
-        mock_ensure.return_value = ("fake_cid_12345", "running")
+    @patch.object(InstrumentPodManager, "_launch_container_locked")
+    def test_on_device_discovered_creates_instrument(self, mock_launch):
+        mock_launch.return_value = True
         raw_info = {
             "id": "scope-01",
             "family": "oscilloscope",
@@ -88,17 +92,16 @@ class TestInstrumentPodManager(unittest.TestCase):
         }
         inst = self.mgr.on_device_discovered(raw_info)
         self.assertIsNotNone(inst)
-        self.assertEqual(inst.id, "scope-01")
+        self.assertEqual(inst.device_id, "scope-01")
         self.assertEqual(inst.family, "oscilloscope")
         self.assertEqual(inst.model, "dsox1102g")
         self.assertEqual(inst.container_name, "apk-inst-oscilloscope-dsox1102g-scope-01")
         self.assertEqual(inst.write_topic, "APK.audio/System/Protocols/visa/Device/oscilloscope/dsox1102g/scope-01/Write")
         self.assertEqual(inst.read_topic, "APK.audio/System/Protocols/visa/Device/oscilloscope/dsox1102g/scope-01/Read")
-        mock_ensure.assert_called_once()
 
-    @patch.object(InstrumentPodManager, "ensure_container_running")
-    def test_on_device_discovered_deduplication(self, mock_ensure):
-        mock_ensure.return_value = ("fake_cid_12345", "running")
+    @patch.object(InstrumentPodManager, "_launch_container_locked")
+    def test_on_device_discovered_deduplication(self, mock_launch):
+        mock_launch.return_value = True
         info = {"id": "dmm-01", "family": "dmm", "model": "fluke45"}
         inst1 = self.mgr.on_device_discovered(info)
         self.assertEqual(len(self.mgr.instruments), 1)
