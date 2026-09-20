@@ -85,7 +85,7 @@ def _pod_directory():
         names = os.listdir(candidate)
     except OSError:
         return None
-    if any(_is_module_stack(name) for name in names):
+    if os.path.basename(candidate).startswith("POD:") or any(_is_module_stack(name) for name in names) or ("APK:BareMetal" in names):
         return candidate
     return None
 
@@ -175,7 +175,7 @@ MQTT_DIRECTORY = _first_directory(
 # The checkout's spelling since the stacks became repositories is a data stack
 # in the pod, `APK:data:INSTRUMENTS/SRC`; the image's is still `Instruments:VISA`.
 INSTRUMENTS_DIRECTORY = _first_directory(
-    "Instruments:VISA", "APK:data:INSTRUMENTS/SRC", "Vendors/Visa Instruments")
+    "APK:INSTRUMENTS", "Instruments:VISA", "APK:data:INSTRUMENTS/SRC", "Vendors/Visa Instruments")
 
 # The telemetry probes the supervisor starts as agents. The checkout's copy is
 # the Linux desktop probe's own stack, `APK:plugin:DESKTOP_MONITOR/SRC`.

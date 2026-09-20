@@ -40,7 +40,7 @@ apkaudio-netgear = { path = "../../../../APK:plugin/APK:plugin:NETGEAR/SRC/apkau
 apkaudio-playstation = { path = "../../../../APK:plugin/APK:plugin:PLAYSTATION/SRC/Discovery:PlayStation" }
 # Presence (PLAN-3318.01): the VISA scan reports its instruments through the
 # same status tracker every discovery plugin uses.
-apk-plugin-runner = { path = "../../../../APK:plugin/APK:plugins:Build/SRC/RUNNER" }
+apk-plugin-runner = { path = "../../../../APK:discovery/SRC/RUNNER" }
 apkaudio-smpte2138 = { path = "../../../../APK:LIBRARY/APK:lib:SMPTE2138/SRC" }
 apkaudio-snmp = { path = "../../../../APK:LIBRARY/APK:lib:SNMP/SRC" }
 apkaudio-trendnet = { path = "../../../../APK:plugin/APK:plugin:TRENDNET/SRC/apkaudio-trendnet" }

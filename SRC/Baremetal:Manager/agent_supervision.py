@@ -73,6 +73,7 @@ import node_paths
 # Stdlib only and no census behind it, so this one is not optional: the IS-04
 # surface is a rendering of `Supervisor.report()` and nothing else.
 import nmos_node
+import instrument_launcher
 
 try:
     import protocol_census
@@ -385,6 +386,9 @@ class Supervisor:
         self.shutting_down = False
         self.started_at = now_iso()
         self.lock = threading.Lock()
+        self.instrument_manager = instrument_launcher.get_pod_manager(
+            broker_host=BROKER_HOST, broker_port=BROKER_PORT
+        )
 
     # -- process lifecycle ------------------------------------------------
 
@@ -572,6 +576,7 @@ class Supervisor:
             "broker": broker_report(),
             "roster": ROSTER_PATH,
             "agents": [agent.report() for agent in self.agents],
+            "instruments": self.instrument_manager.report(),
         }
 
     # -- the loop ---------------------------------------------------------
@@ -594,19 +599,22 @@ class Supervisor:
             self.log("supervisor",
                      f"{agent.identifier}: {'enabled' if agent.enabled else 'disabled'} — {agent.title}")
 
+        last_reconcile = 0.0
         while True:
             self.reap()
-            # Every iteration, not only while shutting down: a stop asked for
-            # over `/agents/<id>/stop` has the same ten seconds and the same
-            # SIGKILL as one asked for by `docker stop`. Running this only in
-            # the shutdown branch left an agent that ignores SIGTERM sitting
-            # there indefinitely, with the roster reporting it as stopping.
             self.enforce_stop_grace()
             if self.shutting_down:
                 if not any(agent.running for agent in self.agents):
                     self.log("supervisor", "all agents stopped")
                     return 0
             else:
+                now = time.monotonic()
+                if now - last_reconcile > 5.0:
+                    last_reconcile = now
+                    try:
+                        self.instrument_manager.reconcile()
+                    except Exception:
+                        pass
                 for agent in self.agents:
                     if self.wants_to_run(agent):
                         self.spawn(agent)
@@ -616,9 +624,13 @@ class Supervisor:
         if self.shutting_down:
             return
         self.shutting_down = True
-        self.log("supervisor", f"signal {number}; stopping every agent")
+        self.log("supervisor", f"signal {number}; stopping every agent and instrument container")
         for agent in self.agents:
             self.stop(agent)
+        try:
+            self.instrument_manager.stop_all()
+        except Exception:
+            pass
 
 
 # Where this node SAYS what it found. Not under the protocol root: publishing a

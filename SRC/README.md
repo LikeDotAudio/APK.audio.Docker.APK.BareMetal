@@ -36,7 +36,7 @@ APK:BareMetal/              — the node root, at APK:PODS/POD:APK_THICK/APK:Bar
 
   NOT HERE ANY MORE — each is its own repository at APK:PODS/POD:APK/<Stack>/SRC/
     APK:clock:Heartbeat/    the bench metronome (was Core/CLOCK:metronome:HEARTBEAT)
-    APK:plugins:Build/      the plugin workspace, Cargo.lock and RUNNER/ (was PLUGINS/)
+    APK:discovery/      the plugin workspace, Cargo.lock and RUNNER/ (was PLUGINS/)
     APK:plugin:<NAME>/      one crate per plugin: AES70, DANTE, MILAN, SOUNDCARD_IN/_OUT,
                             DNSSD, PRINTERS, RAVENNA, SAP, MIDI, OSC, NMOS, NMOS_CONTROL, PTP,
                             SQL, VISA, RS232, APPLETV, CHROMECAST, PLAYSTATION, NETBOX,

@@ -70,6 +70,8 @@ except ImportError:
 # census described it. See the contract above.
 PROTOCOL_ROOT = "APK.audio/System/Protocols"
 CENSUS_ROOT = "APK.audio/System/Census"
+DISCOVERY_ROOT = "APK.audio/Discovery"
+GUI_DISCOVERED_ROOT = "APK.audio/System/Gui/Discovered"
 
 # The rate window. Sixty seconds because the number is reported per minute and
 # a window shorter than its own unit reports a rate nobody can check against a
@@ -172,11 +174,12 @@ class BusWatch:
     """
 
     def __init__(self, host: str, port: int, ledger=None,
-                 roots=(PROTOCOL_ROOT, CENSUS_ROOT), will=None):
+                 roots=(PROTOCOL_ROOT, CENSUS_ROOT, DISCOVERY_ROOT, GUI_DISCOVERED_ROOT), will=None):
         self.host = host
         self.port = port
         self.ledger = ledger
         self.roots = tuple(roots)
+        self.listeners = []
         # (topic, payload) the broker publishes when this connection dies.
         # See `start()` — a census without one is a retained ghost.
         self.will = will
@@ -319,6 +322,15 @@ class BusWatch:
             # the drain gets to it.
             if changed and self.ledger is not None:
                 self.pending.append(grain.report_row())
+        for listener in list(self.listeners):
+            try:
+                listener(message.topic, payload, retained)
+            except Exception:
+                pass
+
+    def add_listener(self, callback) -> None:
+        """Register a callback for every received bus message: callback(topic, payload, retained)."""
+        self.listeners.append(callback)
 
     # ── the accumulator ───────────────────────────────────────────────────────
 
