@@ -190,10 +190,10 @@ ROSTER_PATH = os.environ.get("APK_ROSTER") or os.path.join(NODE_ROOT, "agents.js
 # stopped being top-level — while the reader looked under
 # `APK:PODS/APK:audio:WebPortal/`. A hand-run report therefore landed
 # somewhere the drawing tool never looked, and neither side errored.
-# `APK:audio:WebPortal` is `APK:web:Static` since it became its own repository
+# `APK:audio:WebPortal` is `APK:web:Frontend-Assets` since it became its own repository
 # in the pod, and the tree kept its place under the stack's `SRC/`.
 APK_OS_DIRECTORY = os.path.join(
-    REPOSITORY_ROOT, "APK:PODS", "POD:APK", "APK:web:Static", "SRC", "APK:OS")
+    REPOSITORY_ROOT, "APK:PODS", "POD:APK_THIN", "APK:OS")
 INTERFACES_DIRECTORY = os.path.join(APK_OS_DIRECTORY, "Interfaces")
 STATE_DIRECTORY = os.environ.get("APK_STATE_DIRECTORY", "/var/lib/apkaudio")
 

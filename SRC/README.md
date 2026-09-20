@@ -14,7 +14,7 @@ contracts that tie them to the [APK.audio](../README.md) kernel.
 ## 📁 What's Actually Here
 
 ```
-APK:BareMetal/              — the node root, at APK:PODS/POD:APK/APK:BareMetal
+APK:BareMetal/              — the node root, at APK:PODS/POD:APK_THICK/APK:BareMetal
 
   entry points
     Manager.py              Node entry point & service manager (supercedes rust.py)
@@ -74,7 +74,7 @@ applies to the crate families above: read `Cargo.toml`, not this block.
 | Flash a physical board | `firmware/ESP32_Beskar2d2/` — PlatformIO, `platformio.ini` |
 | See what a module *should* do before writing it | `APK:data:ESP32/SRC/<DOMAIN>/<MODULE>/<MODULE>.json` or `APK:data:PI/SRC/…` |
 | Read the same taxonomy in a browser | APK:OS → **🧩 Bare Metal Modules** (06b · Interfaces) |
-| Add or debug a network protocol | `APK:PODS/POD:APK/APK:plugin:<NAME>/SRC/` (or `APK:lib:<NAME>/SRC/`) |
+| Add or debug a network protocol | `APK:PODS/POD:APK_THICK/APK:plugin:<NAME>/SRC/` (or `APK:lib:<NAME>/SRC/`) |
 | Change the message shape between layers | `contracts/schemas/` — then regenerate bindings |
 | Teach the system a new instrument | `APK:data:INSTRUMENTS/SRC/<CLASS>/` + `APK:data:INSTRUMENTS/SRC/manifest.json` |
 | Build & supervise the Rust services | `./Manager.py` (or `./test_rust.py --cargo` for build check) |

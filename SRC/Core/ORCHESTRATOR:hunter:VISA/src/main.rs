@@ -133,7 +133,7 @@ pub(crate) fn tree_in_root(root: &Path, tree: &str) -> Option<PathBuf> {
         let mut found: Vec<PathBuf> = entries.flatten().map(|entry| entry.path()).collect();
         found.sort();
         // AND ONE POD DOWN. Every stack became its own repository under a pod
-        // folder — `APK:PODS/POD:APK/APK:web:Static/SRC/APK:FrontEnd` — so the
+        // folder — `APK:PODS/POD:APK_THIN/APK:web:Frontend-Assets/SRC/APK:FrontEnd` — so the
         // stack is two directories below the split, not one. Collected apart and
         // tried after every first-level stack, so a layout that still files a
         // stack directly under the split answers exactly as it did.
@@ -267,6 +267,9 @@ pub fn frontend_root(root: &Path) -> PathBuf {
 /// tab that is simply empty.
 pub fn library_root(root: &Path) -> PathBuf {
     [
+        // Its own repository under POD:APK_THICK
+        "APK:PODS/POD:APK_THICK/APK:INSTRUMENTS",
+        "APK:INSTRUMENTS",
         // Its own data repository since the stacks became repositories:
         // `tree_in_root` crosses `APK:PODS/POD:APK/` to reach it.
         "APK:data:INSTRUMENTS/SRC",
@@ -284,7 +287,7 @@ pub fn library_root(root: &Path) -> PathBuf {
 ///
 /// THE POD, NOT THE NODE, on a source checkout. The plugin crates left
 /// `APK:BareMetal/` to become one repository each —
-/// `APK:PODS/POD:APK/APK:plugin:DANTE/SRC/gui`, and a vendor crate one level
+/// `APK:PODS/POD:APK_THICK/APK:plugin:DANTE/SRC/gui`, and a vendor crate one level
 /// further, `APK:plugin:APPLETV/SRC/Discovery:AppleTV/gui` — so the node holds
 /// no `gui/` any more and walking it found no family at all. The pod is tried
 /// first; the node spellings stay behind it for a staged fixture or an image.
@@ -374,7 +377,7 @@ async fn main() {
     // `APK.audio/System/BareMetal/MonitorProbes/LinuxDesktop/<hostname>/` — the
     // same topics, in the same tree, that the Linux Desktop Monitor probe writes.
     // Two writers on one retained status. The probe is the one that stayed: it
-    // is its own container now, APK:PODS/POD:APK/APK:plugin:DESKTOP_MONITOR, and
+    // is its own container now, APK:PODS/POD:APK_THICK/APK:plugin:DESKTOP_MONITOR, and
     // it keeps the no-public-broker rule this block enforced.
 
     // Every module can be withdrawn onto the workbench and tested from the bus.
@@ -399,7 +402,7 @@ async fn main() {
     // NO DISCOVERY WORKERS. Chromecast, RAVENNA, SAP, SQL capture, Dante, PTP,
     // AVB/Milan, Printers, AppleTV, NMOS + IS-04 and DNS-SD were threads spawned
     // here, all sharing this process's restart and its raw capabilities. Each is
-    // its own container now — APK:PODS/POD:APK/APK:plugin:* on the image
+    // its own container now — APK:PODS/POD:APK_THICK/APK:plugin:* on the image
     // APK:plugins:Build makes — and SQL capture is the Broker-SqlCapture service
     // it already had, which this thread was running a second copy of.
     // PLAN-3316.01 deleted `workers/` rather than leave a launcher that launches

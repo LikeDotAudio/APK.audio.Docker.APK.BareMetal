@@ -36,7 +36,7 @@ ENV CARGO_TARGET_DIR=/src/target
 # levels for the image and a checkout needs four. It counts four now, and so
 # does this destination.
 # `apkaudio-data-migration` is the one that does — Core reaches it OUT with
-# ../../../APK:web:Static/SRC/APK:Softapps/… and it reaches contracts BACK
+# ../../../APK:Softapps/… and it reaches contracts BACK
 # with ../../../../APK:BareMetal/SRC/contracts/rust. With the node at
 # /src/APK:BareMetal the outbound walk went off the top of the tree and cargo
 # reported "failed to read /APK:audio:WebPortal/SRC/…/Cargo.toml", minutes in.
@@ -57,47 +57,47 @@ COPY rust-toolchain.toml ./
 # crosses the wire is ~18 MB.
 # JSON-array form because the tree contains directories with spaces; the shell
 # form splits on whitespace and reads those as several sources.
-COPY ["APK:PODS/POD:APK/APK:BareMetal/SRC", "./APK:PODS/POD:APK/APK:BareMetal/SRC"]
+COPY ["APK:PODS/POD:APK_THICK/APK:BareMetal/SRC", "./APK:PODS/POD:APK_THICK/APK:BareMetal/SRC"]
 # EVERY PLUGIN AND LIBRARY STACK, each its own repository at the pod root.
 # Core depends on a dozen of them by path (`../../../APK:plugin:VISA/SRC`, …),
 # and each of those inherits `edition.workspace` from APK:plugins:Build/SRC,
 # which cargo cannot read without every member it names. So the whole plugin
 # workspace lands at its checkout paths — the same list as
 # APK:plugins:Build/Docker/Dockerfile; keep the two in step.
-COPY ["APK:PODS/POD:APK/APK:lib:MAC_LOOKUP/SRC",    "./APK:PODS/POD:APK/APK:lib:MAC_LOOKUP/SRC"]
-COPY ["APK:PODS/POD:APK/APK:lib:EMBER/SRC",         "./APK:PODS/POD:APK/APK:lib:EMBER/SRC"]
-COPY ["APK:PODS/POD:APK/APK:lib:MQTT/SRC",          "./APK:PODS/POD:APK/APK:lib:MQTT/SRC"]
-COPY ["APK:PODS/POD:APK/APK:lib:NCP/SRC",           "./APK:PODS/POD:APK/APK:lib:NCP/SRC"]
-COPY ["APK:PODS/POD:APK/APK:lib:SMPTE2138/SRC",     "./APK:PODS/POD:APK/APK:lib:SMPTE2138/SRC"]
-COPY ["APK:PODS/POD:APK/APK:lib:SNMP/SRC",          "./APK:PODS/POD:APK/APK:lib:SNMP/SRC"]
-COPY ["APK:PODS/POD:APK/APK:data:INSTRUMENTS/SRC",  "./APK:PODS/POD:APK/APK:data:INSTRUMENTS/SRC"]
-COPY ["APK:PODS/POD:APK/APK:data:ESP32/SRC",        "./APK:PODS/POD:APK/APK:data:ESP32/SRC"]
-COPY ["APK:PODS/POD:APK/APK:data:NETWORK/SRC",      "./APK:PODS/POD:APK/APK:data:NETWORK/SRC"]
-COPY ["APK:PODS/POD:APK/APK:plugin:AES70/SRC",      "./APK:PODS/POD:APK/APK:plugin:AES70/SRC"]
-COPY ["APK:PODS/POD:APK/APK:plugin:DANTE/SRC",      "./APK:PODS/POD:APK/APK:plugin:DANTE/SRC"]
-COPY ["APK:PODS/POD:APK/APK:plugin:MILAN/SRC",      "./APK:PODS/POD:APK/APK:plugin:MILAN/SRC"]
-COPY ["APK:PODS/POD:APK/APK:plugin:SOUNDCARD_IN/SRC",  "./APK:PODS/POD:APK/APK:plugin:SOUNDCARD_IN/SRC"]
-COPY ["APK:PODS/POD:APK/APK:plugin:SOUNDCARD_OUT/SRC", "./APK:PODS/POD:APK/APK:plugin:SOUNDCARD_OUT/SRC"]
-COPY ["APK:PODS/POD:APK/APK:plugin:PTP/SRC",        "./APK:PODS/POD:APK/APK:plugin:PTP/SRC"]
-COPY ["APK:PODS/POD:APK/APK:plugin:DNSSD/SRC",      "./APK:PODS/POD:APK/APK:plugin:DNSSD/SRC"]
-COPY ["APK:PODS/POD:APK/APK:plugin:PRINTERS/SRC",   "./APK:PODS/POD:APK/APK:plugin:PRINTERS/SRC"]
-COPY ["APK:PODS/POD:APK/APK:plugin:RAVENNA/SRC",    "./APK:PODS/POD:APK/APK:plugin:RAVENNA/SRC"]
-COPY ["APK:PODS/POD:APK/APK:plugin:SAP/SRC",        "./APK:PODS/POD:APK/APK:plugin:SAP/SRC"]
-COPY ["APK:PODS/POD:APK/APK:plugin:APPLETV/SRC",    "./APK:PODS/POD:APK/APK:plugin:APPLETV/SRC"]
-COPY ["APK:PODS/POD:APK/APK:plugin:CHROMECAST/SRC", "./APK:PODS/POD:APK/APK:plugin:CHROMECAST/SRC"]
-COPY ["APK:PODS/POD:APK/APK:plugin:PLAYSTATION/SRC", "./APK:PODS/POD:APK/APK:plugin:PLAYSTATION/SRC"]
-COPY ["APK:PODS/POD:APK/APK:plugin:NETBOX/SRC",     "./APK:PODS/POD:APK/APK:plugin:NETBOX/SRC"]
-COPY ["APK:PODS/POD:APK/APK:plugin:NETGEAR/SRC",    "./APK:PODS/POD:APK/APK:plugin:NETGEAR/SRC"]
-COPY ["APK:PODS/POD:APK/APK:plugin:TRENDNET/SRC",   "./APK:PODS/POD:APK/APK:plugin:TRENDNET/SRC"]
-COPY ["APK:PODS/POD:APK/APK:plugin:MIDI/SRC",       "./APK:PODS/POD:APK/APK:plugin:MIDI/SRC"]
-COPY ["APK:PODS/POD:APK/APK:plugin:NMOS/SRC",       "./APK:PODS/POD:APK/APK:plugin:NMOS/SRC"]
-COPY ["APK:PODS/POD:APK/APK:plugin:NMOS_CONTROL/SRC", "./APK:PODS/POD:APK/APK:plugin:NMOS_CONTROL/SRC"]
-COPY ["APK:PODS/POD:APK/APK:plugin:OSC/SRC",        "./APK:PODS/POD:APK/APK:plugin:OSC/SRC"]
-COPY ["APK:PODS/POD:APK/APK:plugin:SQL/SRC",        "./APK:PODS/POD:APK/APK:plugin:SQL/SRC"]
-COPY ["APK:PODS/POD:APK/APK:plugin:VISA/SRC",       "./APK:PODS/POD:APK/APK:plugin:VISA/SRC"]
+COPY ["APK:PODS/POD:APK_THICK/APK:LIBRARY/APK:lib:MAC_LOOKUP/SRC",    "./APK:PODS/POD:APK_THICK/APK:LIBRARY/APK:lib:MAC_LOOKUP/SRC"]
+COPY ["APK:PODS/POD:APK_THICK/APK:LIBRARY/APK:lib:EMBER/SRC",         "./APK:PODS/POD:APK_THICK/APK:LIBRARY/APK:lib:EMBER/SRC"]
+COPY ["APK:PODS/POD:APK_THICK/APK:LIBRARY/APK:lib:MQTT/SRC",          "./APK:PODS/POD:APK_THICK/APK:LIBRARY/APK:lib:MQTT/SRC"]
+COPY ["APK:PODS/POD:APK_THICK/APK:LIBRARY/APK:lib:NCP/SRC",           "./APK:PODS/POD:APK_THICK/APK:LIBRARY/APK:lib:NCP/SRC"]
+COPY ["APK:PODS/POD:APK_THICK/APK:LIBRARY/APK:lib:SMPTE2138/SRC",     "./APK:PODS/POD:APK_THICK/APK:LIBRARY/APK:lib:SMPTE2138/SRC"]
+COPY ["APK:PODS/POD:APK_THICK/APK:LIBRARY/APK:lib:SNMP/SRC",          "./APK:PODS/POD:APK_THICK/APK:LIBRARY/APK:lib:SNMP/SRC"]
+COPY ["APK:PODS/POD:APK_THICK/APK:DATA/APK:data:INSTRUMENTS/SRC",  "./APK:PODS/POD:APK_THICK/APK:DATA/APK:data:INSTRUMENTS/SRC"]
+COPY ["APK:PODS/POD:APK_THICK/APK:DATA/APK:data:ESP32/SRC",        "./APK:PODS/POD:APK_THICK/APK:DATA/APK:data:ESP32/SRC"]
+COPY ["APK:PODS/POD:APK_THICK/APK:DATA/APK:data:NETWORK/SRC",      "./APK:PODS/POD:APK_THICK/APK:DATA/APK:data:NETWORK/SRC"]
+COPY ["APK:PODS/POD:APK_THICK/APK:plugin/APK:plugin:AES70/SRC",      "./APK:PODS/POD:APK_THICK/APK:plugin/APK:plugin:AES70/SRC"]
+COPY ["APK:PODS/POD:APK_THICK/APK:plugin/APK:plugin:DANTE/SRC",      "./APK:PODS/POD:APK_THICK/APK:plugin/APK:plugin:DANTE/SRC"]
+COPY ["APK:PODS/POD:APK_THICK/APK:plugin/APK:plugin:MILAN/SRC",      "./APK:PODS/POD:APK_THICK/APK:plugin/APK:plugin:MILAN/SRC"]
+COPY ["APK:PODS/POD:APK_THICK/APK:plugin/APK:plugin:SOUNDCARD_IN/SRC",  "./APK:PODS/POD:APK_THICK/APK:plugin/APK:plugin:SOUNDCARD_IN/SRC"]
+COPY ["APK:PODS/POD:APK_THICK/APK:plugin/APK:plugin:SOUNDCARD_OUT/SRC", "./APK:PODS/POD:APK_THICK/APK:plugin/APK:plugin:SOUNDCARD_OUT/SRC"]
+COPY ["APK:PODS/POD:APK_THICK/APK:plugin/APK:plugin:PTP/SRC",        "./APK:PODS/POD:APK_THICK/APK:plugin/APK:plugin:PTP/SRC"]
+COPY ["APK:PODS/POD:APK_THICK/APK:plugin/APK:plugin:DNSSD/SRC",      "./APK:PODS/POD:APK_THICK/APK:plugin/APK:plugin:DNSSD/SRC"]
+COPY ["APK:PODS/POD:APK_THICK/APK:plugin/APK:plugin:PRINTERS/SRC",   "./APK:PODS/POD:APK_THICK/APK:plugin/APK:plugin:PRINTERS/SRC"]
+COPY ["APK:PODS/POD:APK_THICK/APK:plugin/APK:plugin:RAVENNA/SRC",    "./APK:PODS/POD:APK_THICK/APK:plugin/APK:plugin:RAVENNA/SRC"]
+COPY ["APK:PODS/POD:APK_THICK/APK:plugin/APK:plugin:SAP/SRC",        "./APK:PODS/POD:APK_THICK/APK:plugin/APK:plugin:SAP/SRC"]
+COPY ["APK:PODS/POD:APK_THICK/APK:plugin/APK:plugin:APPLETV/SRC",    "./APK:PODS/POD:APK_THICK/APK:plugin/APK:plugin:APPLETV/SRC"]
+COPY ["APK:PODS/POD:APK_THICK/APK:plugin/APK:plugin:CHROMECAST/SRC", "./APK:PODS/POD:APK_THICK/APK:plugin/APK:plugin:CHROMECAST/SRC"]
+COPY ["APK:PODS/POD:APK_THICK/APK:plugin/APK:plugin:PLAYSTATION/SRC", "./APK:PODS/POD:APK_THICK/APK:plugin/APK:plugin:PLAYSTATION/SRC"]
+COPY ["APK:PODS/POD:APK_THICK/APK:plugin/APK:plugin:NETBOX/SRC",     "./APK:PODS/POD:APK_THICK/APK:plugin/APK:plugin:NETBOX/SRC"]
+COPY ["APK:PODS/POD:APK_THICK/APK:plugin/APK:plugin:NETGEAR/SRC",    "./APK:PODS/POD:APK_THICK/APK:plugin/APK:plugin:NETGEAR/SRC"]
+COPY ["APK:PODS/POD:APK_THICK/APK:plugin/APK:plugin:TRENDNET/SRC",   "./APK:PODS/POD:APK_THICK/APK:plugin/APK:plugin:TRENDNET/SRC"]
+COPY ["APK:PODS/POD:APK_THICK/APK:plugin/APK:plugin:MIDI/SRC",       "./APK:PODS/POD:APK_THICK/APK:plugin/APK:plugin:MIDI/SRC"]
+COPY ["APK:PODS/POD:APK_THICK/APK:plugin/APK:plugin:NMOS/SRC",       "./APK:PODS/POD:APK_THICK/APK:plugin/APK:plugin:NMOS/SRC"]
+COPY ["APK:PODS/POD:APK_THICK/APK:plugin/APK:plugin:NMOS_CONTROL/SRC", "./APK:PODS/POD:APK_THICK/APK:plugin/APK:plugin:NMOS_CONTROL/SRC"]
+COPY ["APK:PODS/POD:APK_THICK/APK:plugin/APK:plugin:OSC/SRC",        "./APK:PODS/POD:APK_THICK/APK:plugin/APK:plugin:OSC/SRC"]
+COPY ["APK:PODS/POD:APK_THICK/APK:plugin/APK:plugin:SQL/SRC",        "./APK:PODS/POD:APK_THICK/APK:plugin/APK:plugin:SQL/SRC"]
+COPY ["APK:PODS/POD:APK_THICK/APK:plugin/APK:plugin:VISA/SRC",       "./APK:PODS/POD:APK_THICK/APK:plugin/APK:plugin:VISA/SRC"]
 # Last, because it is the one that names all the others: the workspace
 # manifest, the lockfile and RUNNER (apk-plugin-runner).
-COPY ["APK:PODS/POD:APK/APK:plugins:Build/SRC",     "./APK:PODS/POD:APK/APK:plugins:Build/SRC"]
+COPY ["APK:PODS/POD:APK_THICK/APK:plugin/APK:plugins:Build/SRC",     "./APK:PODS/POD:APK_THICK/APK:plugin/APK:plugins:Build/SRC"]
 COPY ["contracts", "./contracts"]
 
 # contracts/tokens rides along in the COPY above and must: tokens.rs compiles
@@ -117,8 +117,8 @@ COPY ["contracts", "./contracts"]
 # both legs resolve only if this lands at its real relative position. 3.2 MB,
 # most of it the test_data/ the four test_* runners read through
 # CARGO_MANIFEST_DIR.
-COPY ["APK:PODS/POD:APK/APK:web:Static/SRC/APK:Softapps", "./APK:PODS/POD:APK/APK:web:Static/SRC/APK:Softapps"]
-COPY ["APK:PODS/POD:APK/APK:audio:komand", "./APK:PODS/POD:APK/APK:audio:komand"]
+COPY ["APK:PODS/POD:APK_THIN/APK:Softapps", "./APK:PODS/POD:APK_THIN/APK:Softapps"]
+COPY ["APK:PODS/POD:APK_THICK/APK:audio:komand", "./APK:PODS/POD:APK_THICK/APK:audio:komand"]
 
 # Two binaries, two workspaces, one build stage. komand is its own workspace,
 # so it needs its own invocation rather than a -p. apkaudio-heartbeat is NOT
@@ -126,12 +126,12 @@ COPY ["APK:PODS/POD:APK/APK:audio:komand", "./APK:PODS/POD:APK/APK:audio:komand"
 # NO PLUGIN BINARY IS BUILT HERE ANY MORE. apkaudio-playstation was, for the
 # roster entry that ran it; since PLAN-3316.01 every plugin binary comes out of
 # APK:plugins:Build's image and runs as its own container
-# (APK:PODS/POD:APK/APK:plugin:*), so building it here would be building it twice.
+# (APK:PODS/POD:APK_THICK/APK:plugin:*), so building it here would be building it twice.
 RUN cargo build --release \
-      --manifest-path "APK:PODS/POD:APK/APK:BareMetal/SRC/Core/Cargo.toml" \
+      --manifest-path "APK:PODS/POD:APK_THICK/APK:BareMetal/SRC/Core/Cargo.toml" \
       -p apkaudio-orchestrator \
  && cargo build --release \
-      --manifest-path "APK:PODS/POD:APK/APK:audio:komand/Cargo.toml"
+      --manifest-path "APK:PODS/POD:APK_THICK/APK:audio:komand/Cargo.toml"
 
 # The protocol config.ini files, and ONLY those, staged into the layout
 # broker::backend_dir() looks for. The orchestrator reads them to publish
@@ -162,7 +162,7 @@ RUN cargo build --release \
 # The STAGED path keeps `APK:DOCKERS/`: that is the runtime layout
 # broker::node_directory reads, not the build layout above.
 RUN set -eu; \
-    find "/src/APK:PODS/POD:APK" -path "*/target" -prune -o \
+    find "/src/APK:PODS/POD:APK_THICK" -path "*/target" -prune -o \
       -name config.ini -path "*/SRC/*" -exec sh -c \
       'crate=$(dirname "$1"); \
        [ -f "$crate/Cargo.toml" ] || exit 0; \
@@ -213,7 +213,7 @@ COPY --from=build /staged/ /app/
 # cap_net_raw,cap_net_admin,cap_net_bind_service because it ran the AVDECC and
 # PTP agents in-process. Those are the containers APK:plugin:MILAN and
 # APK:plugin:PTP now, and the setcap moved with them to the only two binaries
-# that open raw sockets — see APK:PODS/POD:APK/APK:plugins:Build/Docker/Dockerfile.
+# that open raw sockets — see APK:PODS/POD:APK_THICK/APK:plugins:Build/Docker/Dockerfile.
 # A process that serves an HTTP API holds no raw capability.
 
 # The Python side of the node, at the shape node_paths.py resolves: the three
@@ -229,15 +229,15 @@ COPY --from=build /staged/ /app/
 # Directory names containing a SPACE need the JSON exec form: the shell form
 # reads "Monitor Probes" as two sources and fails with "Monitor: no such file
 # or directory" rather than anything that names the real problem.
-COPY ["APK:PODS/POD:APK/APK:BareMetal/SRC/Baremetal:Manager", "./BareMetal/Baremetal:Manager"]
+COPY ["APK:PODS/POD:APK_THICK/APK:BareMetal/SRC/Baremetal:Manager", "./BareMetal/Baremetal:Manager"]
 COPY ["APK:PODS/POD:databus/DATABUS:agent:MQTT", "./BareMetal/Storage:MQTT"]
 # The two probes are their own stacks now; they land at the folder names the
 # probes' NODE_ROOT arithmetic and agents.json still use.
-COPY ["APK:PODS/POD:APK/APK:plugin:DESKTOP_MONITOR/SRC", "./BareMetal/Monitor Probes/Linux Desktop Monitor"]
-COPY ["APK:PODS/POD:APK/APK:plugin:SPACENAVIGATOR/SRC", "./BareMetal/Monitor Probes/SpaceNavigator"]
-COPY APK:PODS/POD:APK/APK:BareMetal/SRC/Manager.py         ./BareMetal/Manager.py
-COPY APK:PODS/POD:APK/APK:BareMetal/SRC/test_rust.py       ./BareMetal/test_rust.py
-COPY APK:PODS/POD:APK/APK:BareMetal/SRC/build_container.py ./BareMetal/build_container.py
+COPY ["APK:PODS/POD:APK_THICK/APK:plugin/APK:plugin:DESKTOP_MONITOR/SRC", "./BareMetal/Monitor Probes/Linux Desktop Monitor"]
+COPY ["APK:PODS/POD:APK_THICK/APK:plugin/APK:plugin:SPACENAVIGATOR/SRC", "./BareMetal/Monitor Probes/SpaceNavigator"]
+COPY APK:PODS/POD:APK_THICK/APK:BareMetal/SRC/Manager.py         ./BareMetal/Manager.py
+COPY APK:PODS/POD:APK_THICK/APK:BareMetal/SRC/test_rust.py       ./BareMetal/test_rust.py
+COPY APK:PODS/POD:APK_THICK/APK:BareMetal/SRC/build_container.py ./BareMetal/build_container.py
 
 # The instrument panel template library and the KOMAND definition tree — one
 # directory serves both. instruments.rs stamps one panel instance per
@@ -246,7 +246,7 @@ COPY APK:PODS/POD:APK/APK:BareMetal/SRC/build_container.py ./BareMetal/build_con
 # each in the crate that speaks their protocol now, reached through
 # `template_roots` and the crate COPYs above. Its own stack now:
 # APK:data:INSTRUMENTS, whose SRC/ is the library.
-COPY ["APK:PODS/POD:APK/APK:data:INSTRUMENTS/SRC", "./Instruments"]
+COPY ["APK:PODS/POD:APK_THICK/APK:DATA/APK:data:INSTRUMENTS/SRC", "./Instruments"]
 
 # Gui_Frames only — see the note at the top of this file.
 # WORLD-WRITABLE BECAUSE THE ORCHESTRATOR WRITES HERE AND IS NOT ROOT: compose
@@ -259,16 +259,16 @@ COPY ["APK:PODS/POD:APK/APK:data:INSTRUMENTS/SRC", "./Instruments"]
 #    it was seeded with, so fixing this chmod does not fix an existing volume.
 #    `docker volume rm apkaudio-baremetal_gui-frames` is the other half, and it
 #    costs nothing — every file under it is generated.
-COPY ["APK:PODS/POD:APK/APK:web:Static/SRC/APK:FrontEnd/Gui_Frames", "./FrontEnd/Gui_Frames"]
+COPY ["APK:PODS/POD:APK_THIN/APK:web:Frontend-Assets/SRC/APK:FrontEnd/Gui_Frames", "./FrontEnd/Gui_Frames"]
 RUN find /app/FrontEnd/Gui_Frames -type d -exec chmod 0777 {} + \
  && find /app/FrontEnd/Gui_Frames -type f -exec chmod 0666 {} +
 
 # komand reads the config.ini of whatever directory it was launched from, so it
 # gets a directory rather than a stray file at /app.
-COPY ["APK:PODS/POD:APK/APK:audio:komand/config.ini", "./komand/config.ini"]
+COPY ["APK:PODS/POD:APK_THICK/APK:audio:komand/config.ini", "./komand/config.ini"]
 
 # The roster sits at the node root, where `node_paths.ROSTER_PATH` looks for it.
-COPY APK:PODS/POD:APK/APK:BareMetal/SRC/agents.json ./BareMetal/agents.json
+COPY APK:PODS/POD:APK_THICK/APK:BareMetal/SRC/agents.json ./BareMetal/agents.json
 RUN chmod +x /app/BareMetal/Manager.py /app/BareMetal/test_rust.py \
              /app/BareMetal/build_container.py
 

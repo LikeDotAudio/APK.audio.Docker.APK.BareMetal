@@ -11,7 +11,7 @@
 services:
   baremetal:
     # NO SPACENAVIGATOR HERE SINCE PLAN-3316.01. The puck probe is its own
-    # container, APK:PODS/POD:APK/APK:plugin:SPACENAVIGATOR (profile `puck`),
+    # container, APK:PODS/POD:APK_THICK/APK:plugin:SPACENAVIGATOR (profile `puck`),
     # and the by-id device line moved there with it. That left this list with
     # nothing switched on, and an empty `devices:` is null, which compose
     # refuses — so it is an explicit empty list until a bench adds a line:

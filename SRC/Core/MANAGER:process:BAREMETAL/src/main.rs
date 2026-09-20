@@ -182,7 +182,7 @@ impl NodePaths {
         let interfaces_directory = repo_root
             .join("APK:PODS")
             .join("POD:APK")
-            .join("APK:web:Static")
+            .join("APK:web:Frontend-Assets")
             .join("SRC")
             .join("APK:OS")
             .join("Interfaces");

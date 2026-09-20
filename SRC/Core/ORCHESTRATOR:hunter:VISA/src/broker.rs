@@ -212,7 +212,7 @@ pub fn node_directory(root: &Path) -> PathBuf {
         // `CONTAINER_SPLIT` candidates below are the image's staged layout.
         root.join(crate::CHECKOUT_SPLIT).join("APK:BareMetal").join(crate::STACK_SOURCE),
         // The same node one pod down, where a checkout keeps it since every
-        // stack became its own repository: `<root>/APK:PODS/POD:APK/APK:BareMetal/SRC`.
+        // stack became its own repository: `<root>/APK:PODS/POD:APK_THICK/APK:BareMetal/SRC`.
         root.join(crate::CHECKOUT_SPLIT).join(PLUGIN_POD).join("APK:BareMetal").join(crate::STACK_SOURCE),
         root.join(crate::CONTAINER_SPLIT).join("APK:BareMetal"),
         // AND THE HALF OF THE STACK THE CRATES ARE IN. Every stack was cut into
@@ -238,7 +238,7 @@ pub fn node_directory(root: &Path) -> PathBuf {
 }
 
 /// The pod every plugin, library and data stack sits in, as a folder name under
-/// a split: `<root>/APK:PODS/POD:APK/APK:plugin:DANTE/SRC`.
+/// a split: `<root>/APK:PODS/POD:APK_THICK/APK:plugin:DANTE/SRC`.
 pub(crate) const PLUGIN_POD: &str = "POD:APK";
 
 /// Every directory a module walk starts from: the node, then the plugin pod when
@@ -952,7 +952,7 @@ mod ini_reading_tests {
         assert_eq!(protocol_token("APK:lib:MQTT"), Some("MQTT"));
         assert_eq!(protocol_token("APK:plugins:Build"), None);
         assert_eq!(protocol_token("APK:data:INSTRUMENTS"), None);
-        assert_eq!(protocol_token("APK:web:Static"), None);
+        assert_eq!(protocol_token("APK:web:Frontend-Assets"), None);
         assert_eq!(protocol_token("APK:plugin:"), None);
     }
 

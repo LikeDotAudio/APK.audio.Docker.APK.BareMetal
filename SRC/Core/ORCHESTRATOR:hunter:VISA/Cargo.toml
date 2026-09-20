@@ -20,8 +20,8 @@ config = "0.14"
 # services/bridges.rs for binaries in those crates (apk-osc, apk-midi,
 # apk-aes70), each its own container. AES70 is a dev-dependency below for the
 # one test in mqtt.rs that still reads its compiled-in topic.
-apkaudio-visa = { path = "../../../../APK:plugin:VISA/SRC" }
-apkaudio-sql = { path = "../../../../APK:plugin:SQL/SRC" }
+apkaudio-visa = { path = "../../../../APK:plugin/APK:plugin:VISA/SRC" }
+apkaudio-sql = { path = "../../../../APK:plugin/APK:plugin:SQL/SRC" }
 # The rest of the workspace, linked for ONE reason: `self_test::REGISTRY`.
 # Eleven of these speak no MQTT and three are placeholders, so nothing else
 # here calls into them — but a self-test input that reaches only the crates
@@ -31,19 +31,19 @@ apkaudio-sql = { path = "../../../../APK:plugin:SQL/SRC" }
 # printers, nmos, nmos-control, appletv, chromecast, milan, ptp, osc, midi,
 # aes70) answer their own
 # self test there and are not linked here at all.
-apkaudio-ember = { path = "../../../../APK:lib:EMBER/SRC" }
-apkaudio-maclookup = { path = "../../../../APK:lib:MAC_LOOKUP/SRC" }
-apkaudio-mqtt = { path = "../../../../APK:lib:MQTT/SRC" }
-apkaudio-ncp = { path = "../../../../APK:lib:NCP/SRC" }
-apkaudio-netbox = { path = "../../../../APK:plugin:NETBOX/SRC/apkaudio-netbox" }
-apkaudio-netgear = { path = "../../../../APK:plugin:NETGEAR/SRC/apkaudio-netgear" }
-apkaudio-playstation = { path = "../../../../APK:plugin:PLAYSTATION/SRC/Discovery:PlayStation" }
+apkaudio-ember = { path = "../../../../APK:LIBRARY/APK:lib:EMBER/SRC" }
+apkaudio-maclookup = { path = "../../../../APK:LIBRARY/APK:lib:MAC_LOOKUP/SRC" }
+apkaudio-mqtt = { path = "../../../../APK:LIBRARY/APK:lib:MQTT/SRC" }
+apkaudio-ncp = { path = "../../../../APK:LIBRARY/APK:lib:NCP/SRC" }
+apkaudio-netbox = { path = "../../../../APK:plugin/APK:plugin:NETBOX/SRC/apkaudio-netbox" }
+apkaudio-netgear = { path = "../../../../APK:plugin/APK:plugin:NETGEAR/SRC/apkaudio-netgear" }
+apkaudio-playstation = { path = "../../../../APK:plugin/APK:plugin:PLAYSTATION/SRC/Discovery:PlayStation" }
 # Presence (PLAN-3318.01): the VISA scan reports its instruments through the
 # same status tracker every discovery plugin uses.
-apk-plugin-runner = { path = "../../../../APK:plugins:Build/SRC/RUNNER" }
-apkaudio-smpte2138 = { path = "../../../../APK:lib:SMPTE2138/SRC" }
-apkaudio-snmp = { path = "../../../../APK:lib:SNMP/SRC" }
-apkaudio-trendnet = { path = "../../../../APK:plugin:TRENDNET/SRC/apkaudio-trendnet" }
+apk-plugin-runner = { path = "../../../../APK:plugin/APK:plugins:Build/SRC/RUNNER" }
+apkaudio-smpte2138 = { path = "../../../../APK:LIBRARY/APK:lib:SMPTE2138/SRC" }
+apkaudio-snmp = { path = "../../../../APK:LIBRARY/APK:lib:SNMP/SRC" }
+apkaudio-trendnet = { path = "../../../../APK:plugin/APK:plugin:TRENDNET/SRC/apkaudio-trendnet" }
 clap = { version = "4.5", features = ["derive", "env"] }
 # set-header: index.html must be revalidated, or the ?v= widget
 # cache-busting in it can never be seen. See the layer in main.rs.
@@ -65,7 +65,7 @@ regex = "1.10"
 
 [dev-dependencies]
 # mqtt.rs::the_aes70_bridge_publishes_where_the_retained_config_says_it_does.
-apkaudio-aes70 = { path = "../../../../APK:plugin:AES70/SRC" }
+apkaudio-aes70 = { path = "../../../../APK:plugin/APK:plugin:AES70/SRC" }
 
 [build-dependencies]
 cc = "1.0"

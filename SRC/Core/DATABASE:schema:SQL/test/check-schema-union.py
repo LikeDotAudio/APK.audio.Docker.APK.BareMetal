@@ -146,13 +146,13 @@ SOURCE_ROOTS = {
     "broker-sqlcapture:local": {
         "name": "Broker-SqlCapture (Protocol-sql)",
         # Its own repository since the plugins became stacks: APK:plugin:SQL/SRC.
-        "roots": (DOCKERS + "/POD:APK/APK:plugin:SQL/SRC/src",),
+        "roots": (DOCKERS + "/POD:APK_THICK/APK:plugin:SQL/SRC/src",),
         "suffix": ".rs",
         "lang": "rust",
     },
     "storage-php:local": {
         "name": "APK PHP tier (Web_Front/public/api + SQL database/SRC/api)",
-        "roots": (DOCKERS + "/POD:APK/APK:web:Static/SRC/APK:Softapps/SCAN/Web_Front/public/api",
+        "roots": (DOCKERS + "/POD:APK_THIN/APK:web:Frontend-Assets/SRC/APK:Softapps/SCAN/Web_Front/public/api",
                   DOCKERS + "/POD:database/DATABASE:server:SQL/SRC/api"),
         "suffix": ".php",
         "lang": "php",

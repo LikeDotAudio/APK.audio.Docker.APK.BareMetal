@@ -8,7 +8,7 @@ use serde_json::json;
 
 /// The modules whose container runs on `apk-plugin-runner` and so publishes its
 /// own `<topic>/config` and `/status` — one entry per `main!` token in
-/// APK:PODS/POD:APK/APK:plugin:*/SRC/src/bin/apk-*.rs. The bus tokens, not the folders:
+/// APK:PODS/POD:APK_THICK/APK:plugin:*/SRC/src/bin/apk-*.rs. The bus tokens, not the folders:
 /// MILAN's section is `[avb]`. `aes70`, `midi` and `osc` joined with step 6.4.
 const CONTAINER_MODULES: [&str; 14] = [
     "dante", "ravenna", "sap", "dnssd", "printers", "nmos", "nmos-control",

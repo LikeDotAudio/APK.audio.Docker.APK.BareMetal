@@ -729,7 +729,7 @@ fn an_address_less_snapshot_row_is_dropped_rather_than_named_after_its_index() {
 /// `APK:BareMetal`. `include_str!` cannot rot that way — the next folder
 /// rename is a build error here rather than a panic on somebody's full run.
 const HUNTERS_FRAME: &str = include_str!(
-    "../../../../../APK:web:Static/SRC/APK:FrontEnd/Gui_Frames/5_Protocols/0_Hunters/hunters.json"
+    "../../../../../APK:web:Frontend-Assets/SRC/APK:FrontEnd/Gui_Frames/5_Protocols/0_Hunters/hunters.json"
 );
 
 /// The cold-start copy the shell serves before the bus answers.
@@ -740,7 +740,7 @@ const HUNTERS_FRAME: &str = include_str!(
 /// would keep. This one table is held to it anyway, because a stale inline here
 /// is what the panel shows for the second before the retained value lands.
 const PROTOCOLS_TREE: &str =
-    include_str!("../../../../../APK:web:Static/SRC/APK:OS/system/trees/Protocols.json");
+    include_str!("../../../../../APK:web:Frontend-Assets/SRC/APK:OS/system/trees/Protocols.json");
 
 /// The `content` the frame tree inlined for one frame, found by the path it
 /// filed it under rather than by position — the tree is regenerated from a walk
@@ -959,7 +959,7 @@ fn the_hunters_table_is_not_published_under_the_undeclared_root() {
 /// reason `HUNTERS_FRAME` is: a folder rename becomes a build error here rather
 /// than a panic on somebody's full run.
 const CONTROLLABLE_FRAME: &str = include_str!(
-    "../../../../../APK:web:Static/SRC/APK:FrontEnd/Gui_Frames/5_Protocols/65_Controllable/controllable.json"
+    "../../../../../APK:web:Frontend-Assets/SRC/APK:FrontEnd/Gui_Frames/5_Protocols/65_Controllable/controllable.json"
 );
 
 /// The same four-way tie the hunters table has, for the same reason.

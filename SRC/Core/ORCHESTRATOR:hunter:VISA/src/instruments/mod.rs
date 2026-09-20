@@ -261,6 +261,9 @@ fn load_capabilities(root: &Path) -> HashMap<String, Value> {
         let mut models: Vec<_> = models.flatten().map(|e| e.path()).collect();
         models.sort();
         for model_directory in models {
+            if !model_directory.is_dir() || model_directory.file_name().and_then(|n| n.to_str()) == Some("gui") {
+                continue;
+            }
             // `<Model>.gui` — what the instrument IS, named for it. Located by
             // extension: the folder may carry a manufacturer prefix (`HP_8903B`)
             // or an underscore in the model itself (`Porta_one`), so deriving
@@ -312,6 +315,9 @@ fn model_directory(root: &Path, model: &str) -> Option<PathBuf> {
         for directory in models.flatten() {
             let name = directory.file_name();
             let name = name.to_str().unwrap_or_default();
+            if name == "gui" {
+                continue;
+            }
             // `HP_8903B` -> `8903B`, matching load_capabilities' key.
             if name.splitn(2, '_').last().unwrap_or(name) == model {
                 return Some(directory.path());
@@ -582,7 +588,14 @@ fn prepare(
 
 /// Path of one of an instrument's two authored files.
 fn template(root: &Path, itype: &str, suffix: &str) -> PathBuf {
-    let leaf = |base: PathBuf| base.join(itype).join(format!("{itype}{suffix}.json"));
+    let leaf = |base: PathBuf| {
+        let nested_gui = base.join(itype).join("gui").join(format!("{itype}{suffix}.json"));
+        if nested_gui.is_file() {
+            nested_gui
+        } else {
+            base.join(itype).join(format!("{itype}{suffix}.json"))
+        }
+    };
     // The fallback keeps the RETURN TYPE a path rather than an Option: callers
     // read it and treat "not there" as "not authored", which is the same answer
     // an undeclared family gave when there was one root.

@@ -18,7 +18,7 @@
     "is the periodic shape: run it, let it exit, run it again on the clock.",
     "",
     "NO PLUGIN IS ON THIS ROSTER ANY MORE (PLAN-3316.01). `playstation` was, and it",
-    "is now its own container, APK:PODS/POD:APK/APK:plugin:PLAYSTATION, with the",
+    "is now its own container, APK:PODS/POD:APK_THICK/APK:plugin:PLAYSTATION, with the",
     "other hunters beside it; a node picks them by COMPOSE_PROFILES, not by an",
     "entry here. Listing it in both places would run two publishers on one tree.",
     "`desktop-monitor` and `spacenavigator` left the same way (step 8): they are",
