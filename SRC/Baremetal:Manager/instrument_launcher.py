@@ -200,18 +200,24 @@ class DockerEngineClient:
         network_mode: str = "host",
         command: Optional[List[str]] = None,
         binds: Optional[List[str]] = None,
+        mounts: Optional[List[Dict[str, Any]]] = None,
     ) -> Optional[str]:
         """Create a new container. Returns container ID or None."""
         env_list = [f"{k}={v}" for k, v in (env or {}).items()]
+        host_config: Dict[str, Any] = {
+            "NetworkMode": network_mode,
+            "RestartPolicy": {"Name": "unless-stopped"},
+        }
+        if binds:
+            host_config["Binds"] = binds
+        if mounts:
+            host_config["Mounts"] = mounts
+
         body = {
             "Image": image,
             "Env": env_list,
             "Labels": labels or {},
-            "HostConfig": {
-                "NetworkMode": network_mode,
-                "RestartPolicy": {"Name": "unless-stopped"},
-                "Binds": binds or [],
-            },
+            "HostConfig": host_config,
         }
         if command:
             body["Cmd"] = command
@@ -235,6 +241,12 @@ class DockerEngineClient:
                     cmd.extend(["-e", e])
                 for b in (binds or []):
                     cmd.extend(["-v", b])
+                for m in (mounts or []):
+                    m_type = m.get("Type", "bind")
+                    m_src = m.get("Source", "")
+                    m_tgt = m.get("Target", "")
+                    ro_flag = ",readonly" if m.get("ReadOnly") else ""
+                    cmd.extend(["--mount", f"type={m_type},source={m_src},target={m_tgt}{ro_flag}"])
                 cmd.append(image)
                 if command:
                     cmd.extend(command)
@@ -332,6 +344,7 @@ class InstrumentRecord:
     container_id: str = ""
     container_status: str = "unlaunched"  # unlaunched, running, stopped, error
     last_error: str = ""
+    mounts: List[str] = dataclasses.field(default_factory=list)
 
     def as_dict(self) -> dict:
         return dataclasses.asdict(self)
@@ -347,6 +360,8 @@ class InstrumentPodManager:
         broker_port: int = 1883,
         auto_launch: bool = True,
         preferred_image: str = DEFAULT_INSTRUMENT_IMAGE,
+        instruments_dir: Optional[str] = None,
+        plugins_dir: Optional[str] = None,
     ):
         self.docker = docker_client or DockerEngineClient()
         self.broker_host = broker_host
@@ -357,6 +372,27 @@ class InstrumentPodManager:
         self.instruments: Dict[str, InstrumentRecord] = {}
         self.devices_by_topic: Dict[str, str] = {}
         self._chosen_image: Optional[str] = None
+
+        # Resolve host directories for INSTRUMENTS and plugin to mount into containers
+        try:
+            import node_paths
+            default_inst = getattr(node_paths, "INSTRUMENTS_DIRECTORY", "")
+            default_plug = getattr(node_paths, "PLUGINS_DIRECTORY", "")
+        except Exception:
+            default_inst = ""
+            default_plug = ""
+
+        self.instruments_dir = instruments_dir or os.environ.get("APK_HOST_INSTRUMENTS_DIR") or default_inst
+        if not self.instruments_dir or not os.path.isdir(self.instruments_dir):
+            fallback_inst = "/home/anthony/Documents/GitProjects/APK.audio/APK:PODS/POD:APK_THICK/APK:INSTRUMENTS"
+            if os.path.isdir(fallback_inst):
+                self.instruments_dir = fallback_inst
+
+        self.plugins_dir = plugins_dir or os.environ.get("APK_HOST_PLUGINS_DIR") or default_plug
+        if not self.plugins_dir or not os.path.isdir(self.plugins_dir):
+            fallback_plug = "/home/anthony/Documents/GitProjects/APK.audio/APK:PODS/POD:APK_THICK/APK:plugin"
+            if os.path.isdir(fallback_plug):
+                self.plugins_dir = fallback_plug
 
     def _resolve_image(self) -> str:
         """Choose best available image for instrument containers."""
