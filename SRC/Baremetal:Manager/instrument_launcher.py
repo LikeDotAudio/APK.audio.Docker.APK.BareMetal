@@ -486,27 +486,110 @@ class InstrumentPodManager:
 
             return inst
 
+    def _find_specific_instrument_dir(self, family: str, model: str) -> Optional[str]:
+        """Locate specific instrument directory in APK:INSTRUMENTS (e.g. DMM/34401A)."""
+        if not self.instruments_dir or not os.path.isdir(self.instruments_dir):
+            return None
+        fam_norm = family.strip().lower()
+        mod_norm = model.strip().lower()
+        try:
+            for fam_name in os.listdir(self.instruments_dir):
+                if fam_name.lower() == fam_norm:
+                    fam_path = os.path.join(self.instruments_dir, fam_name)
+                    if os.path.isdir(fam_path):
+                        for mod_name in os.listdir(fam_path):
+                            if mod_name.lower() == mod_norm:
+                                mod_path = os.path.join(fam_path, mod_name)
+                                if os.path.isdir(mod_path):
+                                    return mod_path
+                        return fam_path
+        except OSError:
+            pass
+        return None
+
+    def _build_mounts(self, inst: InstrumentRecord) -> List[Dict[str, Any]]:
+        """Build bind mount specifications for discovered instrument container."""
+        mounts: List[Dict[str, Any]] = []
+
+        # 1. Main INSTRUMENTS directory (/instruments and repository relative path)
+        if self.instruments_dir and os.path.isdir(self.instruments_dir):
+            mounts.append({
+                "Type": "bind",
+                "Source": self.instruments_dir,
+                "Target": "/instruments",
+                "ReadOnly": False,
+            })
+            mounts.append({
+                "Type": "bind",
+                "Source": self.instruments_dir,
+                "Target": "/APK:PODS/POD:APK_THICK/APK:INSTRUMENTS",
+                "ReadOnly": False,
+            })
+
+        # 2. Main plugin directory (/plugins and repository relative path)
+        if self.plugins_dir and os.path.isdir(self.plugins_dir):
+            mounts.append({
+                "Type": "bind",
+                "Source": self.plugins_dir,
+                "Target": "/plugins",
+                "ReadOnly": False,
+            })
+            mounts.append({
+                "Type": "bind",
+                "Source": self.plugins_dir,
+                "Target": "/APK:PODS/POD:APK_THICK/APK:plugin",
+                "ReadOnly": False,
+            })
+
+        # 3. Specific instrument directory (e.g. DMM/34401A holding GUI, cad, _komand)
+        spec_dir = self._find_specific_instrument_dir(inst.family, inst.model)
+        if spec_dir and os.path.isdir(spec_dir):
+            mounts.append({
+                "Type": "bind",
+                "Source": spec_dir,
+                "Target": "/instrument",
+                "ReadOnly": False,
+            })
+
+        return mounts
+
     def _launch_container_locked(self, inst: InstrumentRecord) -> bool:
-        """Launch Docker container for the given instrument record."""
+        """Launch Docker container for the given instrument record with mounted assets."""
         c_name = inst.container_name
         image = self._resolve_image()
+        mounts = self._build_mounts(inst)
+        spec_dir = self._find_specific_instrument_dir(inst.family, inst.model)
 
         # Check existing container
         existing = self.docker.get_container(c_name)
         if existing:
+            # Check whether existing container already has /instruments mounted
+            existing_mounts = [
+                m.get("Destination") or m.get("Target")
+                for m in existing.get("Mounts", [])
+                if isinstance(m, dict)
+            ]
+            has_mounts = "/instruments" in existing_mounts or "/plugins" in existing_mounts
             state = existing.get("State", {})
             is_running = state.get("Running", False) if isinstance(state, dict) else (state == "running")
-            if is_running:
-                inst.container_id = existing.get("Id", "")[:12]
-                inst.container_status = "running"
-                return True
-            # Stopped container, try starting
-            inst.container_id = existing.get("Id", "")[:12]
-            if self.docker.start_container(c_name):
-                inst.container_status = "running"
-                return True
 
-        # Need to create fresh container
+            if has_mounts:
+                if is_running:
+                    inst.container_id = existing.get("Id", "")[:12]
+                    inst.container_status = "running"
+                    inst.mounts = [f"{m['Source']} -> {m['Target']}" for m in mounts]
+                    return True
+                # Stopped container with proper mounts, try starting
+                inst.container_id = existing.get("Id", "")[:12]
+                if self.docker.start_container(c_name):
+                    inst.container_status = "running"
+                    inst.mounts = [f"{m['Source']} -> {m['Target']}" for m in mounts]
+                    return True
+            else:
+                # Existing container is missing the mounts; remove it so fresh container gets mounts
+                self.docker.remove_container(c_name, force=True)
+
+        # Environment configuration
         env = {
             "APK_POD": POD_NAME,
             "APK_ROLE": "instrument",
@@ -517,9 +600,20 @@ class InstrumentPodManager:
             "APK_INSTRUMENT_RESOURCE": inst.resource,
             "APK_INSTRUMENT_WRITE_TOPIC": inst.write_topic,
             "APK_INSTRUMENT_READ_TOPIC": inst.read_topic,
+            "APK_INSTRUMENTS_DIR": "/instruments",
+            "APK_PLUGINS_DIR": "/plugins",
             "MQTT_HOST": self.broker_host,
             "MQTT_PORT": str(self.broker_port),
         }
+        if spec_dir:
+            env["APK_INSTRUMENT_DIR"] = "/instrument"
+            if os.path.isdir(os.path.join(spec_dir, "GUI")):
+                env["APK_INSTRUMENT_GUI_DIR"] = "/instrument/GUI"
+            if os.path.isdir(os.path.join(spec_dir, "cad")):
+                env["APK_INSTRUMENT_CAD_DIR"] = "/instrument/cad"
+            if os.path.isdir(os.path.join(spec_dir, "_komand")):
+                env["APK_INSTRUMENT_KOMAND_DIR"] = "/instrument/_komand"
+
         labels = {
             "apk.audio.pod": POD_NAME,
             "apk.audio.role": "instrument",
@@ -528,6 +622,8 @@ class InstrumentPodManager:
             "apk.audio.resource": inst.resource,
             "apk.audio.device_id": inst.device_id,
             "apk.audio.managed_by": "BareMetal-Manager",
+            "apk.audio.instruments_mounted": "true",
+            "apk.audio.plugins_mounted": "true",
         }
 
         # The worker command executed inside container
@@ -536,14 +632,14 @@ class InstrumentPodManager:
             "import os, sys, time, signal, socket, json\n"
             "dev = os.environ.get('APK_INSTRUMENT_ID', 'dev')\n"
             "res = os.environ.get('APK_INSTRUMENT_RESOURCE', '')\n"
-            "print(f'[INSTRUMENT-CONTAINER] Started for {dev} on {res}', flush=True)\n"
+            "inst_dir = os.environ.get('APK_INSTRUMENT_DIR', '')\n"
+            "print(f'[INSTRUMENT-CONTAINER] Started for {dev} on {res} (dir: {inst_dir or \"all\"})', flush=True)\n"
             "def stop(*_): sys.exit(0)\n"
             "signal.signal(signal.SIGTERM, stop)\n"
             "signal.signal(signal.SIGINT, stop)\n"
             "while True: time.sleep(10)\n"
         ]
 
-        # If a dedicated instrument worker script is available in image, use it
         cid = self.docker.create_container(
             name=c_name,
             image=image,
@@ -551,6 +647,7 @@ class InstrumentPodManager:
             labels=labels,
             network_mode="host",
             command=worker_cmd,
+            mounts=mounts,
         )
 
         if not cid:
@@ -562,6 +659,7 @@ class InstrumentPodManager:
         started = self.docker.start_container(cid)
         if started:
             inst.container_status = "running"
+            inst.mounts = [f"{m['Source']} -> {m['Target']}" for m in mounts]
             inst.last_error = ""
             return True
         else:
@@ -632,6 +730,8 @@ class InstrumentPodManager:
                 "running": running,
                 "dockerConnected": self.docker.ping(),
                 "defaultImage": self._resolve_image(),
+                "instrumentsDirectory": self.instruments_dir,
+                "pluginsDirectory": self.plugins_dir,
                 "instruments": records,
             }
 
