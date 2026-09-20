@@ -695,6 +695,7 @@ class ProtocolPlane:
         # accumulation, and the whole point of the number is that it only rises.
         self.watch.thickness = self.ledger.resume_thickness()
         self.standing = self.watch.start()
+        self.watch.add_listener(self.on_bus_message)
 
         # THE LAST THING WRITTEN, so the dough survives the gap between the
         # final rate sample and the stop. `atexit` rather than a signal handler
@@ -712,6 +713,71 @@ class ProtocolPlane:
             dough = self.watch.dough()
             self.ledger.flush_rate(dough["ratePerMinute"], dough["thickness"])
         except Exception:                             # noqa: BLE001
+            pass
+
+    def on_bus_message(self, topic: str, payload: str, _retained: bool) -> None:
+        """Observe discovery events and notify the instrument pod manager."""
+        if not hasattr(self.supervisor, "instrument_manager"):
+            return
+        mgr = self.supervisor.instrument_manager
+        try:
+            # 1. Direct discovery presence: APK.audio/Discovery/{proto}/{deviceId}
+            if topic.startswith("APK.audio/Discovery/"):
+                parts = topic.split("/")
+                if len(parts) >= 4:
+                    proto = parts[2]
+                    dev_id = parts[3]
+                    try:
+                        data = json.loads(payload) if payload else {}
+                    except Exception:
+                        data = {}
+                    if isinstance(data, dict):
+                        data.setdefault("id", dev_id)
+                        data.setdefault("protocol", proto)
+                        mgr.on_device_discovered(data)
+                return
+
+            # 2. Protocol device topics: APK.audio/System/Protocols/{proto}/Device/{family}/{model}/{dev_id}/{leaf}
+            if topic.startswith("APK.audio/System/Protocols/") and "/Device/" in topic:
+                parts = topic.split("/")
+                if len(parts) >= 8:
+                    proto = parts[3]
+                    family = parts[5]
+                    model = parts[6]
+                    dev_id = parts[7]
+                    leaf = parts[8] if len(parts) > 8 else ""
+
+                    device_entry = mgr.instruments.get(dev_id)
+                    info = device_entry.as_dict() if device_entry else {
+                        "id": dev_id, "family": family, "model": model, "protocol": proto
+                    }
+                    if leaf == "resource":
+                        info["resource"] = payload.strip()
+                    elif leaf == "manufacturer":
+                        info["make"] = payload.strip()
+                    elif leaf == "serial":
+                        info["serial"] = payload.strip()
+                    elif leaf == "connected":
+                        info["status"] = "online" if payload.strip() == "1" else "offline"
+                    elif leaf == "Write":
+                        info["write_topic"] = topic
+                    elif leaf == "Read":
+                        info["read_topic"] = topic
+
+                    mgr.on_device_discovered(info)
+                return
+
+            # 3. Live table discovery: APK.audio/System/Gui/Discovered/<category>
+            if topic.startswith("APK.audio/System/Gui/Discovered/"):
+                try:
+                    rows = json.loads(payload) if payload else []
+                    if isinstance(rows, list):
+                        for row in rows:
+                            if isinstance(row, dict):
+                                mgr.on_device_discovered(row)
+                except Exception:
+                    pass
+        except Exception:
             pass
 
     def host_process(self):
@@ -900,6 +966,18 @@ class StatusRoutes(BaseHTTPRequestHandler):
                  "nowhere; add /<id> for one of them"},
         {"method": "GET", "path": "/api",
          "what": "this table"},
+        {"method": "GET", "path": "/instruments",
+         "what": "discovered instruments and their dedicated docker containers in POD:APK_THICK"},
+        {"method": "GET", "path": "/instruments/<id>",
+         "what": "one instrument in full — identity, topics, container state"},
+        {"method": "POST", "path": "/instruments/<id>/start",
+         "what": "start container for one instrument"},
+        {"method": "POST", "path": "/instruments/<id>/stop",
+         "what": "stop container for one instrument"},
+        {"method": "POST", "path": "/instruments/<id>/restart",
+         "what": "restart container for one instrument"},
+        {"method": "POST", "path": "/instruments/discover",
+         "what": "trigger active discovery scan and launch containers for found instruments"},
         {"method": "POST", "path": "/agents/<id>/start",
          "what": "start one agent. NO AUTHENTICATION — the status server binds "
                  "the loopback for exactly this reason"},
@@ -998,6 +1076,14 @@ class StatusRoutes(BaseHTTPRequestHandler):
             path = path[: -len(".json")]
         if path == "/protocols":
             return self.protocols("", as_json)
+        if path == "/instruments":
+            return self.reply(200, self.supervisor.instrument_manager.report())
+        if path.startswith("/instruments/"):
+            device_id = path[len("/instruments/"):].strip("/")
+            inst = self.supervisor.instrument_manager.instruments.get(device_id)
+            if inst is None:
+                return self.reply(404, {"error": "no such instrument", "id": device_id})
+            return self.reply(200, inst.as_dict())
         if path.startswith("/protocols/"):
             return self.protocols(path[len("/protocols/"):].strip("/"), as_json)
         return self.reply(404, {"error": "no such path", "path": self.path,
@@ -1007,9 +1093,35 @@ class StatusRoutes(BaseHTTPRequestHandler):
 
     def do_POST(self):
         parts = [segment for segment in self.path.split("/") if segment]
+        if not parts:
+            return self.reply(404, {"error": "no such path", "path": self.path})
+
+        if parts[0] == "instruments":
+            if len(parts) == 2 and parts[1] == "discover":
+                if StatusRoutes.plane and StatusRoutes.plane.watch:
+                    StatusRoutes.plane.watch.publish(
+                        "APK.audio/System/Protocols/visa/Device/Rescan", "1", retain=False
+                    )
+                return self.reply(202, {"accepted": "discover", "message": "discovery sweep requested"})
+            if len(parts) == 3:
+                device_id = parts[1]
+                action = parts[2]
+                inst = self.supervisor.instrument_manager.instruments.get(device_id)
+                if inst is None:
+                    return self.reply(404, {"error": "no such instrument", "id": device_id})
+                if action == "stop":
+                    self.supervisor.instrument_manager.stop_instrument(device_id)
+                elif action == "start":
+                    self.supervisor.instrument_manager.start_instrument(device_id)
+                elif action == "restart":
+                    self.supervisor.instrument_manager.stop_instrument(device_id)
+                    time.sleep(0.5)
+                    self.supervisor.instrument_manager.start_instrument(device_id)
+                else:
+                    return self.reply(400, {"error": "start, stop or restart", "action": action})
+                return self.reply(202, {"accepted": action, "instrument": inst.as_dict()})
+
         if len(parts) != 3 or parts[0] != "agents":
-            # The POST refusal used to name nothing at all, so a caller that had
-            # the shape wrong was told only that it was wrong.
             return self.reply(404, {"error": "no such path", "path": self.path,
                                     "paths": [row["path"] for row in self.ROUTES
                                               if row["method"] == "POST"]})

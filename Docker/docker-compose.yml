@@ -80,6 +80,9 @@ services:
     # Run as the invoking host user, so anything written through a bind mount is
     # owned by you and not by root.
     user: "${APKAUDIO_UID:-1000}:${APKAUDIO_GID:-1000}"
+    # Grant access to docker socket when running as non-root user
+    group_add:
+      - "${APKAUDIO_DOCKER_GID:-125}"
 
     environment:
       # WHERE THE BUS IS — the one line a new terminal machine edits, and it is
@@ -147,6 +150,11 @@ services:
       - type: volume
         source: apk-audio-logs
         target: /logs
+      # DOCKER DAEMON: access host docker socket to launch & supervise
+      # instrument containers in POD:APK_THICK for discovered bench instruments.
+      - type: bind
+        source: /var/run/docker.sock
+        target: /var/run/docker.sock
 
     healthcheck:
       # The supervisor answering is the honest liveness signal: it is up, it

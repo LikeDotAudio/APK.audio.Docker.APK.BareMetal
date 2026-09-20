@@ -12,6 +12,8 @@ which one is asked and prints what comes back.
     Manager.py agents               the roster and what is running now
     Manager.py protocols            every module, and what it is ACTUALLY doing
     Manager.py protocols --json     the document the HTML is rendered from
+    Manager.py instruments          discovered instruments & dynamic docker containers
+    Manager.py discover             run discovery & launch containers in the pod
     Manager.py config               every crate's config.ini, and its claims
     Manager.py config --show NAME   one crate's config.ini in full
     Manager.py interfaces           walk /sys /proc /dev, write the frames
@@ -52,6 +54,7 @@ import inspect
 import json
 import os
 import sys
+import time
 
 MODULES_DIRECTORY = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                                  "Baremetal:Manager")
@@ -119,6 +122,122 @@ def run_protocols(args) -> int:
         print(f"\n{len(disagreements)} disagreement(s):")
         for row in disagreements:
             print(f"  {row.get('module','?'):24} {row.get('detail', row)}")
+    return 0
+
+
+def run_instruments(args) -> int:
+    """Discovered instruments and their dedicated docker containers in POD:APK_THICK."""
+    import instrument_launcher
+    mgr = instrument_launcher.get_pod_manager(broker_host=args.host, broker_port=args.port)
+    report = mgr.report()
+    if args.json:
+        print(json.dumps(report, indent=2))
+        return 0
+
+    instruments = report.get("instruments", [])
+    print(f"{len(instruments)} discovered instrument(s) in POD:APK_THICK "
+          f"({report.get('running', 0)} container(s) running)\n"
+          f"docker daemon reachable={report.get('dockerConnected', False)}  "
+          f"image={report.get('defaultImage')}\n")
+    if not instruments:
+        print("  (no instruments discovered yet; run `Manager.py discover` to scan)")
+        return 0
+
+    for inst in instruments:
+        cid = inst.get("container_id") or "-"
+        c_status = inst.get("container_status", "unlaunched").upper()
+        c_name = inst.get("container_name", "")
+        family = inst.get("family", "?")
+        model = inst.get("model", "?")
+        res = inst.get("resource", "no-resource")
+        print(f"  {c_status:12} {c_name:32} {cid:12} {family}/{model} at {res}")
+        if inst.get("write_topic"):
+            print(f"    Write: {inst['write_topic']}")
+        if inst.get("last_error"):
+            print(f"    Error: {inst['last_error']}")
+    return 0
+
+
+def run_discover(args) -> int:
+    """Run/trigger device discovery and launch a Docker container in the pod for each discovered instrument."""
+    import paho.mqtt.client as mqtt
+    import instrument_launcher
+
+    mgr = instrument_launcher.get_pod_manager(broker_host=args.host, broker_port=args.port)
+    print(f"🔍 Initiating discovery on broker {args.host}:{args.port}...")
+
+    discovered_now = []
+
+    def on_msg(_c, _u, msg):
+        topic = msg.topic
+        payload = msg.payload.decode("utf-8", "replace")
+        try:
+            if topic.startswith("APK.audio/Discovery/"):
+                parts = topic.split("/")
+                if len(parts) >= 4:
+                    data = json.loads(payload) if payload else {}
+                    if isinstance(data, dict):
+                        data.setdefault("id", parts[3])
+                        data.setdefault("protocol", parts[2])
+                        inst = mgr.on_device_discovered(data)
+                        discovered_now.append(inst)
+            elif "/Device/" in topic and topic.startswith("APK.audio/System/Protocols/"):
+                parts = topic.split("/")
+                if len(parts) >= 8:
+                    proto, family, model, dev_id = parts[3], parts[5], parts[6], parts[7]
+                    leaf = parts[8] if len(parts) > 8 else ""
+                    info = {"id": dev_id, "family": family, "model": model, "protocol": proto}
+                    if leaf == "resource":
+                        info["resource"] = payload.strip()
+                    elif leaf == "connected":
+                        info["status"] = "online" if payload.strip() == "1" else "offline"
+                    inst = mgr.on_device_discovered(info)
+                    discovered_now.append(inst)
+            elif topic.startswith("APK.audio/System/Gui/Discovered/"):
+                rows = json.loads(payload) if payload else []
+                if isinstance(rows, list):
+                    for r in rows:
+                        if isinstance(r, dict):
+                            inst = mgr.on_device_discovered(r)
+                            discovered_now.append(inst)
+        except Exception:
+            pass
+
+    client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2) if hasattr(mqtt, "CallbackAPIVersion") else mqtt.Client()
+    client.on_message = on_msg
+    try:
+        client.connect(args.host, args.port, keepalive=10)
+        client.subscribe("APK.audio/Discovery/#", qos=0)
+        client.subscribe("APK.audio/System/Protocols/+/Device/#", qos=0)
+        client.subscribe("APK.audio/System/Gui/Discovered/#", qos=0)
+        client.loop_start()
+
+        if getattr(args, "rescan", False):
+            print("  Triggering VISA rescan sweep...")
+            client.publish("APK.audio/System/Protocols/visa/Device/Rescan", "1", qos=1)
+
+        time.sleep(args.observe)
+        client.loop_stop()
+        client.disconnect()
+    except Exception as exc:
+        print(f"  Note: Broker connection ({args.host}:{args.port}): {exc}", file=sys.stderr)
+
+    report = mgr.report()
+    if args.json:
+        print(json.dumps(report, indent=2))
+        return 0
+
+    instruments = report.get("instruments", [])
+    print(f"\nDiscovery complete: {len(instruments)} instrument(s) tracked, "
+          f"{report.get('running', 0)} Docker container(s) running in POD:APK_THICK.")
+    for inst in instruments:
+        cid = inst.get("container_id") or "-"
+        c_status = inst.get("container_status", "unlaunched").upper()
+        c_name = inst.get("container_name", "")
+        family = inst.get("family", "?")
+        model = inst.get("model", "?")
+        res = inst.get("resource", "no-resource")
+        print(f"  {c_status:12} {c_name:32} {cid:12} {family}/{model} at {res}")
     return 0
 
 
@@ -266,6 +385,15 @@ def main(argv=None) -> int:
     protocols.add_argument("--json", action="store_true")
     bus(protocols)
 
+    instruments = sub.add_parser("instruments", help="discovered instruments and their docker containers in the pod")
+    instruments.add_argument("--json", action="store_true")
+    bus(instruments)
+
+    discover = sub.add_parser("discover", help="run discovery and launch containers in the pod")
+    discover.add_argument("--rescan", action="store_true", help="trigger active VISA bus rescan")
+    discover.add_argument("--json", action="store_true")
+    bus(discover)
+
     config = sub.add_parser("config", help="every crate's config.ini")
     config.add_argument("--show", metavar="CRATE", help="print one crate's file in full")
 
@@ -281,6 +409,7 @@ def main(argv=None) -> int:
         return 0
     return {
         "serve": run_serve, "agents": run_agents, "protocols": run_protocols,
+        "instruments": run_instruments, "discover": run_discover,
         "config": run_config, "interfaces": run_interfaces, "where": run_where,
     }[args.command](args)
 
