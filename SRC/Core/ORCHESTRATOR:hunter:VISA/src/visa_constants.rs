@@ -105,13 +105,13 @@ except:
         print(json.dumps({"error": str(e)}))
         sys.exit(1)
 
+inst = None
 try:
-    inst = rm.open_resource(resource, open_timeout=1500)
-    inst.timeout = 1500
+    inst = rm.open_resource(resource, open_timeout=2000)
+    inst.timeout = 2000
     inst.read_termination = '\n'
     inst.write_termination = '\n'
     idn = inst.query('*IDN?')
-    inst.close()
 
     parts = [p.strip() for p in idn.split(',')]
     print(json.dumps({
@@ -122,7 +122,32 @@ try:
         "raw_idn": idn.strip()
     }))
 except Exception as e:
-    print(json.dumps({"error": str(e)}))
+    err_str = str(e)
+    if 'error creating link: 3' in err_str or 'VI_ERROR_IO' in err_str:
+        try:
+            import re, socket
+            m = re.search(r'TCPIP[0-9]*::([0-9.]+)::', resource)
+            if m:
+                s = socket.socket()
+                s.settimeout(1.0)
+                s.connect((m.group(1), 80))
+                s.sendall(b'GET /html/instrumentspage.html?whichbutton=toexpire HTTP/1.1\r\nHost: ' + m.group(1).encode() + b'\r\nConnection: close\r\n\r\n')
+                s.recv(512)
+                s.close()
+        except Exception:
+            pass
+    print(json.dumps({"error": err_str}))
+    if inst is not None:
+        try:
+            inst.clear()
+        except Exception:
+            pass
+finally:
+    if inst is not None:
+        try:
+            inst.close()
+        except Exception:
+            pass
 "#;
 
 /// Every attribute key published under a discovered-device prefix.

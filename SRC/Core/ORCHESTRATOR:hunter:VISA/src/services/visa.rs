@@ -309,7 +309,7 @@ pub(crate) async fn probe_idn_by_host(candidates: Vec<String>) -> Vec<(String, O
     fn lane_of(resource: &str) -> String {
         let mut parts = resource.split("::");
         match (parts.next(), parts.next()) {
-            (Some(scheme), Some(host)) if scheme.eq_ignore_ascii_case("TCPIP") => {
+            (Some(scheme), Some(host)) if scheme.to_ascii_uppercase().starts_with("TCPIP") => {
                 host.to_ascii_lowercase()
             }
             _ => resource.to_string(),

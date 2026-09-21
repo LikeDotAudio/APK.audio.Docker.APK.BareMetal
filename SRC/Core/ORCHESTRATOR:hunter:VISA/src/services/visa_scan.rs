@@ -32,6 +32,13 @@ use crate::{discovered, instruments};
 /// not a departure.
 const PRESENCE_INACTIVE_AFTER: std::time::Duration = std::time::Duration::from_secs(3 * 330);
 
+fn visa_scan_interval_secs() -> u64 {
+    std::env::var("APKAUDIO_VISA_SCAN_INTERVAL_SECS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(30)
+}
+
 /// Start the Discovered mirror and the VISA scan loop that feeds it.
 ///
 /// The mirror is spawned synchronously, before the task, for the same reason it
@@ -182,10 +189,11 @@ pub(crate) fn spawn(root: PathBuf, mqtt_host: String, mqtt_port: u16, no_scan: b
             discovered_mirror.set_scanning(false);
             discovered_mirror.settle().await;
             discovered_mirror.build_async().await;
-            println!("⏸️  [VISA AGENT] Scan idle — auto-rescan in 5 minutes or publish 1 to APK.audio/System/Protocols/visa/Device/Rescan.");
+            let interval = visa_scan_interval_secs();
+            println!("⏸️  [VISA AGENT] Scan idle — auto-rescan in {}s or publish 1 to APK.audio/System/Protocols/visa/Device/Rescan.", interval);
             tokio::select! {
-                _ = tokio::time::sleep(std::time::Duration::from_secs(300)) => {
-                    println!("⏰ [VISA AGENT] 5-minute background discovery timer triggered.");
+                _ = tokio::time::sleep(std::time::Duration::from_secs(interval)) => {
+                    println!("⏰ [VISA AGENT] {}s background discovery timer triggered.", interval);
                 }
                 msg = rescan_rx.recv() => {
                     if msg.is_none() {
@@ -643,11 +651,11 @@ pub(crate) fn spawn(root: PathBuf, mqtt_host: String, mqtt_port: u16, no_scan: b
             r#"{"event":"health_check","detail":"Discovery active & healthy. Active connections untouched.","status":"ok"}"#,
         );
 
-        // Wait for the 5-minute timer or Discovered tab's rescan trigger, then go again.
-        println!("⏸️  [VISA AGENT] Scan idle — auto-rescan in 5 minutes or publish 1 to APK.audio/System/Protocols/visa/Device/Rescan.");
+        let interval = visa_scan_interval_secs();
+        println!("⏸️  [VISA AGENT] Scan idle — auto-rescan in {}s or publish 1 to APK.audio/System/Protocols/visa/Device/Rescan.", interval);
         tokio::select! {
-            _ = tokio::time::sleep(std::time::Duration::from_secs(300)) => {
-                println!("⏰ [VISA AGENT] 5-minute background discovery timer triggered.");
+            _ = tokio::time::sleep(std::time::Duration::from_secs(interval)) => {
+                println!("⏰ [VISA AGENT] {}s background discovery timer triggered.", interval);
             }
             msg = rescan_rx.recv() => {
                 if msg.is_none() {
