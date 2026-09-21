@@ -26,6 +26,7 @@ import socket
 import subprocess
 import threading
 import time
+import urllib.parse
 from datetime import datetime, timezone
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
@@ -36,20 +37,219 @@ DEFAULT_INSTRUMENT_IMAGE = os.environ.get(
     "APK_INSTRUMENT_IMAGE", "apk-plugins-python:local"
 )
 FALLBACK_IMAGES = ("apk-plugins-python:local", "node-baremetal:local", "python:3.12-slim")
-CONTAINER_PREFIX = "apk-inst"
+CONTAINER_PREFIX = "apk"
 POD_NAME = "POD:APK_THICK"
 
 NAME_SANITIZE_RE = re.compile(r"[^a-zA-Z0-9_.-]+")
+IPV4_RE = re.compile(r"\b((?:[0-9]{1,3}\.){3}[0-9]{1,3})\b")
+MAC_RE = re.compile(r"([0-9a-fA-F]{2}[:-]){5}([0-9a-fA-F]{2})")
+MAC_HEX12_RE = re.compile(r"\b([0-9a-fA-F]{12})\b")
+EUI64_RE = re.compile(
+    r"([0-9a-fA-F]{2})[-_:]([0-9a-fA-F]{2})[-_:]([0-9a-fA-F]{2})[-_:][fF]{2}[-_:][fF][eE][-_:]([0-9a-fA-F]{2})[-_:]([0-9a-fA-F]{2})[-_:]([0-9a-fA-F]{2})"
+)
+UUID_RE = re.compile(
+    r"\b([0-9a-fA-F]{8}-?[0-9a-fA-F]{4}-?[0-9a-fA-F]{4}-?[0-9a-fA-F]{4}-?[0-9a-fA-F]{12})\b"
+)
+
+# THE WORDS THAT ARE NOT AN ANSWER.
+PLACEHOLDER_SEGMENTS = frozenset({"generic", "device", "unknown", "unidentified", "inst", ""})
+
+IGNORED_DEVICE_TOKENS = frozenset({
+    "event", "_event", "status", "_status", "lifecycle", "_lifecycle",
+    "channels", "n-a", "device", "generic", "unknown", "unidentified", "inst", ""
+})
+
+_CACHED_HOST_IPS: Optional[set[str]] = None
+
+
+def get_host_ips() -> set[str]:
+    """Discover host machine local IPv4 addresses (excluding loopback & docker bridges)."""
+    global _CACHED_HOST_IPS
+    if _CACHED_HOST_IPS is not None:
+        return _CACHED_HOST_IPS
+    ips = {"127.0.0.1", "0.0.0.0"}
+    try:
+        res = subprocess.run(["ip", "-4", "-o", "addr", "show"], capture_output=True, text=True, timeout=2)
+        if res.returncode == 0:
+            for line in res.stdout.splitlines():
+                parts = line.split()
+                if len(parts) >= 4:
+                    iface = parts[1]
+                    if iface == "lo" or iface.startswith(("docker", "br-", "veth")):
+                        continue
+                    addr = parts[3].split("/")[0]
+                    ips.add(addr)
+    except Exception:
+        pass
+    _CACHED_HOST_IPS = ips
+    return ips
+
+
+def is_ignored_ip(ip_str: str) -> bool:
+    """True if IP is loopback, docker bridge, link-local, or host local interface IP."""
+    clean = ip_str.strip()
+    if not clean or clean == "0.0.0.0":
+        return True
+    host_ips = get_host_ips()
+    if clean in host_ips:
+        return True
+    parts = clean.split(".")
+    if len(parts) == 4 and all(p.isdigit() for p in parts):
+        first = int(parts[0])
+        second = int(parts[1])
+        if first == 127:  # loopback
+            return True
+        if first == 172 and 16 <= second <= 31:  # docker bridges
+            return True
+        if first == 169 and second == 254:  # link-local
+            return True
+    return False
+
+
+def is_ignored_device(dev_id: str, proto: str = "") -> bool:
+    """True if device identifier is a meta-topic, channel index, or placeholder."""
+    dev = dev_id.strip().lower()
+    if not dev or dev in IGNORED_DEVICE_TOKENS:
+        return True
+    if dev.startswith(("_", ".")):
+        return True
+    if dev.isdigit():  # e.g. 1..16 audio channels
+        return True
+    if dev in {
+        "all_discovered", "alldiscovered", "all-discovered",
+        "connectionmap", "dante_channels", "cast_speaker",
+        "cast_speaker_group", "cast_video_cast",
+    }:
+        return True
+    if re.search(r"(^|[-_@])(ch|chan|channel)\d+([-_@]|$)", dev):  # audio channels like Ch10-Metro16, Ch3@Metro16, dante-ch10
+        return True
+    if "midi-through" in dev:  # ALSA loopback MIDI through port
+        return True
+    if proto.lower() in {
+        "engine", "lifecycle", "events", "all_discovered",
+        "dante_channels", "connectionmap",
+    }:
+        return True
+    return False
+
+
+def extract_ip(s: str) -> Optional[str]:
+    if not s:
+        return None
+    m = IPV4_RE.search(s)
+    return m.group(0) if m else None
+
+
+def is_gateway_resource(resource: str) -> bool:
+    if not resource:
+        return False
+    return bool(
+        re.search(r"::(gpib|asrl|serial|vxi|slot|sub)\d*|\b(gpib\d*,\d+)\b", resource, re.I)
+        or ("," in resource and "::" in resource)
+    )
+
+
+def is_gateway_entity(family: str = "", model: str = "", resource: str = "") -> bool:
+    fam = (family or "").lower()
+    mod = (model or "").lower()
+    if fam in ("gateway",) or mod in ("e5810", "e5810a", "e5810b"):
+        return True
+    return is_gateway_resource(resource)
+
+
+def extract_mac(s: str) -> Optional[str]:
+    if not s:
+        return None
+    m64 = EUI64_RE.search(s)
+    if m64:
+        g = m64.groups()
+        return f"{g[0]}:{g[1]}:{g[2]}:{g[3]}:{g[4]}:{g[5]}".lower()
+    m = MAC_RE.search(s)
+    if m:
+        return m.group(0).replace("-", ":").lower()
+    m12 = MAC_HEX12_RE.search(s)
+    if m12:
+        val = m12.group(1).lower()
+        return ":".join(val[i : i + 2] for i in range(0, 12, 2))
+    return None
+
+
+def extract_uuid(s: str) -> Optional[str]:
+    if not s:
+        return None
+    m = UUID_RE.search(s)
+    if m:
+        return m.group(0).replace("-", "").lower()
+    return None
+
+
+def extract_hostname(s: str) -> Optional[str]:
+    if not s:
+        return None
+    clean = s.strip().lower()
+    if ":" in clean:
+        clean = clean.split(":")[0]
+    if ".local" in clean:
+        clean = clean.split(".local")[0]
+    if ":" in clean:
+        clean = clean.split(":")[-1]
+    clean = re.sub(r"[\s_]+", "-", clean)
+    clean = clean.strip("-.")
+    if extract_uuid(clean) or extract_ip(clean):
+        return None
+    return clean if len(clean) >= 3 else None
+
+
+# TOPICS KEEP A FIXED DEPTH AND SO KEEP THE OLD LITERALS. Manager.py reads
+# .../Device/<family>/<model>/<id>/<leaf> BY INDEX, so a topic that dropped a
+# segment would shift every field after it. The container name is what a person
+# reads and it drops them; the topic is machine-facing and keeps its arity.
+TOPIC_FAMILY_FALLBACK = "Generic"
+TOPIC_MODEL_FALLBACK = "Device"
+
+# THE LEAVES THAT ANNOUNCE A DEVICE — and they are the only two.
+# `APK.audio/System/Protocols/{proto}/{...path}` is a WILDCARD TAIL in
+# contracts/generated/topic-grammar.json: the `Device/…` sub-tree under it is
+# not declared, so its depth is not fixed and cannot be parsed by index. It was
+# parsed by index anyway — dev_id = parts[7], leaf = parts[8] — which is right
+# for the nine-segment VISA shape (…/Device/DMM/34401A/Dev0/resource) and wrong
+# for the eight-segment one every other protocol publishes
+# (…/Device/speaker/garage_speaker/friendly_name). There, parts[7] is the LEAF,
+# so every attribute of every device was read as a device of its own and got a
+# container: 7 for one Chromecast, 12 for one NMOS node, 13 for one SAP stream,
+# 162 in all after a bench restart replayed the retained tree.
+# SO: under Device/, only these two leaves may CREATE. Every other leaf updates
+# a device that already exists and otherwise does nothing at all. The one
+# family the grammar DOES declare — APK.audio/Discovery/{protocol}/{deviceId},
+# payload DiscoveryPresence — still creates, because announcing a device is
+# precisely what it is for.
+DEVICE_ANNOUNCING_LEAVES = frozenset({"resource", "raw_idn"})
 
 
 def now_iso() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
 
 
-def sanitize_container_name(name: str) -> str:
-    """Sanitize arbitrary string into a valid docker container name."""
+def sanitize_container_name(name: str, fallback: str = "device") -> str:
+    """Sanitize arbitrary string into a valid docker container name.
+
+    THE FALLBACK IS THE CALLER'S TO CHOOSE, and that is not a style point: this
+    function returning the word "device" for an empty string is one of the two
+    places `apk-inst-generic-device-…` came from. A caller building a NAME
+    SEGMENT passes "" and drops the segment; a caller that needs a device id at
+    any cost keeps the old default.
+    """
     clean = NAME_SANITIZE_RE.sub("-", name).strip("-.")
-    return clean[:63] if clean else "device"
+    return clean[:63] if clean else fallback
+
+
+def _text(value: Any) -> str:
+    """A trimmed string from anything, including None."""
+    return (value or "").strip() if isinstance(value, (str, type(None))) else str(value).strip()
+
+
+def _is_placeholder(value: str) -> bool:
+    return _text(value).lower() in PLACEHOLDER_SEGMENTS
 
 
 class UnixHTTPConnection(http.client.HTTPConnection):
@@ -340,6 +540,10 @@ class InstrumentRecord:
     make: str
     resource: str
     serial: str = ""
+    # WHICH PROTOCOL FOUND IT, kept because it is the TYPE of last resort: a
+    # Chromecast is not a bench instrument and will never answer *IDN?, but
+    # `chromecast` is a true thing to call it and "Generic" never was.
+    protocol: str = ""
     status: str = "discovered"  # discovered, online, offline, unresponsive
     write_topic: str = ""
     read_topic: str = ""
@@ -376,7 +580,15 @@ class InstrumentPodManager:
         self.lock = threading.RLock()
         self.instruments: Dict[str, InstrumentRecord] = {}
         self.devices_by_topic: Dict[str, str] = {}
+        # presence topic -> the device_id the PROTOCOL layer knows it by.
+        self.presence_aliases: Dict[str, str] = {}
+        # Multi-attribute hardware & network correlation indices
+        self.by_ip: Dict[str, str] = {}
+        self.by_mac: Dict[str, str] = {}
+        self.by_host: Dict[str, str] = {}
+        self.by_uuid: Dict[str, str] = {}
         self._chosen_image: Optional[str] = None
+        self._catalog_cache: Optional[Dict[str, Tuple[str, str]]] = None
 
         # Resolve host directories for INSTRUMENTS and plugin to mount into containers
         try:
@@ -387,17 +599,42 @@ class InstrumentPodManager:
             default_inst = ""
             default_plug = ""
 
-        self.instruments_dir = instruments_dir or os.environ.get("APK_HOST_INSTRUMENTS_DIR") or default_inst
-        if not self.instruments_dir or not os.path.isdir(self.instruments_dir):
-            fallback_inst = "/home/anthony/Documents/GitProjects/APK.audio/APK:PODS/POD:APK_THICK/APK:INSTRUMENTS"
-            if os.path.isdir(fallback_inst):
-                self.instruments_dir = fallback_inst
+        self.host_instruments_dir = (
+            instruments_dir
+            or os.environ.get("APK_HOST_INSTRUMENTS_DIR")
+            or "/home/anthony/Documents/GitProjects/APK.audio/PODS/POD:THICK/INSTRUMENTS"
+        )
+        self.instruments_dir = self.host_instruments_dir
 
-        self.plugins_dir = plugins_dir or os.environ.get("APK_HOST_PLUGINS_DIR") or default_plug
-        if not self.plugins_dir or not os.path.isdir(self.plugins_dir):
-            fallback_plug = "/home/anthony/Documents/GitProjects/APK.audio/APK:PODS/POD:APK_THICK/APK:plugin"
-            if os.path.isdir(fallback_plug):
-                self.plugins_dir = fallback_plug
+        self.local_instruments_dir = None
+        for candidate in [
+            "/app/Instruments",
+            instruments_dir,
+            self.host_instruments_dir,
+            "/home/anthony/Documents/GitProjects/APK.audio/PODS/POD:THICK/INSTRUMENTS",
+            "/instruments",
+        ]:
+            if candidate and os.path.isdir(candidate):
+                self.local_instruments_dir = candidate
+                break
+
+        self.host_plugins_dir = (
+            plugins_dir
+            or os.environ.get("APK_HOST_PLUGINS_DIR")
+            or "/home/anthony/Documents/GitProjects/APK.audio/PODS/POD:THICK/plugin"
+        )
+        self.plugins_dir = self.host_plugins_dir
+
+        self.local_plugins_dir = None
+        for candidate in [
+            "/plugins",
+            plugins_dir,
+            self.host_plugins_dir,
+            "/home/anthony/Documents/GitProjects/APK.audio/PODS/POD:THICK/plugin",
+        ]:
+            if candidate and os.path.isdir(candidate):
+                self.local_plugins_dir = candidate
+                break
 
     def _resolve_image(self) -> str:
         """Choose best available image for instrument containers."""
@@ -420,22 +657,240 @@ class InstrumentPodManager:
         self._chosen_image = candidates[0]
         return self._chosen_image
 
-    def make_container_name(self, family: str, model: str, device_id: str) -> str:
-        """Generate deterministic Docker container name for an instrument."""
-        f_slug = sanitize_container_name(family).lower()
-        m_slug = sanitize_container_name(model).lower()
-        id_slug = sanitize_container_name(device_id).lower()
-        return f"{CONTAINER_PREFIX}-{f_slug}-{m_slug}-{id_slug}"
+    def _catalog(self) -> Dict[str, Tuple[str, str]]:
+        """model -> (TYPE, MODEL), read off APK:INSTRUMENTS.
 
-    def on_device_discovered(self, info: dict) -> InstrumentRecord:
+        THE BENCH ALREADY ANSWERS "what type is this". APK:INSTRUMENTS is a
+        <TYPE>/<MODEL> tree — Generator/33210A, LCR/4263A, Load/6060B,
+        Oscilloscope/54641D — so a discovery that knew the model number and
+        called the type "Generic" was standing next to the answer. 181 pairs,
+        read once and cached: the tree only changes when a model is added.
+        """
+        if self._catalog_cache is not None:
+            return self._catalog_cache
+        index: Dict[str, Tuple[str, str]] = {}
+        root = self.local_instruments_dir or self.instruments_dir
+        if root and os.path.isdir(root):
+            try:
+                for type_name in sorted(os.listdir(root)):
+                    # `_datasets`, `_komand`, `src`, `SRC` — the tree's own
+                    # furniture, never an instrument class. manifest.json says
+                    # the same rule: "Keys beginning with _ are notes."
+                    if type_name.startswith(("_", ".")) or type_name in ("src", "SRC"):
+                        continue
+                    type_path = os.path.join(root, type_name)
+                    if not os.path.isdir(type_path):
+                        continue
+                    for model_name in sorted(os.listdir(type_path)):
+                        if model_name.startswith(("_", ".")) or model_name.lower() == "gui":
+                            continue
+                        if not os.path.isdir(os.path.join(type_path, model_name)):
+                            continue
+                        entry = (type_name, model_name)
+                        index.setdefault(model_name.lower(), entry)
+                        # A MAKE-PREFIXED FOLDER ANSWERS TO THE BARE MODEL TOO:
+                        # the bench reports `8903B`, the catalogue files it as
+                        # `HP_8903B`. setdefault and second, so a folder whose
+                        # whole name is that model always wins the key.
+                        if "_" in model_name:
+                            index.setdefault(model_name.split("_", 1)[1].lower(), entry)
+            except OSError:
+                pass
+        self._catalog_cache = index
+        return index
+
+    def resolve_identity(self, family: str, model: str, protocol: str = "") -> Tuple[str, str]:
+        """Turn what discovery said into a TYPE and a model number.
+
+        NOTHING IS GENERIC. "Generic" and "Device" are treated as ABSENT, and
+        what is absent is then looked for in three places, in this order:
+          1. a real model finds its TYPE in APK:INSTRUMENTS, and is spelled the
+             way the catalogue spells it (so `8903B` becomes `HP_8903B` and the
+             per-instrument bind mount resolves for the first time too);
+          2. with no model, the PROTOCOL that found the device is the type it is
+             known by — chromecast, appletv, dante, nmos, printers;
+          3. nothing. The model segment is then simply missing from the name,
+             and arrives on a later sweep once the device has been identified.
+        Returns (family, model), either of which may be "".
+        """
+        fam = "" if _is_placeholder(family) else _text(family)
+        if fam.lower() in {
+            "all_discovered", "alldiscovered", "all-discovered",
+            "connectionmap", "dante_channels", "cast_speaker",
+            "cast_speaker_group", "cast_video_cast", "channels",
+            "visa", "protocol",
+        }:
+            fam = ""
+        mod = "" if _is_placeholder(model) else _text(model)
+
+        if mod:
+            hit = self._catalog().get(mod.lower())
+            if hit:
+                catalog_family, catalog_model = hit
+                fam = fam or catalog_family
+                if mod.lower() != catalog_model.lower():
+                    mod = catalog_model
+        if not fam:
+            fam = "" if _is_placeholder(protocol) else _text(protocol)
+        return fam, mod
+
+    def make_container_name(self, family: str, model: str, device_id: str) -> str:
+        """Deterministic container name: apk-<TYPE>-<MODEL>-<id>."""
+        parts = [CONTAINER_PREFIX]
+        for raw in (family, model):
+            if _is_placeholder(raw):
+                continue
+            slug = sanitize_container_name(_text(raw), fallback="").lower()
+            if slug and slug not in PLACEHOLDER_SEGMENTS:
+                parts.append(slug)
+
+        id_slug = sanitize_container_name(_text(device_id), fallback="").lower()
+        for pfx in ("apk-inst-", "inst-", "apk-"):
+            if id_slug.startswith(pfx):
+                id_slug = id_slug[len(pfx):]
+        for said in parts[1:]:
+            if id_slug.startswith(said + "-"):
+                id_slug = id_slug[len(said) + 1:]
+        if id_slug and id_slug not in PLACEHOLDER_SEGMENTS:
+            parts.append(id_slug)
+        return "-".join(parts)
+
+    def _rename_to_current_identity(self, inst: InstrumentRecord) -> bool:
+        """Move an instrument to the name its identity now earns."""
+        desired = self.make_container_name(inst.family, inst.model, inst.device_id)
+        previous = inst.container_name
+        if desired == previous:
+            return False
+        inst.container_name = desired
+        if previous:
+            try:
+                if self.docker.get_container(previous):
+                    self.docker.remove_container(previous, force=True)
+            except Exception as err:
+                inst.last_error = f"rename from {previous}: {err}"
+        # Clean up legacy apk-inst-* container if present
+        legacy_name = f"apk-inst-{previous.removeprefix('apk-').removeprefix('inst-')}"
+        if legacy_name != previous and legacy_name != desired:
+            try:
+                if self.docker.get_container(legacy_name):
+                    self.docker.remove_container(legacy_name, force=True)
+            except Exception:
+                pass
+        inst.container_id = ""
+        inst.container_status = "unlaunched"
+        return True
+
+    def _absorb_presence_alias(self, presence_topic: str, canonical_id: str) -> None:
+        """One instrument, one record, when the bus says two names are one device."""
+        presence_topic = _text(presence_topic)
+        canonical_id = _text(canonical_id)
+        if not presence_topic or not canonical_id:
+            return
+        self.presence_aliases[presence_topic] = canonical_id
+        # The id the Discovery path derives from that topic is its last segment.
+        shadow_id = sanitize_container_name(presence_topic.rsplit("/", 1)[-1], fallback="")
+        for pfx in ("apk-inst-", "inst-", "apk-"):
+            if shadow_id.startswith(pfx):
+                shadow_id = shadow_id[len(pfx):]
+        if not shadow_id or shadow_id == canonical_id:
+            return
+        shadow = self.instruments.pop(shadow_id, None)
+        if shadow is None:
+            return
+        if shadow.container_name:
+            try:
+                if self.docker.get_container(shadow.container_name):
+                    self.docker.remove_container(shadow.container_name, force=True)
+            except Exception:
+                pass
+
+    def on_device_discovered(self, info: dict, allow_create: bool = True) -> Optional[InstrumentRecord]:
         """Handle a device discovery event from MQTT or active sweep."""
         with self.lock:
-            family = info.get("class") or info.get("family") or info.get("type") or "Generic"
-            model = info.get("model") or "Device"
+            protocol = _text(info.get("protocol"))
+            raw_id = (
+                info.get("id")
+                or info.get("device_id")
+                or info.get("device")
+                or info.get("name")
+                or info.get("friendly_name")
+                or ""
+            )
+            resource = (
+                info.get("resource")
+                or info.get("address")
+                or info.get("addresses")
+                or info.get("ip")
+                or ""
+            )
+            presence_topic = _text(info.get("presence_topic"))
+
+            # 1. Discard meta-topics (event, status, etc.) and numeric channel numbers
+            if is_ignored_device(raw_id, protocol):
+                return None
+
+            # 2. Discard loopback, Docker bridge, link-local, and host machine's own local IPs
+            found_ip = (
+                extract_ip(resource)
+                or extract_ip(info.get("ip") or "")
+                or extract_ip(info.get("addresses") or "")
+                or extract_ip(raw_id)
+                or extract_ip(presence_topic)
+                or extract_ip(info.get("admin_url") or "")
+            )
+            if found_ip and is_ignored_ip(found_ip):
+                return None
+
+            found_mac = (
+                extract_mac(info.get("mac") or info.get("mac_address") or "")
+                or extract_mac(raw_id)
+                or extract_mac(resource)
+            )
+            found_uuid = extract_uuid(info.get("uuid") or "") or extract_uuid(raw_id) or extract_uuid(presence_topic)
+            found_host = (
+                extract_hostname(info.get("hostname") or info.get("host") or "")
+                or extract_hostname(raw_id)
+            )
+
+            # WHAT IT IS, not what discovery had not got round to asking yet.
+            family, model = self.resolve_identity(
+                info.get("class") or info.get("family") or info.get("type") or "",
+                info.get("model") or "",
+                protocol,
+            )
             make = info.get("make") or info.get("manufacturer") or ""
-            resource = info.get("resource") or info.get("address") or info.get("ip") or ""
             serial = info.get("serial") or ""
-            raw_id = info.get("id") or info.get("device_id") or ""
+
+            # 3. Protocol presence topic alias
+            if presence_topic:
+                if model:
+                    self._absorb_presence_alias(presence_topic, sanitize_container_name(raw_id))
+                elif presence_topic in self.presence_aliases:
+                    raw_id = self.presence_aliases[presence_topic]
+
+            is_gw = is_gateway_entity(family, model, resource)
+
+            # 4. Correlate and group duplicates by hardware/network identity
+            canonical_id = None
+            if presence_topic and presence_topic in self.presence_aliases:
+                canonical_id = self.presence_aliases[presence_topic]
+            elif found_ip and found_ip in self.by_ip and not is_gw:
+                canonical_id = self.by_ip[found_ip]
+            elif found_mac and found_mac in self.by_mac and not is_gw:
+                canonical_id = self.by_mac[found_mac]
+            elif found_uuid and found_uuid in self.by_uuid:
+                canonical_id = self.by_uuid[found_uuid]
+            elif found_host and found_host in self.by_host and not is_gw:
+                canonical_id = self.by_host[found_host]
+
+            orig_raw_id = raw_id
+            if raw_id.lower().startswith("dev") and model:
+                raw_id = f"{model.lower()}-{raw_id.lower()}"
+            elif raw_id.lower().startswith("dev") and not model:
+                for k in self.instruments:
+                    if k.lower() == raw_id.lower() or k.lower().endswith(f"-{raw_id.lower()}"):
+                        raw_id = k
+                        break
 
             # Standardize unique device ID
             if not raw_id:
@@ -447,29 +902,47 @@ class InstrumentPodManager:
                     raw_id = sanitize_container_name(f"{family}-{model}")
 
             device_id = sanitize_container_name(raw_id)
+            for pfx in ("apk-inst-", "inst-", "apk-"):
+                if device_id.startswith(pfx):
+                    device_id = device_id[len(pfx):]
+
+            if not canonical_id and device_id in self.instruments:
+                canonical_id = device_id
+
+            target_id = canonical_id or device_id
+
+            # Topics keep their fixed depth — see TOPIC_FAMILY_FALLBACK.
+            topic_family = family or TOPIC_FAMILY_FALLBACK
+            topic_model = model or TOPIC_MODEL_FALLBACK
+            raw_dev = info.get("raw_dev") or (orig_raw_id if orig_raw_id.lower().startswith("dev") else target_id)
             write_topic = info.get("write_topic") or (
-                f"APK.audio/System/Protocols/visa/Device/{family}/{model}/{device_id}/Write"
+                f"APK.audio/System/Protocols/visa/Device/{topic_family}/{topic_model}/{raw_dev}/Write"
             )
             read_topic = info.get("read_topic") or (
-                f"APK.audio/System/Protocols/visa/Device/{family}/{model}/{device_id}/Read"
+                f"APK.audio/System/Protocols/visa/Device/{topic_family}/{topic_model}/{raw_dev}/Read"
             )
 
-            inst = self.instruments.get(device_id)
+            inst = self.instruments.get(target_id)
+            if inst is None and not allow_create:
+                return None
+
             if inst is None:
-                c_name = self.make_container_name(family, model, device_id)
+                c_name = self.make_container_name(family, model, target_id)
                 inst = InstrumentRecord(
-                    device_id=device_id,
+                    device_id=target_id,
                     family=family,
                     model=model,
                     make=make,
                     resource=resource,
                     serial=serial,
+                    protocol=protocol,
                     status=info.get("status", "discovered"),
                     write_topic=write_topic,
                     read_topic=read_topic,
                     container_name=c_name,
                 )
-                self.instruments[device_id] = inst
+                self.instruments[target_id] = inst
+                canonical_id = target_id
             else:
                 inst.last_seen = now_iso()
                 if resource and not inst.resource:
@@ -478,13 +951,33 @@ class InstrumentPodManager:
                     inst.make = make
                 if serial and not inst.serial:
                     inst.serial = serial
+                if protocol and (not inst.protocol or inst.protocol == "dnssd"):
+                    inst.protocol = protocol
                 if info.get("status"):
                     inst.status = info["status"]
+                # IDENTITY ONLY EVER IMPROVES.
+                if family and (family != inst.family or inst.family == "dnssd"):
+                    inst.family = family
+                if model and model != inst.model:
+                    inst.model = model
+                self._rename_to_current_identity(inst)
+
+            # Register/update correlation indices for canonical_id
+            if found_ip and not is_gw:
+                self.by_ip[found_ip] = canonical_id
+            if found_mac and not is_gw:
+                self.by_mac[found_mac] = canonical_id
+            if found_uuid:
+                self.by_uuid[found_uuid] = canonical_id
+            if found_host and not is_gw:
+                self.by_host[found_host] = canonical_id
+            if presence_topic:
+                self.presence_aliases[presence_topic] = canonical_id
 
             # Map topics for incoming command correlations
-            self.devices_by_topic[write_topic] = device_id
+            self.devices_by_topic[write_topic] = target_id
             prefix = write_topic.rsplit("/Write", 1)[0]
-            self.devices_by_topic[prefix] = device_id
+            self.devices_by_topic[prefix] = target_id
 
             if self.auto_launch and inst.container_status != "running":
                 self._launch_container_locked(inst)
@@ -493,21 +986,22 @@ class InstrumentPodManager:
 
     def _find_specific_instrument_dir(self, family: str, model: str) -> Optional[str]:
         """Locate specific instrument directory in APK:INSTRUMENTS (e.g. DMM/34401A)."""
-        if not self.instruments_dir or not os.path.isdir(self.instruments_dir):
+        search_root = self.local_instruments_dir or self.instruments_dir
+        if not search_root or not os.path.isdir(search_root):
             return None
         fam_norm = family.strip().lower()
         mod_norm = model.strip().lower()
         try:
-            for fam_name in os.listdir(self.instruments_dir):
+            for fam_name in os.listdir(search_root):
                 if fam_name.lower() == fam_norm:
-                    fam_path = os.path.join(self.instruments_dir, fam_name)
+                    fam_path = os.path.join(search_root, fam_name)
                     if os.path.isdir(fam_path):
                         for mod_name in os.listdir(fam_path):
                             if mod_name.lower() == mod_norm:
                                 mod_path = os.path.join(fam_path, mod_name)
                                 if os.path.isdir(mod_path):
-                                    return mod_path
-                        return fam_path
+                                    return os.path.join(self.host_instruments_dir, fam_name, mod_name)
+                        return os.path.join(self.host_instruments_dir, fam_name)
         except OSError:
             pass
         return None
@@ -517,38 +1011,40 @@ class InstrumentPodManager:
         mounts: List[Dict[str, Any]] = []
 
         # 1. Main INSTRUMENTS directory (/instruments and repository relative path)
-        if self.instruments_dir and os.path.isdir(self.instruments_dir):
+        inst_dir = self.host_instruments_dir or self.instruments_dir
+        if inst_dir:
             mounts.append({
                 "Type": "bind",
-                "Source": self.instruments_dir,
+                "Source": inst_dir,
                 "Target": "/instruments",
                 "ReadOnly": False,
             })
             mounts.append({
                 "Type": "bind",
-                "Source": self.instruments_dir,
+                "Source": inst_dir,
                 "Target": "/APK:PODS/POD:APK_THICK/APK:INSTRUMENTS",
                 "ReadOnly": False,
             })
 
         # 2. Main plugin directory (/plugins and repository relative path)
-        if self.plugins_dir and os.path.isdir(self.plugins_dir):
+        plug_dir = self.host_plugins_dir or self.plugins_dir
+        if plug_dir:
             mounts.append({
                 "Type": "bind",
-                "Source": self.plugins_dir,
+                "Source": plug_dir,
                 "Target": "/plugins",
                 "ReadOnly": False,
             })
             mounts.append({
                 "Type": "bind",
-                "Source": self.plugins_dir,
+                "Source": plug_dir,
                 "Target": "/APK:PODS/POD:APK_THICK/APK:plugin",
                 "ReadOnly": False,
             })
 
         # 3. Specific instrument directory (e.g. DMM/34401A holding GUI, cad, _komand)
         spec_dir = self._find_specific_instrument_dir(inst.family, inst.model)
-        if spec_dir and os.path.isdir(spec_dir):
+        if spec_dir:
             mounts.append({
                 "Type": "bind",
                 "Source": spec_dir,
@@ -559,8 +1055,10 @@ class InstrumentPodManager:
         return mounts
 
     def _launch_container_locked(self, inst: InstrumentRecord) -> bool:
-        """Launch Docker container for the given instrument record with mounted assets."""
-        c_name = inst.container_name
+        """Launch or adopt container for this instrument record."""
+        c_name = inst.container_name or self.make_container_name(inst.family, inst.model, inst.device_id)
+        inst.container_name = c_name
+
         image = self._resolve_image()
         mounts = self._build_mounts(inst)
         spec_dir = self._find_specific_instrument_dir(inst.family, inst.model)
@@ -594,6 +1092,7 @@ class InstrumentPodManager:
                 # Existing container is missing the mounts; remove it so fresh container gets mounts
                 self.docker.remove_container(c_name, force=True)
 
+        found_ip = extract_ip(inst.resource) or extract_ip(inst.device_id) or ""
         # Environment configuration
         env = {
             "APK_POD": POD_NAME,
@@ -602,7 +1101,7 @@ class InstrumentPodManager:
             "APK_INSTRUMENT_FAMILY": inst.family,
             "APK_INSTRUMENT_MODEL": inst.model,
             "APK_INSTRUMENT_MAKE": inst.make,
-            "APK_INSTRUMENT_RESOURCE": inst.resource,
+            "APK_INSTRUMENT_RESOURCE": inst.resource or found_ip,
             "APK_INSTRUMENT_WRITE_TOPIC": inst.write_topic,
             "APK_INSTRUMENT_READ_TOPIC": inst.read_topic,
             "APK_INSTRUMENTS_DIR": "/instruments",
@@ -624,11 +1123,20 @@ class InstrumentPodManager:
             "apk.audio.role": "instrument",
             "apk.audio.family": inst.family,
             "apk.audio.model": inst.model,
-            "apk.audio.resource": inst.resource,
+            # CARRIED SO A RESTART CAN RE-DERIVE THE TYPE. reconcile() rebuilds
+            # records from labels alone; without this the protocol — the type of
+            # last resort for everything that will never answer *IDN? — is lost
+            # the moment the manager restarts, and the name would decay back.
+            "apk.audio.protocol": inst.protocol,
+            "apk.audio.resource": inst.resource or found_ip,
+            "apk.audio.ip": found_ip,
             "apk.audio.device_id": inst.device_id,
             "apk.audio.managed_by": "BareMetal-Manager",
             "apk.audio.instruments_mounted": "true",
             "apk.audio.plugins_mounted": "true",
+            "apk.audio.api_url": f"/api/instrument/api?model={urllib.parse.quote(inst.model)}&family={urllib.parse.quote(inst.family)}",
+            "apk.audio.api_spec": f"/api/instrument/{inst.family}/{inst.model}/{inst.model}.api.json",
+            "apk.audio.socket_ws": f"/ws/instrument/{inst.family}/{inst.model}",
         }
 
         # The worker command executed inside container
@@ -689,25 +1197,65 @@ class InstrumentPodManager:
                 for n in names:
                     by_name[n] = (cid, status)
 
-                # Adopt existing container into tracked instruments
                 labels = c.get("Labels") or {}
-                dev_id = labels.get("apk.audio.device_id")
+                dev_id = labels.get("apk.audio.device_id") or ""
+                protocol = labels.get("apk.audio.protocol", "")
+                clean_name = c_name.removeprefix("apk-").removeprefix("inst-")
+                if is_ignored_device(dev_id, protocol) or is_ignored_device(clean_name, protocol) or is_ignored_device(c_name, protocol):
+                    try:
+                        self.docker.remove_container(c_name, force=True)
+                    except Exception:
+                        pass
+                    continue
+                res = labels.get("apk.audio.resource") or labels.get("apk.audio.ip") or ""
+                lbl_family = labels.get("apk.audio.family", "")
+                lbl_model = labels.get("apk.audio.model", "")
+                is_gw = is_gateway_entity(lbl_family, lbl_model, res)
+                c_ip = extract_ip(res) or extract_ip(dev_id) or extract_ip(clean_name)
+                if c_ip and is_ignored_ip(c_ip):
+                    try:
+                        self.docker.remove_container(c_name, force=True)
+                    except Exception:
+                        pass
+                    continue
+                if not is_gw and c_ip and c_ip in self.by_ip:
+                    existing_id = self.by_ip[c_ip]
+                    existing_rec = self.instruments.get(existing_id)
+                    if existing_rec and existing_rec.container_name and existing_rec.container_name != c_name:
+                        try:
+                            self.docker.remove_container(c_name, force=True)
+                        except Exception:
+                            pass
+                        continue
+                if dev_id.lower().startswith("dev") and lbl_model:
+                    dev_id = f"{lbl_model.lower()}-{dev_id.lower()}"
                 if dev_id and dev_id not in self.instruments:
-                    family = labels.get("apk.audio.family", "Generic")
-                    model = labels.get("apk.audio.model", "Device")
-                    res = labels.get("apk.audio.resource", "")
+                    # THE DEFAULTS HERE USED TO BE THE PLACEHOLDERS THEMSELVES,
+                    # so every adopted container re-acquired the name the rest
+                    # of this file exists to prevent. Resolve instead, from the
+                    # same three sources a fresh discovery uses.
+                    protocol = labels.get("apk.audio.protocol", "")
+                    family, model = self.resolve_identity(
+                        lbl_family,
+                        lbl_model,
+                        protocol,
+                    )
                     rec = InstrumentRecord(
                         device_id=dev_id,
                         family=family,
                         model=model,
                         make="",
                         resource=res,
+                        protocol=protocol,
                         container_name=c_name,
                         container_id=cid,
                         container_status=status,
                     )
                     rec.mounts = [f"{m['Source']} -> {m['Target']}" for m in self._build_mounts(rec)]
                     self.instruments[dev_id] = rec
+                    if not is_gw and c_ip:
+                        self.by_ip[c_ip] = dev_id
+                    self._rename_to_current_identity(rec)
 
             for inst in self.instruments.values():
                 if inst.container_name in by_name:

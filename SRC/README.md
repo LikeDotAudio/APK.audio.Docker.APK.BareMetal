@@ -234,6 +234,9 @@ APK.audio/System/Protocols/<module>/incoming/selftest_result idle|running|pass|f
 APK.audio/System/Protocols/<module>/incoming/selftest_report the per-check table, JSON
 ```
 
+The same module also owns `incoming/api` and `outgoing/api_get` — see
+"Every plugin describes itself" below.
+
 **Engaging takes the module out of service before anything runs.** `Agent/state`
 goes to `under_test` — the fourth word in the `AgentState` vocabulary, and the
 only one that is not about health — and every device the module was asserting is
@@ -246,6 +249,52 @@ mosquitto_pub -t 'APK.audio/System/Protocols/ptp/outgoing/selftest_run'    -m al
 mosquitto_sub -t 'APK.audio/System/Protocols/ptp/incoming/selftest_report' -C 1
 mosquitto_pub -t 'APK.audio/System/Protocols/ptp/outgoing/selftest'     -r -m off
 ```
+
+## Every plugin describes itself — `GET /plugins`
+
+Each of the twenty-six plugin containers publishes ONE retained document saying
+everything it knows about itself, and this node serves all of them through one
+HTTP door. Nothing is polled: the descriptions are already standing on the bus.
+
+```
+APK.audio/System/Protocols/<module>/incoming/api      the whole description   retained
+APK.audio/System/Protocols/<module>/outgoing/api_get  take it again, now      never retained
+```
+
+```bash
+curl -s 127.0.0.1:8100/plugins            | jq '.tokens'        # who is out there
+curl -s 127.0.0.1:8100/plugins/dante      | jq                  # one, in full
+curl -s 127.0.0.1:8100/plugins/dante/config                     # just that block
+curl -s 127.0.0.1:8100/plugins/ptp/liveness
+curl -X POST 127.0.0.1:8100/plugins/dante/refresh                # press api_get
+```
+
+The document is the same twelve keys in either language — `token`, `kind`,
+`pod`, `siblings`, `build`, `process`, `liveness`, `broker`, `config`,
+`presence`, `selftest`, `topics` — because one gateway reads both and a reader
+should not have to ask what a plugin was written in before it can find `config`.
+Twenty-three plugins get it from `apk-plugin-runner` (`RUNNER/src/api.rs`) by
+being rebuilt, with no edit of their own; the Python probes get it from
+`RUNNER/python/apk_plugin_api.py`. `RUNNER/python/check-api-shape.py` fails if
+the two ever stop agreeing.
+
+**`config` is the config as LOADED**, not the file on disk — the compiled-in
+`config.ini`, or whatever `APK_PLUGIN_CONFIG` pointed at, with `source` saying
+which. That is the field that answers "why is it behaving like that".
+
+**It is READ-ONLY.** There is no `PUT`. The configs are compiled in with
+`include_str!` and the plugin containers run `read_only: true`, so a write path
+needs a writable config store that does not exist yet — a separate piece of
+work, not a missing endpoint.
+
+**A retained description outlives its plugin**, deliberately: what a container
+last said about itself is the question an operator asks about one that has gone
+quiet. `GET /plugins` when the node cannot reach the broker is a **503**, never
+an empty list — "I cannot tell" and "there are none" are different news.
+
+**No credential is ever in it.** `broker.authenticated` is a boolean and there
+is no field for a username; the document is retained, so it outlives the process
+and `topics.sh` prints it.
 
 Releasing does **not** put the device back online and does not claim the agent
 is listening again. The hunter that owns the device says so on its own next

@@ -727,6 +727,17 @@ class ProtocolPlane:
                 if len(parts) >= 4:
                     proto = parts[2]
                     dev_id = parts[3]
+                    # Filter metadata topics, lifecycle events, engine status, and non-device ids
+                    if proto.startswith("_") or dev_id.startswith("_"):
+                        return
+                    if proto.lower() in {"engine", "lifecycle", "events"}:
+                        return
+                    if dev_id.lower() in {"event", "status", "lifecycle", "channels", "n-a", "state", "device", ""}:
+                        return
+                    if dev_id.isdigit():
+                        return
+                    if instrument_launcher.is_ignored_device(dev_id, proto):
+                        return
                     try:
                         data = json.loads(payload) if payload else {}
                     except Exception:
@@ -734,49 +745,91 @@ class ProtocolPlane:
                     if isinstance(data, dict):
                         data.setdefault("id", dev_id)
                         data.setdefault("protocol", proto)
+                        # THE TOPIC IS THE DEVICE'S PRESENCE ADDRESS, and
+                        # the protocol layer names it back when it finally
+                        # identifies the thing. Passing it is what lets the
+                        # launcher recognise this message and the identified
+                        # device as ONE instrument instead of two.
+                        data.setdefault("presence_topic", topic)
                         mgr.on_device_discovered(data)
                 return
 
-            # 2. Protocol device topics: APK.audio/System/Protocols/{proto}/Device/{family}/{model}/{dev_id}/{leaf}
+            # 2. Protocol device topics:
             if topic.startswith("APK.audio/System/Protocols/") and "/Device/" in topic:
                 parts = topic.split("/")
-                if len(parts) >= 8:
+                # Determine shape based on length:
+                # 9 parts (VISA): .../Device/{family}/{model}/{dev_id}/{leaf}
+                # 8 parts (Chromecast): .../Device/{type}/{dev_id}/{leaf}
+                # 7 parts (Printers, Dante, AppleTV, etc.): .../Device/{dev_id}/{leaf}
+                if len(parts) >= 9:
                     proto = parts[3]
                     family = parts[5]
                     model = parts[6]
                     dev_id = parts[7]
-                    leaf = parts[8] if len(parts) > 8 else ""
+                    leaf = parts[8]
+                elif len(parts) == 8:
+                    proto = parts[3]
+                    family = proto
+                    model = ""
+                    dev_id = parts[6]
+                    leaf = parts[7]
+                elif len(parts) == 7:
+                    proto = parts[3]
+                    family = proto
+                    model = ""
+                    dev_id = parts[5]
+                    leaf = parts[6]
+                else:
+                    return
 
-                    device_entry = mgr.instruments.get(dev_id)
-                    info = device_entry.as_dict() if device_entry else {
-                        "id": dev_id, "family": family, "model": model, "protocol": proto
-                    }
-                    if leaf == "resource":
-                        info["resource"] = payload.strip()
-                    elif leaf == "manufacturer":
-                        info["make"] = payload.strip()
-                    elif leaf == "serial":
-                        info["serial"] = payload.strip()
-                    elif leaf == "connected":
-                        info["status"] = "online" if payload.strip() == "1" else "offline"
-                    elif leaf == "Write":
-                        info["write_topic"] = topic
-                    elif leaf == "Read":
-                        info["read_topic"] = topic
+                if family.lower() in ("all_discovered", "alldiscovered", "all-discovered", "connectionmap"):
+                    return
+                if dev_id.lower() in {"event", "status", "lifecycle", "channels", "n-a", "state", "device", ""}:
+                    return
+                if dev_id.isdigit():
+                    return
+                if instrument_launcher.is_ignored_device(dev_id, proto):
+                    return
 
-                    mgr.on_device_discovered(info)
+                lookup_id = f"{model.lower()}-{dev_id.lower()}" if (dev_id.lower().startswith("dev") and model) else dev_id
+                device_entry = mgr.instruments.get(lookup_id) or mgr.instruments.get(dev_id)
+                info = device_entry.as_dict() if device_entry else {
+                    "id": lookup_id, "family": family, "model": model, "protocol": proto, "raw_dev": dev_id
+                }
+                if leaf in ("resource", "addresses", "address", "ip"):
+                    info["resource"] = payload.strip()
+                    info["ip"] = payload.strip()
+                elif leaf == "manufacturer":
+                    info["make"] = payload.strip()
+                elif leaf == "model":
+                    info["model"] = payload.strip()
+                elif leaf == "serial":
+                    info["serial"] = payload.strip()
+                elif leaf == "uuid":
+                    info["uuid"] = payload.strip()
+                elif leaf == "hostname":
+                    info["hostname"] = payload.strip()
+                elif leaf == "mac":
+                    info["mac"] = payload.strip()
+                elif leaf == "connected":
+                    info["status"] = "online" if payload.strip() == "1" else "offline"
+                elif leaf == "presence_topic":
+                    info["presence_topic"] = payload.strip()
+                elif leaf == "Write":
+                    info["write_topic"] = topic
+                elif leaf == "Read":
+                    info["read_topic"] = topic
+
+                # ONLY AN ANNOUNCING LEAF MAY CREATE. Under Device/ the
+                # depth is not fixed (the grammar's tail is a wildcard), so
+                # parts[7] is a device id in the VISA shape and a LEAF in
+                # every other — which is how one Chromecast became seven
+                # containers. See DEVICE_ANNOUNCING_LEAVES.
+                mgr.on_device_discovered(
+                    info,
+                    allow_create=leaf in instrument_launcher.DEVICE_ANNOUNCING_LEAVES,
+                )
                 return
-
-            # 3. Live table discovery: APK.audio/System/Gui/Discovered/<category>
-            if topic.startswith("APK.audio/System/Gui/Discovered/"):
-                try:
-                    rows = json.loads(payload) if payload else []
-                    if isinstance(rows, list):
-                        for row in rows:
-                            if isinstance(row, dict):
-                                mgr.on_device_discovered(row)
-                except Exception:
-                    pass
         except Exception:
             pass
 
@@ -966,6 +1019,17 @@ class StatusRoutes(BaseHTTPRequestHandler):
                  "nowhere; add /<id> for one of them"},
         {"method": "GET", "path": "/api",
          "what": "this table"},
+        {"method": "GET", "path": "/plugins",
+         "what": "every plugin container's own description of itself — config, "
+                 "broker, agents, liveness, topics. Read off the bus, not polled"},
+        {"method": "GET", "path": "/plugins/<token>",
+         "what": "one plugin in full, exactly as it described itself"},
+        {"method": "GET", "path": "/plugins/<token>/<section>",
+         "what": "one block of that description: config, broker, process, "
+                 "liveness, build, topics, presence, selftest"},
+        {"method": "POST", "path": "/plugins/<token>/refresh",
+         "what": "ask that plugin to describe itself again now. The description "
+                 "is retained, so this is only for a plugin whose state moved"},
         {"method": "GET", "path": "/instruments",
          "what": "discovered instruments and their dedicated docker containers in POD:APK_THICK"},
         {"method": "GET", "path": "/instruments/<id>",
@@ -1047,6 +1111,114 @@ class StatusRoutes(BaseHTTPRequestHandler):
             return self.reply(200, module)
         return self.reply_html(200, protocol_pages.detail(document, module))
 
+    # ── THE PLUGIN API GATEWAY ────────────────────────────────────────────────
+    #
+    # ONE HTTP DOOR ONTO TWENTY-SIX PLUGINS, and it polls none of them. Each
+    # plugin publishes its whole self-description RETAINED at
+    # `APK.audio/System/Protocols/<token>/incoming/api` (apk-plugin-runner's
+    # api.rs); BusWatch is already subscribed to `APK.audio/System/Protocols/#`
+    # and keeps every payload, so this reads a dict it already has.
+    #
+    # WHY NOT A PORT PER PLUGIN. The plugin containers are `network_mode: host`,
+    # `read_only: true`, `cap_drop: [ALL]`. Twenty-six listeners on the host
+    # would be twenty-six port assignments to keep in step with endpoints.sh,
+    # and a plugin that could not bind would be a plugin with no API at all —
+    # whereas a plugin that cannot reach the broker has no API and no anything
+    # else either, so the bus adds no new way to fail.
+    #
+    # A STALE DOCUMENT IS SHOWN AND SAID TO BE STALE, never hidden: retained
+    # means the description of a plugin that died is still on the bus, and
+    # "what it last said about itself" is exactly what an operator asks about a
+    # container that has gone quiet. `live` comes off the same grain's
+    # `departed` flag that the census uses.
+    # ⚠️ THE CONTRACT IS contracts/{rust,python}, AND IT IS NOT IMPORTED HERE.
+    #    `apkaudio_contracts` is copied into the image but never put on this
+    #    process's sys.path, and an import added to the supervisor that resolves
+    #    on the bench and not in the container takes the NODE down, not just
+    #    this route. So the three parts are spelled once, here, and every use
+    #    below is built from them — the same practice the Rescan publish in
+    #    do_POST already follows. If baremetal_io's leaves move, these move.
+    PLUGIN_ROOT = "APK.audio/System/Protocols/"
+    PLUGIN_API_SUFFIX = "/incoming/api"            # baremetal_io::LEAF_API, retained
+    PLUGIN_API_GET_SUFFIX = "/outgoing/api_get"    # baremetal_io::LEAF_API_GET, NOT retained
+
+    def plugin_documents(self) -> dict:
+        """{token: document} for every plugin that has described itself.
+
+        Raises nothing. The caller checks `plugin_bus()` FIRST for the
+        unreachable case — see the 503 in `plugins()`.
+        """
+        watch = self.plugin_bus()
+        if watch is None:
+            return {}
+        found = {}
+        for topic, payload in watch.protocol_topics().items():
+            if not topic.startswith(self.PLUGIN_ROOT) or not topic.endswith(self.PLUGIN_API_SUFFIX):
+                continue
+            token = topic[len(self.PLUGIN_ROOT):-len(self.PLUGIN_API_SUFFIX)]
+            try:
+                found[token] = json.loads(payload)
+            except (ValueError, TypeError):
+                # A payload that is not JSON is a plugin that published
+                # something else to this leaf. Said, not swallowed — silence
+                # here would read as "that plugin has no API".
+                found[token] = {"token": token, "error": "payload is not JSON",
+                                "raw": payload[:400]}
+        return found
+
+    def plugin_bus(self):
+        """The BusWatch these documents are read out of, or None."""
+        return self.plane.watch if self.plane else None
+
+    def plugins(self, rest: str):
+        """`/plugins`, `/plugins/<token>` and `/plugins/<token>/<section>`."""
+        # 503 AND NOT AN EMPTY LIST. "I cannot reach the bus" and "the bus has
+        # no plugins on it" are different news and must not render the same: an
+        # empty 200 here would draw a bench with no plugins on a node whose
+        # broker had simply gone, and the operator would go looking for the
+        # plugins instead of for the broker.
+        if self.plugin_bus() is None:
+            return self.reply(503, {
+                "error": "no bus connection",
+                "message": "plugin descriptions are read from retained MQTT topics; "
+                           "this node cannot reach its broker, so it cannot say "
+                           "whether any plugin is there",
+                "source": self.PLUGIN_ROOT + "+" + self.PLUGIN_API_SUFFIX,
+            })
+        documents = self.plugin_documents()
+        parts = [segment for segment in rest.split("/") if segment]
+
+        if not parts:
+            return self.reply(200, {
+                "count": len(documents),
+                "source": "APK.audio/System/Protocols/+/incoming/api (retained)",
+                "tokens": sorted(documents),
+                "plugins": [documents[token] for token in sorted(documents)],
+            })
+
+        # Case-insensitive for the same reason `protocols` is: the token in a
+        # URL is typed by a person.
+        wanted = parts[0].lower()
+        token = next((k for k in documents if k.lower() == wanted), None)
+        if token is None:
+            return self.reply(404, {"error": "no such plugin", "token": parts[0],
+                                    "known": sorted(documents),
+                                    "hint": "a plugin appears here once it has published "
+                                            "incoming/api; a container that never started "
+                                            "never did"})
+        document = documents[token]
+        if len(parts) == 1:
+            return self.reply(200, document)
+
+        section = parts[1]
+        if section not in document:
+            return self.reply(404, {"error": "no such section", "token": token,
+                                    "section": section, "known": sorted(document)})
+        value = document[section]
+        # A section that is not itself an object would not be legal JSON at the
+        # top level in older readers, so it is wrapped rather than returned bare.
+        return self.reply(200, value if isinstance(value, dict) else {section: value})
+
     def do_GET(self):
         path = self.path.split("?", 1)[0]
         if path in ("/", "/status"):
@@ -1076,6 +1248,10 @@ class StatusRoutes(BaseHTTPRequestHandler):
             path = path[: -len(".json")]
         if path == "/protocols":
             return self.protocols("", as_json)
+        if path == "/plugins":
+            return self.plugins("")
+        if path.startswith("/plugins/"):
+            return self.plugins(path[len("/plugins/"):])
         if path == "/instruments":
             return self.reply(200, self.supervisor.instrument_manager.report())
         if path.startswith("/instruments/"):
@@ -1095,6 +1271,28 @@ class StatusRoutes(BaseHTTPRequestHandler):
         parts = [segment for segment in self.path.split("/") if segment]
         if not parts:
             return self.reply(404, {"error": "no such path", "path": self.path})
+
+        # ASK ONE PLUGIN TO DESCRIBE ITSELF AGAIN. `api_get` is a GESTURE in the
+        # contract — published NOT retained — for the reason selftest_run is:
+        # a retained press replays on every broker reconnect, and twenty-six
+        # plugins re-describing themselves at once is a publish storm.
+        # 202, not 200: the plugin answers on the bus in its own time, and the
+        # answer is read back through GET /plugins/<token>.
+        if parts[0] == "plugins" and len(parts) == 3 and parts[2] == "refresh":
+            watch = StatusRoutes.plane.watch if StatusRoutes.plane else None
+            if watch is None:
+                return self.reply(503, {"error": "no bus connection",
+                                        "message": "the node cannot reach the broker, "
+                                                   "so it cannot ask the plugin anything"})
+            documents = self.plugin_documents()
+            wanted = parts[1].lower()
+            token = next((k for k in documents if k.lower() == wanted), None)
+            if token is None:
+                return self.reply(404, {"error": "no such plugin", "token": parts[1],
+                                        "known": sorted(documents)})
+            topic = self.PLUGIN_ROOT + token + self.PLUGIN_API_GET_SUFFIX
+            watch.publish(topic, "1", retain=False)
+            return self.reply(202, {"accepted": "refresh", "token": token, "topic": topic})
 
         if parts[0] == "instruments":
             if len(parts) == 2 and parts[1] == "discover":

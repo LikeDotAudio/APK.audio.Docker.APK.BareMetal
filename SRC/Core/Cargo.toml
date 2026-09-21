@@ -26,10 +26,10 @@ path = "CORE:engine:RUST/lib.rs"
 
 [dependencies]
 apkaudio-contracts = { path = "../contracts/rust" }
-# The importers are a softapp and live under APK:Softapps/ (PLAN-603.01).
+# The importers are a softapp and live under Softapps/ (PLAN-603.01).
 # lib.rs re-exports this crate as `data_migration` so oaRustCore::data_migration::…
 # still resolves for orchestrator/src/services/visa.rs.
-apkaudio-data-migration = { path = "../../../../POD:APK_THIN/APK:Softapps/MANAGEMENT_AND_UTILITIES/DataMigration" }
+apkaudio-data-migration = { path = "../../../../POD:THIN/Softapps/MANAGEMENT_AND_UTILITIES/DataMigration" }
 pyo3 = { version = "0.21.2", features = ["extension-module"] }
 numpy = "0.21.0"
 serde = { version = "1.0", features = ["derive"] }
@@ -66,15 +66,15 @@ rumqttc = "0.24"
 
 # Protocol crates now own their pyo3 submodules (oa_*_rs). oaRustCore pulls them
 # in with the `python` feature and re-registers them in its #[pymodule] (lib.rs).
-apkaudio-aes70 = { path = "../../../APK:plugin/APK:plugin:AES70/SRC", features = ["python"] }
-apkaudio-ember = { path = "../../../APK:LIBRARY/APK:lib:EMBER/SRC", features = ["python"] }
-apkaudio-midi = { path = "../../../APK:plugin/APK:plugin:MIDI/SRC", features = ["python"] }
-apkaudio-mqtt = { path = "../../../APK:LIBRARY/APK:lib:MQTT/SRC", features = ["python"] }
-apkaudio-osc = { path = "../../../APK:plugin/APK:plugin:OSC/SRC", features = ["python"] }
-apkaudio-ptp = { path = "../../../APK:plugin/APK:plugin:PTP/SRC", features = ["python"] }
-apkaudio-snmp = { path = "../../../APK:LIBRARY/APK:lib:SNMP/SRC", features = ["python"] }
-apkaudio-smpte2138 = { path = "../../../APK:LIBRARY/APK:lib:SMPTE2138/SRC", features = ["python"] }
-apkaudio-visa = { path = "../../../APK:plugin/APK:plugin:VISA/SRC", features = ["python"] }
+apkaudio-aes70 = { path = "../../../plugin/plugin:AES70/SRC", features = ["python"] }
+apkaudio-ember = { path = "../../../LIBRARY/lib:EMBER/SRC", features = ["python"] }
+apkaudio-midi = { path = "../../../plugin/plugin:MIDI/SRC", features = ["python"] }
+apkaudio-mqtt = { path = "../../../LIBRARY/lib:MQTT/SRC", features = ["python"] }
+apkaudio-osc = { path = "../../../plugin/plugin:OSC/SRC", features = ["python"] }
+apkaudio-ptp = { path = "../../../plugin/plugin:PTP/SRC", features = ["python"] }
+apkaudio-snmp = { path = "../../../LIBRARY/lib:SNMP/SRC", features = ["python"] }
+apkaudio-smpte2138 = { path = "../../../LIBRARY/lib:SMPTE2138/SRC", features = ["python"] }
+apkaudio-visa = { path = "../../../plugin/plugin:VISA/SRC", features = ["python"] }
 
 [build-dependencies]
 prost-build = "0.12"

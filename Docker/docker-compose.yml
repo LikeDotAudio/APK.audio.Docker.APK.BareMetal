@@ -44,7 +44,7 @@ services:
       # resolved under it, which is the `lstat .../APK:PODS/APK:PODS` every
       # mount of this stack failed on.
       context: "../../../.."                                # repo root — the app IS the root
-      dockerfile: "APK:PODS/POD:APK_THICK/APK:BareMetal/Docker/Dockerfile"  # relative to context, i.e. repo-root-relative
+      dockerfile: "PODS/POD:THICK/BareMetal/Docker/Dockerfile"  # relative to context, i.e. repo-root-relative
       # WHAT THE IMAGE WILL SAY IT WAS BUILT FROM. Nothing here is bind-mounted
       # (a bind whose source crosses APK:PODS cannot be created at all), so
       # the image IS the deployment and the only honest way to know whether the

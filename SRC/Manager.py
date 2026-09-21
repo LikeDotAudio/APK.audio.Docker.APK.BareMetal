@@ -179,31 +179,70 @@ def run_discover(args) -> int:
             if topic.startswith("APK.audio/Discovery/"):
                 parts = topic.split("/")
                 if len(parts) >= 4:
+                    proto, dev_id = parts[2], parts[3]
+                    if proto.startswith("_") or dev_id.startswith("_") or proto.lower() in {"engine", "lifecycle", "events"}:
+                        return
+                    if dev_id.lower() in {"event", "status", "lifecycle", "channels", "n-a", "state", "device", ""} or dev_id.isdigit():
+                        return
+                    if instrument_launcher.is_ignored_device(dev_id, proto):
+                        return
                     data = json.loads(payload) if payload else {}
                     if isinstance(data, dict):
-                        data.setdefault("id", parts[3])
-                        data.setdefault("protocol", parts[2])
+                        data.setdefault("id", dev_id)
+                        data.setdefault("protocol", proto)
+                        # See agent_supervision.py: the presence topic is
+                        # how an identified device is matched to the
+                        # Discovery message that first saw it.
+                        data.setdefault("presence_topic", topic)
                         inst = mgr.on_device_discovered(data)
-                        discovered_now.append(inst)
+                        if inst is not None:
+                            discovered_now.append(inst)
             elif "/Device/" in topic and topic.startswith("APK.audio/System/Protocols/"):
                 parts = topic.split("/")
-                if len(parts) >= 8:
-                    proto, family, model, dev_id = parts[3], parts[5], parts[6], parts[7]
-                    leaf = parts[8] if len(parts) > 8 else ""
-                    info = {"id": dev_id, "family": family, "model": model, "protocol": proto}
-                    if leaf == "resource":
-                        info["resource"] = payload.strip()
-                    elif leaf == "connected":
-                        info["status"] = "online" if payload.strip() == "1" else "offline"
-                    inst = mgr.on_device_discovered(info)
+                if len(parts) >= 9:
+                    proto, family, model, dev_id, leaf = parts[3], parts[5], parts[6], parts[7], parts[8]
+                elif len(parts) == 8:
+                    proto, family, model, dev_id, leaf = parts[3], parts[3], "", parts[6], parts[7]
+                elif len(parts) == 7:
+                    proto, family, model, dev_id, leaf = parts[3], parts[3], "", parts[5], parts[6]
+                else:
+                    return
+
+                if family.lower() in ("all_discovered", "alldiscovered", "all-discovered", "connectionmap"):
+                    return
+                if dev_id.lower() in {"event", "status", "lifecycle", "channels", "n-a", "state", "device", ""} or dev_id.isdigit():
+                    return
+                if instrument_launcher.is_ignored_device(dev_id, proto):
+                    return
+
+                lookup_id = f"{model.lower()}-{dev_id.lower()}" if (dev_id.lower().startswith("dev") and model) else dev_id
+                info = {"id": lookup_id, "family": family, "model": model, "protocol": proto, "raw_dev": dev_id}
+                if leaf in ("resource", "addresses", "address", "ip"):
+                    info["resource"] = payload.strip()
+                    info["ip"] = payload.strip()
+                elif leaf == "manufacturer":
+                    info["make"] = payload.strip()
+                elif leaf == "model":
+                    info["model"] = payload.strip()
+                elif leaf == "serial":
+                    info["serial"] = payload.strip()
+                elif leaf == "uuid":
+                    info["uuid"] = payload.strip()
+                elif leaf == "hostname":
+                    info["hostname"] = payload.strip()
+                elif leaf == "mac":
+                    info["mac"] = payload.strip()
+                elif leaf == "presence_topic":
+                    info["presence_topic"] = payload.strip()
+                elif leaf == "connected":
+                    info["status"] = "online" if payload.strip() == "1" else "offline"
+
+                inst = mgr.on_device_discovered(
+                    info,
+                    allow_create=leaf in instrument_launcher.DEVICE_ANNOUNCING_LEAVES,
+                )
+                if inst is not None:
                     discovered_now.append(inst)
-            elif topic.startswith("APK.audio/System/Gui/Discovered/"):
-                rows = json.loads(payload) if payload else []
-                if isinstance(rows, list):
-                    for r in rows:
-                        if isinstance(r, dict):
-                            inst = mgr.on_device_discovered(r)
-                            discovered_now.append(inst)
         except Exception:
             pass
 
@@ -213,7 +252,6 @@ def run_discover(args) -> int:
         client.connect(args.host, args.port, keepalive=10)
         client.subscribe("APK.audio/Discovery/#", qos=0)
         client.subscribe("APK.audio/System/Protocols/+/Device/#", qos=0)
-        client.subscribe("APK.audio/System/Gui/Discovered/#", qos=0)
         client.loop_start()
 
         if getattr(args, "rescan", False):
