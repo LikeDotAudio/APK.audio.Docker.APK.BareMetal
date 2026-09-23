@@ -492,6 +492,54 @@ class TestInstrumentPodManager(unittest.TestCase):
         self.mgr.docker.remove_container.assert_not_called()
 
 
+class TestDeviceIdentity(unittest.TestCase):
+    """The D2 rule, as this launcher actually resolves it.
+
+    The launcher stamps APK_INSTRUMENT_DEVICE_ID into every instrument
+    container, so a drift here mints a second bus row for a live instrument —
+    the duplicate-34401A bug. Pinned against the same golden vectors the
+    TypeScript and Rust twins use.
+    """
+
+    def _vectors(self):
+        for parent in Path(__file__).resolve().parents:
+            candidate = parent / "contracts" / "vectors" / "identity.json"
+            if candidate.is_file():
+                return json.loads(candidate.read_text())
+        self.skipTest("contracts/vectors/identity.json not in this tree")
+
+    def test_launcher_ids_match_d2(self):
+        for case in self._vectors()["deviceId"]:
+            given = case["input"]
+            self.assertEqual(
+                instrument_launcher.device_id_for(
+                    given.get("protocol"),
+                    given.get("serial"),
+                    given.get("address"),
+                    given.get("make"),
+                    given.get("model"),
+                ),
+                case["deviceId"],
+                case["why"],
+            )
+
+    def test_identity_is_the_serial_not_the_container_name(self):
+        """One 33220A: named visa-33220a-my44044028, identified visa:MY44044028."""
+        device_id = instrument_launcher.device_id_for(
+            "visa",
+            "MY44044028",
+            "TCPIP0::44.44.44.33::5025::SOCKET",
+            "Agilent Technologies",
+            "33220A",
+        )
+        self.assertEqual(device_id, "visa:MY44044028")
+        self.assertNotIn("33220a", device_id)
+        # And a box with no serial still gets one stable id, not an invented one.
+        self.assertEqual(
+            instrument_launcher.device_id_for("visa", "", "TCPIP0::44.44.44.222::INSTR"),
+            "visa:TCPIP0::44.44.44.222::INSTR",
+        )
+
 if __name__ == "__main__":
     unittest.main()
 

@@ -42,6 +42,18 @@ logging.basicConfig(
 logger = logging.getLogger("instrument_worker")
 
 INSTRUMENT_ID = os.environ.get("APK_INSTRUMENT_ID", "device")
+# THE BUS IDENTITY, which is not the container name.
+#
+# This worker used to publish its presence at `Discovery/visa/{INSTRUMENT_ID}`,
+# and INSTRUMENT_ID is the launcher's container id — `{model}-{serial}`,
+# lowercased. The VISA hunter publishes the same instrument at the D2 id
+# (`visa:{serial}`), so one 33220A held two rows that nothing could reconcile.
+# The launcher now derives the id from the contract and passes it in; there is
+# deliberately NO local fallback that guesses, because a guess here is how the
+# duplicate came back. Without it this worker keeps its data topics and simply
+# does not claim presence, which the hunter is already publishing correctly.
+DEVICE_ID = os.environ.get("APK_INSTRUMENT_DEVICE_ID", "").strip()
+PRESENCE_TOPIC = f"APK.audio/Discovery/visa/{DEVICE_ID}" if DEVICE_ID else ""
 FAMILY = os.environ.get("APK_INSTRUMENT_FAMILY", "Instrument")
 MODEL = os.environ.get("APK_INSTRUMENT_MODEL", "Generic")
 MAKE = os.environ.get("APK_INSTRUMENT_MAKE", "")
@@ -61,6 +73,23 @@ HEARTBEAT_INTERVAL = 10.0
 
 def now_iso() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+
+def presence_document(online: bool) -> str:
+    """A DiscoveryPresence body: the three keys, and nothing else.
+
+    PLAN-3318.01, twin of contracts/*/discovery_presence.*. A reader takes the
+    device to be up when `lastOnline` is later than `lastOffline`; any fourth
+    key makes `parse_presence` return None and the document unreadable.
+    """
+    now = now_iso()
+    return json.dumps(
+        {
+            "lastOnline": now if online else None,
+            "lastOffline": None if online else now,
+            "lastDiscovered": now,
+        }
+    )
 
 
 class InstrumentWorker:
@@ -165,7 +194,6 @@ class InstrumentWorker:
         if not self.client or not MQTT_AVAILABLE:
             return
 
-        presence_topic = f"APK.audio/Discovery/visa/{INSTRUMENT_ID}"
         prefix = WRITE_TOPIC.rsplit("/Write", 1)[0]
         reachable_topic = f"{prefix}/reachable"
 
@@ -173,9 +201,16 @@ class InstrumentWorker:
         cad_dir = os.environ.get("APK_INSTRUMENT_CAD_DIR", "")
         komand_dir = os.environ.get("APK_INSTRUMENT_KOMAND_DIR", "")
 
-        doc = {
+        # The container's own account of itself. It used to be published ON the
+        # presence topic, where it was not merely extra but harmful: a
+        # DiscoveryPresence document is a STATUS and nothing else, and
+        # `parse_presence` discards "a body carrying any key beyond the three" —
+        # so every conforming reader threw this away and then could not say
+        # whether the instrument was up. It belongs beside the data topics.
+        record = {
             "schemaVersion": 1,
-            "deviceId": INSTRUMENT_ID,
+            "deviceId": DEVICE_ID or INSTRUMENT_ID,
+            "containerId": INSTRUMENT_ID,
             "status": status,
             "class": FAMILY,
             "model": MODEL,
@@ -191,8 +226,15 @@ class InstrumentWorker:
         }
 
         try:
-            self.client.publish(presence_topic, json.dumps(doc), qos=1, retain=True)
+            self.client.publish(f"{prefix}/record", json.dumps(record), qos=1, retain=True)
             self.client.publish(reachable_topic, "1" if status == "online" else "0", qos=1, retain=True)
+            if PRESENCE_TOPIC:
+                self.client.publish(
+                    PRESENCE_TOPIC,
+                    presence_document(status == "online"),
+                    qos=1,
+                    retain=True,
+                )
         except Exception as exc:
             logger.debug("Presence publish error: %s", exc)
 
@@ -210,18 +252,18 @@ class InstrumentWorker:
         client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2) if hasattr(mqtt, "CallbackAPIVersion") else mqtt.Client()
         self.client = client
 
-        # Set LWT
-        presence_topic = f"APK.audio/Discovery/visa/{INSTRUMENT_ID}"
-        lwt_payload = json.dumps({
-            "schemaVersion": 1,
-            "deviceId": INSTRUMENT_ID,
-            "status": "offline",
-            "class": FAMILY,
-            "model": MODEL,
-            "resource": RESOURCE,
-            "updatedAt": now_iso(),
-        })
-        client.will_set(presence_topic, lwt_payload, qos=1, retain=True)
+        # Set LWT — the three keys, on the contract topic, so a container that
+        # dies says the instrument went offline in a body a reader can parse.
+        if PRESENCE_TOPIC:
+            client.will_set(
+                PRESENCE_TOPIC, presence_document(False), qos=1, retain=True
+            )
+        else:
+            logger.warning(
+                "APK_INSTRUMENT_DEVICE_ID unset - not claiming presence for %s; "
+                "the VISA hunter owns that topic",
+                INSTRUMENT_ID,
+            )
 
         client.on_connect = self.on_mqtt_connect
         client.on_message = self.on_mqtt_message

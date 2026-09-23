@@ -123,6 +123,84 @@ try:
     }))
 except Exception as e:
     err_str = str(e)
+    if 'TCPIP' in resource and 'INSTR' in resource:
+        try:
+            import re, socket, struct
+            m = re.search(r'TCPIP[0-9]*::([0-9.]+)::', resource)
+            if m:
+                target_ip = m.group(1)
+                sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+                sock.settimeout(0.6)
+                req = struct.pack('>LLLLLLLLLLLLLL',
+                    0x12345678, 0, 2, 100000, 2, 3, 0, 0, 0, 0,
+                    395183, 1, 6, 0
+                )
+                vxi_port = None
+                try:
+                    sock.sendto(req, (target_ip, 111))
+                    data, _ = sock.recvfrom(512)
+                    p = struct.unpack('>L', data[-4:])[0]
+                    if p > 0: vxi_port = p
+                except Exception:
+                    pass
+                finally:
+                    sock.close()
+
+                if not vxi_port:
+                    vxi_port = 1024
+
+                tcp = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+                tcp.settimeout(1.5)
+                tcp.connect((target_ip, vxi_port))
+
+                def rpc_call(body):
+                    hdr = struct.pack('>L', 0x80000000 | len(body))
+                    tcp.sendall(hdr + body)
+                    hdr_r = tcp.recv(4)
+                    if len(hdr_r) < 4: return None
+                    rlen = struct.unpack('>L', hdr_r)[0] & 0x7FFFFFFF
+                    res = b''
+                    while len(res) < rlen:
+                        chunk = tcp.recv(rlen - len(res))
+                        if not chunk: break
+                        res += chunk
+                    return res
+
+                cl = struct.pack('>LLLLLLLLLL', 1, 0, 2, 395183, 1, 10, 0, 0, 0, 0)
+                cl += struct.pack('>LLLL', 0, 0, 2000, 5) + b'inst0\0\0\0'
+                r_cl = rpc_call(cl)
+                if r_cl and len(r_cl) >= 32:
+                    vlen = struct.unpack('>L', r_cl[16:20])[0]
+                    base = 20 + ((vlen + 3) // 4) * 4
+                    link_id = struct.unpack('>l', r_cl[base+8:base+12])[0]
+                    dw = struct.pack('>LLLLLLLLLL', 2, 0, 2, 395183, 1, 11, 0, 0, 0, 0)
+                    dw += struct.pack('>lLLLL', link_id, 2000, 2000, 8, 6) + b'*IDN?\n\0\0'
+                    rpc_call(dw)
+                    dr = struct.pack('>LLLLLLLLLL', 3, 0, 2, 395183, 1, 12, 0, 0, 0, 0)
+                    dr += struct.pack('>lLLLLl', link_id, 1024, 2000, 2000, 0, 10)
+                    r_dr = rpc_call(dr)
+                    dl = struct.pack('>LLLLLLLLLLl', 4, 0, 2, 395183, 1, 23, 0, 0, 0, 0, link_id)
+                    rpc_call(dl)
+                    tcp.close()
+
+                    if r_dr and len(r_dr) >= 32:
+                        vlen2 = struct.unpack('>L', r_dr[16:20])[0]
+                        base2 = 20 + ((vlen2 + 3) // 4) * 4
+                        dlen = struct.unpack('>L', r_dr[base2+12:base2+16])[0]
+                        raw_str = r_dr[base2+16:base2+16+dlen].decode('utf-8', errors='ignore').strip()
+                        if raw_str:
+                            parts = [p.strip() for p in raw_str.split(',')]
+                            print(json.dumps({
+                                "manufacturer": parts[0] if len(parts) > 0 else 'Unknown',
+                                "model": parts[1] if len(parts) > 1 else 'Unknown',
+                                "serial": parts[2] if len(parts) > 2 else '',
+                                "firmware": parts[3] if len(parts) > 3 else '',
+                                "raw_idn": raw_str
+                            }))
+                            sys.exit(0)
+        except Exception:
+            pass
+
     if 'error creating link: 3' in err_str or 'VI_ERROR_IO' in err_str:
         try:
             import re, socket

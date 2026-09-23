@@ -20,10 +20,12 @@ import http.client
 import json
 import logging
 import os
+import pathlib
 import re
 import shutil
 import socket
 import subprocess
+import sys
 import threading
 import time
 import urllib.parse
@@ -528,6 +530,51 @@ class DockerEngineClient:
             except Exception:
                 pass
         return False
+
+
+# ── Device identity (guidelines D2) ──────────────────────────────────────────
+#
+# THE ID IS NOT THE CONTAINER NAME. `visa-33210a-my48000299` is a good name for
+# a container — it reads, it sorts, and Docker will take it. The bus identity is
+# `visa:MY48000299`, because the serial is the one thing that makes an
+# instrument one of one and two agents deriving different ids for one box is the
+# duplicate-34401A bug the contract exists to prevent.
+#
+# Reached from `contracts/python` when the tree is there; the fallback below is
+# a vendored copy of the same rule, pinned by `test_launcher_ids_match_d2`
+# against the same golden vectors the TS and Rust twins use, so a divergence
+# fails a test rather than quietly minting a second row for a live instrument.
+def _load_device_id_for():
+    here = pathlib.Path(__file__).resolve()
+    for parent in here.parents:
+        candidate = parent / "contracts" / "python"
+        if (candidate / "apkaudio_contracts" / "identity.py").is_file():
+            if str(candidate) not in sys.path:
+                sys.path.insert(0, str(candidate))
+            try:
+                from apkaudio_contracts.identity import device_id_for as contract_rule
+                return contract_rule
+            except ImportError:
+                break
+
+    def vendored_rule(protocol, serial=None, address=None, make=None, model=None):
+        def sanitize(value):
+            return "".join(
+                c if (c.isascii() and c.isalnum()) or c in "._:-" else "-" for c in value
+            )
+
+        for candidate in (serial, address):
+            if candidate is not None and candidate.strip():
+                return f"{protocol}:{sanitize(candidate.strip())}"
+        digest = 0xCBF29CE484222325
+        for byte in f"{make or ''}|{model or ''}|{address or ''}".encode("utf-8"):
+            digest = ((digest ^ byte) * 0x100000001B3) & 0xFFFFFFFFFFFFFFFF
+        return f"{protocol}:{digest:016x}"
+
+    return vendored_rule
+
+
+device_id_for = _load_device_id_for()
 
 
 @dataclasses.dataclass
@@ -1098,6 +1145,20 @@ class InstrumentPodManager:
             "APK_POD": POD_NAME,
             "APK_ROLE": "instrument",
             "APK_INSTRUMENT_ID": inst.device_id,
+            # The BUS identity, derived by the D2 contract rather than by the
+            # container name. The worker used to publish its presence under
+            # APK_INSTRUMENT_ID (`{model}-{serial}`), which is the container's
+            # name and not the instrument's id — so the same box appeared once
+            # under that spelling and again under `visa:{serial}` where the VISA
+            # hunter had already filed it.
+            "APK_INSTRUMENT_DEVICE_ID": device_id_for(
+                inst.protocol or "visa",
+                inst.serial,
+                inst.resource or found_ip,
+                inst.make,
+                inst.model,
+            ),
+            "APK_INSTRUMENT_SERIAL": inst.serial,
             "APK_INSTRUMENT_FAMILY": inst.family,
             "APK_INSTRUMENT_MODEL": inst.model,
             "APK_INSTRUMENT_MAKE": inst.make,
