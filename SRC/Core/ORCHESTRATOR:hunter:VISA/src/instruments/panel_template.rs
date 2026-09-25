@@ -303,10 +303,19 @@ pub(crate) fn bind_control(node: &mut Value, base: &str) -> usize {
     bound
 }
 
+/// Does this prefix carry the device as one retained JSON object rather than a
+/// leaf per field? Only VISA so far; every other agent still publishes leaves.
+fn is_device_object(base: &str) -> bool {
+    base.contains("/Protocols/visa/Device/")
+}
+
 /// Point a readout at a field the discovery agent already publishes.
 ///
 /// `"device_state": "status"` becomes `topic: "<device prefix>/status"` — the
-/// very topic the browse agent retained when it found the device. Nothing new
+/// very topic the browse agent retained when it found the device. A VISA device
+/// is instead ONE retained JSON object at its prefix, so there it becomes
+/// `topic: "<device prefix>", field: "status"` and the widget reads that key
+/// (see `window.oaFieldOf` in comMQTT/MqttProvider.jsx). Nothing new
 /// has to be published for a console to show what a device IS: its name, model,
 /// address and online state are already on the bus, retained, and a panel that
 /// re-derived them from a snapshot would only be able to go stale.
@@ -318,9 +327,20 @@ pub(crate) fn bind_state(node: &mut Value, base: &str) -> usize {
     let mut bound = 0;
     match node {
         Value::Object(map) => {
-            if let Some(Value::String(field)) = map.get("device_state") {
-                let topic = format!("{base}/{field}");
-                map.insert("topic".to_string(), Value::String(topic));
+            if let Some(Value::String(field)) = map.get("device_state").cloned() {
+                if is_device_object(base) {
+                    map.insert("topic".to_string(), Value::String(base.to_string()));
+                    map.insert("field".to_string(), Value::String(field));
+                } else {
+                    map.insert("topic".to_string(), Value::String(format!("{base}/{field}")));
+                }
+                bound += 1;
+            }
+            // `"device_doc": true` — the device IS one JSON document at its
+            // prefix (avb, sap), with no leaf per field to point at, so the
+            // widget reads the prefix itself.
+            if map.get("device_doc") == Some(&Value::Bool(true)) {
+                map.insert("topic".to_string(), Value::String(base.to_string()));
                 bound += 1;
             }
             for (_, v) in map.iter_mut() {

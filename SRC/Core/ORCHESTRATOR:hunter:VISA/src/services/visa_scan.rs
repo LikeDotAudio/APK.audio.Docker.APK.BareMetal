@@ -23,7 +23,6 @@ use std::path::PathBuf;
 
 use super::visa::{harvest_retained_devices, probe_idn_by_host, scan_log,
                   set_scan_state, spawn_visa_heartbeat, spawn_visa_write_daemon};
-use crate::visa_constants::DEVICE_TOPIC_KEYS;
 use crate::{discovered, instruments};
 
 /// How long an instrument may go unsighted before its presence says offline.
@@ -233,14 +232,7 @@ pub(crate) fn spawn(root: PathBuf, mqtt_host: String, mqtt_port: u16, no_scan: b
                 topic_to_resource.lock().unwrap().keys().cloned().collect();
             if !old_prefixes.is_empty() {
                 for prefix in &old_prefixes {
-                    for key in DEVICE_TOPIC_KEYS {
-                        let _ = mqtt_client.publish(
-                            format!("{}/{}", prefix, key),
-                            rumqttc::QoS::AtLeastOnce,
-                            true,
-                            Vec::<u8>::new(), // empty retained payload = delete
-                        );
-                    }
+                    super::visa::wipe_device(&mqtt_client, prefix);
                 }
                 println!("   🧹 [VISA AGENT] cleared retained topics for {} previous device(s)", old_prefixes.len());
             }
@@ -373,15 +365,8 @@ pub(crate) fn spawn(root: PathBuf, mqtt_host: String, mqtt_port: u16, no_scan: b
                         }
                         merged.insert("connected".to_string(), serde_json::Value::Number((if is_online { 1 } else { 0 }).into()));
                         
-                        for (k, v) in &merged {
-                            let value = match v {
-                                serde_json::Value::String(s) => s.clone(),
-                                serde_json::Value::Number(n) => n.to_string(),
-                                _ => v.to_string(),
-                            };
-                            let _ = mqtt_client.publish(format!("{}/{}", topic_prefix, k), rumqttc::QoS::AtLeastOnce, true, value.into_bytes());
-                        }
-                        
+                        // Published below as ONE document, once presence has
+                        // named the device — see apkaudio_visa::device_doc.
                         // The same instrument as a DeviceRecord.
                         //
                         // IDENTITY IS THE SERIAL WHEN THE SERIAL IS REAL, and
@@ -424,10 +409,19 @@ pub(crate) fn spawn(root: PathBuf, mqtt_host: String, mqtt_port: u16, no_scan: b
                             // this bench's GPIB gateway answers three of four
                             // on one scan and four on the next — stays online
                             // until PRESENCE_INACTIVE_AFTER says otherwise.
+                            // The link to the presence document rides INSIDE
+                            // the device document, so `None`: a separate
+                            // `…/presence_topic` leaf is what outlived every
+                            // other field of a wiped device.
                             if is_online {
-                                apk_plugin_runner::presence::seen(&sighting, Some(&topic_prefix));
+                                apk_plugin_runner::presence::seen(&sighting, None);
+                                if let Ok(presence) = sighting.topic() {
+                                    merged.insert("presence_topic".to_string(), serde_json::Value::String(presence));
+                                }
                             }
                         }
+                        let _ = mqtt_client.publish(topic_prefix.clone(), rumqttc::QoS::AtLeastOnce, true,
+                            apkaudio_visa::device_doc::put(&topic_prefix, merged.clone()).into_bytes());
 
                         let _ = mqtt_client.publish(format!("{}/Write", topic_prefix), rumqttc::QoS::AtLeastOnce, true, "");
                         let _ = mqtt_client.publish(format!("{}/Read", topic_prefix), rumqttc::QoS::AtLeastOnce, true, "");
@@ -507,10 +501,9 @@ pub(crate) fn spawn(root: PathBuf, mqtt_host: String, mqtt_port: u16, no_scan: b
                 .map(|d| d.as_secs()).unwrap_or(0);
             for row in apkaudio_visa::serial_publish::rows_for(found, &mut counts, now) {
                 scan_topic_to_resource.insert(row.topic_prefix.clone(), row.resource.clone());
-                for (key, value) in &row.fields {
-                    let _ = mqtt_client.publish(format!("{}/{}", row.topic_prefix, key),
-                        rumqttc::QoS::AtLeastOnce, true, value.clone().into_bytes());
-                }
+                let doc = apkaudio_visa::device_doc::from_pairs(row.fields.iter().map(|(k, v)| (*k, v.clone())));
+                let _ = mqtt_client.publish(row.topic_prefix.clone(), rumqttc::QoS::AtLeastOnce, true,
+                    apkaudio_visa::device_doc::put(&row.topic_prefix, doc).into_bytes());
                 for key in ["Write", "Read"].iter().take(if row.commandable { 2 } else { 0 }) {
                     let _ = mqtt_client.publish(format!("{}/{}", row.topic_prefix, key),
                         rumqttc::QoS::AtLeastOnce, true, "");
@@ -549,7 +542,7 @@ pub(crate) fn spawn(root: PathBuf, mqtt_host: String, mqtt_port: u16, no_scan: b
             let now = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .map(|x| x.as_secs()).unwrap_or(0);
-            for (k, v) in [
+            let doc = apkaudio_visa::device_doc::from_pairs([
                 ("model", d.model.as_str()),
                 ("manufacturer", d.manufacturer.as_str()),
                 ("device_type", d.dtype.as_str()),
@@ -568,10 +561,9 @@ pub(crate) fn spawn(root: PathBuf, mqtt_host: String, mqtt_port: u16, no_scan: b
                 // actually knows about.
                 ("last_online", apkaudio_contracts::presence::ONLINE_NOW),
                 ("online_since", &now.to_string()),
-            ] {
-                let _ = mqtt_client.publish(format!("{topic_prefix}/{k}"),
-                    rumqttc::QoS::AtLeastOnce, true, v.as_bytes());
-            }
+            ].map(|(k, v)| (k, v.to_string())));
+            let _ = mqtt_client.publish(topic_prefix.clone(), rumqttc::QoS::AtLeastOnce, true,
+                apkaudio_visa::device_doc::put(&topic_prefix, doc).into_bytes());
             let _ = mqtt_client.publish(format!("{topic_prefix}/Write"),
                 rumqttc::QoS::AtLeastOnce, true, "");
             let _ = mqtt_client.publish(format!("{topic_prefix}/Read"),
@@ -608,7 +600,7 @@ pub(crate) fn spawn(root: PathBuf, mqtt_host: String, mqtt_port: u16, no_scan: b
             format!("Scan complete — {} device(s) published to the bus", scan_topic_to_resource.len()));
 
         // A row this pass did not publish again was cleared above; its link
-        // to presence (not one of DEVICE_TOPIC_KEYS) goes with it. PLAN-3318.01.
+        // to presence goes with it. PLAN-3318.01.
         let unpublished: Vec<String> = topic_to_resource
             .lock()
             .unwrap()

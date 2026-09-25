@@ -199,6 +199,14 @@ def run_discover(args) -> int:
                             discovered_now.append(inst)
             elif "/Device/" in topic and topic.startswith("APK.audio/System/Protocols/"):
                 parts = topic.split("/")
+                # VISA device object — see agent_supervision.py.
+                visa = instrument_launcher.visa_device_object(parts, payload)
+                if visa is not None:
+                    info, allow_create = visa
+                    inst = mgr.on_device_discovered(info, allow_create=allow_create)
+                    if inst is not None:
+                        discovered_now.append(inst)
+                    return
                 if len(parts) >= 9:
                     proto, family, model, dev_id, leaf = parts[3], parts[5], parts[6], parts[7], parts[8]
                 elif len(parts) == 8:

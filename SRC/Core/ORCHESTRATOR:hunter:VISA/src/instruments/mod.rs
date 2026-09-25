@@ -575,8 +575,9 @@ fn prepare(
     if let Some(base) = device.write_topic.strip_suffix("/Write") {
         reads += bind_readout(&mut document, &format!("{base}/Read"));
         // The same base serves the other two directions a non-VISA device uses:
-        // `<base>/Control/<Verb>` for what the operator asks of it, `<base>/<field>`
-        // for what its discovery agent already says about it.
+        // `<base>/Control/<Verb>` for what the operator asks of it, and what its
+        // discovery agent already says about it: `<base>/<field>` leaves, or for
+        // VISA one object at `<base>` read by key (see `bind_state`).
         writes += bind_control(&mut document, base);
         reads += bind_state(&mut document, base);
     }

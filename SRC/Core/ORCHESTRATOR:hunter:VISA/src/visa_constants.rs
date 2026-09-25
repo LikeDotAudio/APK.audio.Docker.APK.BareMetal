@@ -228,25 +228,3 @@ finally:
             pass
 "#;
 
-/// Every attribute key published under a discovered-device prefix.
-///
-/// Shared by the per-scan cleanup and the CLEAR button, because deleting
-/// retained state means publishing an empty payload to each exact topic — so
-/// both paths must agree on the full key list or they leave fragments behind.
-pub const DEVICE_TOPIC_KEYS: [&str; 21] = [
-    "manufacturer", "model", "serial", "firmware", "raw_idn", "resource",
-    "status", "device_type", "notes", "last_online", "connected", "Write", "Read",
-    // `-1` while the instrument answers, and the moment it last answered once
-    // it stops — see `apkaudio_contracts::presence`. `online_since` is written
-    // beside it and is just as retained, so it belongs in the wipe list for the
-    // same reason `reachable` does.
-    "online_since",
-    // Written by the heartbeat, not the scan — and just as retained, so it has
-    // to be in the wipe list or a cleared device keeps a stale liveness flag.
-    "reachable",
-    // Serial discovery. A port that never identified still publishes a row —
-    // see serial_hunter — and these carry the evidence that makes an
-    // unidentified row worth having. They are as retained as everything above,
-    // so a port that later answers must not keep yesterday's diagnosis.
-    "port", "adapter", "usb_serial", "line_state", "line_settings", "evidence",
-];

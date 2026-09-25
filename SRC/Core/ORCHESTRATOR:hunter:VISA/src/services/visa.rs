@@ -12,7 +12,7 @@
 //! the VXI-11 RPC portmapper wedged this bench's LAN-GPIB gateways until they
 //! were power-cycled. See `spawn_visa_heartbeat`'s own docs.
 
-use crate::visa_constants::{DEVICE_TOPIC_KEYS, VISA_PROBE_SCRIPT, VISA_WRITE_SCRIPT};
+use crate::visa_constants::{VISA_PROBE_SCRIPT, VISA_WRITE_SCRIPT};
 use crate::{SCAN_LOG_TOPIC, SCAN_STATE_TOPIC, is_truthy_trigger};
 
 /// Seconds between heartbeat probes. `APKAUDIO_VISA_HEARTBEAT_SECS=0` disables it.
@@ -183,18 +183,15 @@ pub(crate) fn spawn_visa_heartbeat(
                     online_since.entry(prefix.clone())
                 {
                     e.insert(now);
-                    let _ = client.publish(
-                        format!("{prefix}/last_online"), rumqttc::QoS::AtMostOnce,
-                        true, apkaudio_contracts::presence::ONLINE_NOW.as_bytes().to_vec());
-                    let _ = client.publish(
-                        format!("{prefix}/online_since"), rumqttc::QoS::AtMostOnce,
-                        true, now.to_string().into_bytes());
-                    let _ = client.publish(format!("{prefix}/reachable"), rumqttc::QoS::AtMostOnce,
-                                           true, b"1".to_vec());
+                    publish_patch(&client, &prefix, &[
+                        ("last_online", serde_json::json!(apkaudio_contracts::presence::ONLINE_NOW)),
+                        ("online_since", serde_json::json!(now)),
+                        ("reachable", serde_json::json!(1)),
+                        ("connected", serde_json::json!(1)),
+                    ]);
                 }
                 if unreachable.remove(&prefix) {
-                    let _ = client.publish(format!("{prefix}/status"), rumqttc::QoS::AtLeastOnce,
-                                           true, b"identified".to_vec());
+                    publish_patch(&client, &prefix, &[("status", serde_json::json!("identified"))]);
                     scan_log(&client, "ok", format!("{resource} is answering again"));
                 }
             } else {
@@ -206,20 +203,40 @@ pub(crate) fn spawn_visa_heartbeat(
                     // actually answered. The row stays on the table carrying
                     // it, which is the whole reason it is worth writing.
                     online_since.remove(&prefix);
+                    let mut fields = vec![
+                        ("reachable", serde_json::json!(0)),
+                        ("connected", serde_json::json!(0)),
+                        ("status", serde_json::json!("unreachable")),
+                        ("online_since", serde_json::Value::Null),
+                    ];
                     if let Some(last) = answered_at.remove(&prefix) {
-                        let _ = client.publish(
-                            format!("{prefix}/last_online"), rumqttc::QoS::AtLeastOnce,
-                            true, last.to_string().into_bytes());
+                        fields.push(("last_online", serde_json::json!(last.to_string())));
                     }
-                    let _ = client.publish(format!("{prefix}/reachable"), rumqttc::QoS::AtLeastOnce,
-                                           true, b"0".to_vec());
-                    let _ = client.publish(format!("{prefix}/status"), rumqttc::QoS::AtLeastOnce,
-                                           true, b"unreachable".to_vec());
+                    publish_patch(&client, &prefix, &fields);
                     scan_log(&client, "warn", format!("{resource} stopped answering"));
                 }
             }
         }
     });
+}
+
+/// Change some fields of a device and republish its WHOLE document. A device
+/// this process never published has no document to amend, so says nothing.
+fn publish_patch(client: &rumqttc::Client, prefix: &str, fields: &[(&str, serde_json::Value)]) {
+    if let Some(doc) = apkaudio_visa::device_doc::patch(prefix, fields) {
+        let _ = client.publish(prefix.to_string(), rumqttc::QoS::AtLeastOnce, true, doc.into_bytes());
+    }
+}
+
+/// Delete a device: its document, and every per-field leaf the old layout
+/// ever wrote beneath it, so no fossil outlives the migration. MQTT has no
+/// delete-by-wildcard; an empty retained payload per exact topic is the delete.
+pub(crate) fn wipe_device(client: &rumqttc::Client, prefix: &str) {
+    apkaudio_visa::device_doc::forget(prefix);
+    let _ = client.publish(prefix.to_string(), rumqttc::QoS::AtLeastOnce, true, Vec::<u8>::new());
+    for leaf in apkaudio_visa::device_doc::LEGACY_LEAVES {
+        let _ = client.publish(format!("{prefix}/{leaf}"), rumqttc::QoS::AtLeastOnce, true, Vec::<u8>::new());
+    }
 }
 
 pub(crate) fn set_scan_state(client: &rumqttc::Client, state: &str) {
@@ -421,7 +438,17 @@ pub(crate) fn harvest_retained_devices(host: &str, port: u16) -> std::collection
             if !p.retain || p.payload.is_empty() {
                 continue;
             }
-            // .../Device/<Category>/<Model>/<DevN>/<key>  ->  strip <key>
+            // .../Device/<Category>/<Model>/<DevN>  carrying the device document.
+            if let Some(doc) = apkaudio_visa::device_doc::parse(&p.payload) {
+                if p.topic.split('/').count() == 8 {
+                    let resource = apkaudio_visa::device_doc::text(&doc, "resource");
+                    prefixes.insert(p.topic.clone(), resource.trim().chars().take(200).collect());
+                }
+                continue;
+            }
+            // LEGACY: .../Device/<Category>/<Model>/<DevN>/<key>  ->  strip <key>.
+            // Still read, so the first boot after the migration adopts — and
+            // then wipes — the old per-field rows.
             if let Some((prefix, key)) = p.topic.rsplit_once('/') {
                 if prefix.contains("/Device/") && prefix != "APK.audio/System/Protocols/visa/Device" {
                     let entry = prefixes.entry(prefix.to_string()).or_default();
@@ -625,14 +652,7 @@ pub(crate) fn spawn_visa_write_daemon(
                         let prefixes = harvest_retained_device_prefixes(&daemon_host_sub, daemon_port);
                         let mut wiped = 0usize;
                         for prefix in &prefixes {
-                            for key in DEVICE_TOPIC_KEYS {
-                                let _ = mqtt_client_sub.publish(
-                                    format!("{prefix}/{key}"),
-                                    rumqttc::QoS::AtLeastOnce,
-                                    true,
-                                    Vec::<u8>::new(),
-                                );
-                            }
+                            wipe_device(&mqtt_client_sub, prefix);
                             wiped += 1;
                         }
                         topic_to_resource.lock().unwrap().clear();

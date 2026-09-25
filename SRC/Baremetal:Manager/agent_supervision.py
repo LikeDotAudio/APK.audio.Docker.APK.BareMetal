@@ -757,8 +757,14 @@ class ProtocolPlane:
             # 2. Protocol device topics:
             if topic.startswith("APK.audio/System/Protocols/") and "/Device/" in topic:
                 parts = topic.split("/")
+                # VISA device object: one retained JSON per device; empty = gone.
+                visa = instrument_launcher.visa_device_object(parts, payload)
+                if visa is not None:
+                    info, allow_create = visa
+                    mgr.on_device_discovered(info, allow_create=allow_create)
+                    return
                 # Determine shape based on length:
-                # 9 parts (VISA): .../Device/{family}/{model}/{dev_id}/{leaf}
+                # 9 parts (legacy VISA leaves): .../Device/{family}/{model}/{dev_id}/{leaf}
                 # 8 parts (Chromecast): .../Device/{type}/{dev_id}/{leaf}
                 # 7 parts (Printers, Dante, AppleTV, etc.): .../Device/{dev_id}/{leaf}
                 if len(parts) >= 9:

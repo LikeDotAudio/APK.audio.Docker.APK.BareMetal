@@ -540,6 +540,167 @@ class TestDeviceIdentity(unittest.TestCase):
             "visa:TCPIP0::44.44.44.222::INSTR",
         )
 
+class TestUnreachableIsDead(unittest.TestCase):
+    """ALL THINGS NOT REACHABLE ARE DEAD — the manager buries them itself."""
+
+    def setUp(self):
+        self.docker = MagicMock()
+        self.docker.socket_available = False
+        self.docker.list_containers.return_value = []
+        self.mgr = InstrumentPodManager(docker_client=self.docker, auto_launch=False)
+        self.alive = {"44.44.44.222": False, "44.44.44.33": True}
+        self.probed = []
+
+        def reachable(ip):
+            self.probed.append(ip)
+            return self.alive[ip]
+
+        self.mgr.reachable = reachable
+        for dev_id, res in [
+            ("34401a-dev0", "TCPIP::44.44.44.222::gpib7,2::INSTR"),
+            ("54641d-dev0", "TCPIP::44.44.44.222::gpib7,16::INSTR"),
+            ("33220a-my44044028", "TCPIP0::44.44.44.33::5025::SOCKET"),
+        ]:
+            self.mgr.instruments[dev_id] = InstrumentRecord(
+                device_id=dev_id, family="visa", model="", make="", resource=res,
+                container_name=f"apk-{dev_id}", container_status="running",
+            )
+        self.mgr.by_ip["44.44.44.33"] = "33220a-my44044028"
+
+    def test_unreachable_instruments_are_buried_after_the_strikes(self):
+        for _ in range(instrument_launcher.LIVENESS_STRIKES - 1):
+            self.assertEqual(self.mgr.patrol_liveness(), [])
+        buried = self.mgr.patrol_liveness()
+        self.assertEqual(sorted(buried), ["34401a-dev0", "54641d-dev0"])
+        self.assertEqual(set(self.mgr.instruments), {"33220a-my44044028"})
+        removed = sorted(c.args[0] for c in self.docker.remove_container.call_args_list)
+        self.assertEqual(removed, ["apk-34401a-dev0", "apk-54641d-dev0"])
+
+    def test_one_probe_per_gateway_not_per_instrument(self):
+        self.mgr.patrol_liveness()
+        self.assertEqual(sorted(self.probed), ["44.44.44.222", "44.44.44.33"])
+
+    def test_a_reply_resets_the_count(self):
+        self.mgr.patrol_liveness()
+        self.mgr.patrol_liveness()
+        self.alive["44.44.44.222"] = True
+        self.mgr.patrol_liveness()
+        self.alive["44.44.44.222"] = False
+        self.mgr.patrol_liveness()
+        self.assertEqual(len(self.mgr.instruments), 3, "a flap is not LIVENESS_STRIKES in a row")
+
+    def test_forgotten_everywhere(self):
+        self.alive["44.44.44.33"] = False
+        for _ in range(instrument_launcher.LIVENESS_STRIKES):
+            self.mgr.patrol_liveness()
+        self.assertEqual(self.mgr.by_ip, {})
+        self.assertEqual(self.mgr.instruments, {})
+
+    def test_no_address_is_left_alone(self):
+        self.mgr.instruments["usb"] = InstrumentRecord(
+            device_id="usb", family="visa", model="", make="",
+            resource="USB0::0x0957::0x0607::MY1::INSTR")
+        for _ in range(instrument_launcher.LIVENESS_STRIKES):
+            self.mgr.patrol_liveness()
+        self.assertIn("usb", self.mgr.instruments)
+
+    def test_offline_announcement_launches_nothing(self):
+        self.mgr.auto_launch = True
+        with patch.object(self.mgr, "_launch_container_locked") as launch:
+            self.mgr.on_device_discovered({
+                "id": "n9340b-dev0", "protocol": "visa", "model": "N9340B",
+                "resource": "TCPIP0::44.44.44.66::INSTR", "status": "offline",
+            })
+            launch.assert_not_called()
+
+    def test_arp_reads_complete_entries_only(self):
+        import tempfile
+        with tempfile.NamedTemporaryFile("w", delete=False) as f:
+            f.write("IP address       HW type     Flags       HW address            Mask     Device\n")
+            f.write("44.44.44.222     0x1         0x0         00:00:00:00:00:00     *        enp12s0\n")
+            f.write("44.44.44.33      0x1         0x2         00:30:d3:05:70:7e     *        enp12s0\n")
+        try:
+            self.assertFalse(instrument_launcher.arp_resolved("44.44.44.222", f.name))
+            self.assertTrue(instrument_launcher.arp_resolved("44.44.44.33", f.name))
+            self.assertFalse(instrument_launcher.arp_resolved("44.44.44.9", f.name))
+        finally:
+            os.unlink(f.name)
+
+
+class TestVisaDeviceObject(unittest.TestCase):
+    """ONE RETAINED OBJECT PER VISA DEVICE, driven through on_bus_message."""
+
+    NODE = "APK.audio/System/Protocols/visa/Device/DMM/34401A/Dev2"
+    DOC = {
+        "manufacturer": "HEWLETT-PACKARD", "model": "34401A", "serial": "0",
+        "firmware": "11-5-3", "raw_idn": "HEWLETT-PACKARD,34401A,0,11-5-3",
+        "resource": "TCPIP::44.44.44.222::gpib7,5::INSTR", "status": "identified",
+        "device_type": "DMM", "last_online": "-1", "online_since": 1790294752,
+        "connected": 1, "reachable": 1,
+        "presence_topic": "APK.audio/Discovery/visa/visa:TCPIP::44.44.44.222::gpib7,5::INSTR",
+    }
+
+    def setUp(self):
+        import agent_supervision
+        docker = MagicMock()
+        docker.socket_available = False
+        docker.list_containers.return_value = []
+        self.mgr = InstrumentPodManager(docker_client=docker, auto_launch=False)
+        plane = MagicMock()
+        plane.supervisor.instrument_manager = self.mgr
+        self.send = lambda topic, payload: agent_supervision.ProtocolPlane.on_bus_message(
+            plane, topic, payload, True)
+
+    def test_object_creates_instrument(self):
+        self.send(self.NODE, json.dumps(self.DOC))
+        self.assertEqual(list(self.mgr.instruments), ["34401a-dev2"])
+        inst = self.mgr.instruments["34401a-dev2"]
+        self.assertEqual(inst.resource, self.DOC["resource"])
+        self.assertEqual(inst.model, "34401A")
+        self.assertEqual(inst.make, "HEWLETT-PACKARD")
+        self.assertEqual(inst.status, "online")
+        self.assertEqual(inst.write_topic, self.NODE + "/Write")
+        self.assertEqual(inst.read_topic, self.NODE + "/Read")
+
+    def test_object_without_resource_or_idn_does_not_create(self):
+        self.send(self.NODE, json.dumps({"model": "34401A", "connected": "1"}))
+        self.assertEqual(self.mgr.instruments, {})
+
+    def test_empty_payload_does_not_create(self):
+        self.send(self.NODE, "")
+        self.assertEqual(self.mgr.instruments, {})
+
+    def test_empty_payload_marks_existing_offline(self):
+        self.send(self.NODE, json.dumps(self.DOC))
+        self.send(self.NODE, "")
+        self.assertEqual(self.mgr.instruments["34401a-dev2"].status, "offline")
+
+    def test_connected_zero_is_offline(self):
+        doc = dict(self.DOC, connected="0")
+        self.send(self.NODE, json.dumps(doc))
+        self.assertEqual(self.mgr.instruments["34401a-dev2"].status, "offline")
+
+    def test_non_visa_eight_part_leaf_unchanged(self):
+        base = "APK.audio/System/Protocols/chromecast/Device/speaker/garage_speaker"
+        self.send(base + "/friendly_name", "Garage")
+        self.assertEqual(self.mgr.instruments, {}, "a non-announcing leaf never creates")
+        self.send(base + "/resource", "192.168.1.77")
+        self.assertIn("garage_speaker", self.mgr.instruments)
+        self.assertEqual(self.mgr.instruments["garage_speaker"].protocol, "chromecast")
+
+    def test_legacy_visa_leaf_still_works(self):
+        self.send(self.NODE + "/resource", "TCPIP::44.44.44.222::gpib7,5::INSTR")
+        self.assertIn("34401a-dev2", self.mgr.instruments)
+        self.send(self.NODE + "/manufacturer", "HEWLETT-PACKARD")
+        self.assertEqual(self.mgr.instruments["34401a-dev2"].make, "HEWLETT-PACKARD")
+        self.assertEqual(len(self.mgr.instruments), 1)
+
+    def test_object_then_legacy_leaf_is_one_instrument(self):
+        self.send(self.NODE, json.dumps(self.DOC))
+        self.send(self.NODE + "/resource", self.DOC["resource"])
+        self.assertEqual(list(self.mgr.instruments), ["34401a-dev2"])
+
+
 if __name__ == "__main__":
     unittest.main()
 

@@ -194,40 +194,11 @@ class InstrumentWorker:
         if not self.client or not MQTT_AVAILABLE:
             return
 
-        prefix = WRITE_TOPIC.rsplit("/Write", 1)[0]
-        reachable_topic = f"{prefix}/reachable"
-
-        gui_dir = os.environ.get("APK_INSTRUMENT_GUI_DIR", "")
-        cad_dir = os.environ.get("APK_INSTRUMENT_CAD_DIR", "")
-        komand_dir = os.environ.get("APK_INSTRUMENT_KOMAND_DIR", "")
-
-        # The container's own account of itself. It used to be published ON the
-        # presence topic, where it was not merely extra but harmful: a
-        # DiscoveryPresence document is a STATUS and nothing else, and
-        # `parse_presence` discards "a body carrying any key beyond the three" —
-        # so every conforming reader threw this away and then could not say
-        # whether the instrument was up. It belongs beside the data topics.
-        record = {
-            "schemaVersion": 1,
-            "deviceId": DEVICE_ID or INSTRUMENT_ID,
-            "containerId": INSTRUMENT_ID,
-            "status": status,
-            "class": FAMILY,
-            "model": MODEL,
-            "make": MAKE,
-            "resource": RESOURCE,
-            "guiDir": gui_dir,
-            "cadDir": cad_dir,
-            "komandDir": komand_dir,
-            "instrumentsMounted": os.path.isdir("/instruments"),
-            "pluginsMounted": os.path.isdir("/plugins"),
-            "updatedAt": now_iso(),
-            "container": socket.gethostname(),
-        }
-
+        # NO /record, NO /reachable. The device node is ONE retained object
+        # owned by the VISA hunter (it carries `reachable`); a leaf published
+        # beside it here would be a second author of the same device. This
+        # container says only whether it is up, on its presence topic.
         try:
-            self.client.publish(f"{prefix}/record", json.dumps(record), qos=1, retain=True)
-            self.client.publish(reachable_topic, "1" if status == "online" else "0", qos=1, retain=True)
             if PRESENCE_TOPIC:
                 self.client.publish(
                     PRESENCE_TOPIC,

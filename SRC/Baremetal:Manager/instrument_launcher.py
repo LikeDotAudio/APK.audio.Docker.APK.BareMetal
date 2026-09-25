@@ -227,6 +227,115 @@ TOPIC_MODEL_FALLBACK = "Device"
 # precisely what it is for.
 DEVICE_ANNOUNCING_LEAVES = frozenset({"resource", "raw_idn"})
 
+# ONE RETAINED OBJECT PER VISA DEVICE. The hunter now publishes the whole
+# device as a JSON object on .../visa/Device/<Type>/<Model>/<DevId> (eight
+# segments) instead of one leaf per field; an EMPTY payload there means gone.
+# Same announcing rule as the leaves: only resource or raw_idn may create.
+_META_DEV_IDS = {"event", "status", "lifecycle", "channels", "n-a", "state", "device", ""}
+_NOT_FAMILIES = ("all_discovered", "alldiscovered", "all-discovered", "connectionmap")
+
+
+def visa_device_object(parts: List[str], payload: str) -> Optional[Tuple[dict, bool]]:
+    """(info, allow_create) for a VISA device-object topic, else None.
+
+    None means "not an object" — the caller keeps its leaf handling. An empty
+    payload yields an offline update that never creates.
+    """
+    if len(parts) != 8 or parts[3] != "visa":
+        return None
+    family, model, dev_id = parts[5], parts[6], parts[7]
+    if family.lower() in _NOT_FAMILIES or dev_id.lower() in _META_DEV_IDS or dev_id.isdigit():
+        return None
+    if is_ignored_device(dev_id, "visa"):
+        return None
+    node = "/".join(parts)
+    lookup_id = f"{model.lower()}-{dev_id.lower()}" if (dev_id.lower().startswith("dev") and model) else dev_id
+    info = {"id": lookup_id, "family": family, "model": model, "protocol": "visa", "raw_dev": dev_id,
+            "write_topic": f"{node}/Write", "read_topic": f"{node}/Read"}
+    if not payload.strip():
+        info["status"] = "offline"
+        return info, False
+    try:
+        obj = json.loads(payload)
+    except ValueError:
+        return None
+    if not isinstance(obj, dict):
+        return None
+    doc = {k: _text(v) for k, v in obj.items()}
+    resource = doc.get("resource", "")
+    if resource:
+        info["resource"] = resource
+        info["ip"] = resource
+    for src, dst in (("manufacturer", "make"), ("model", "model"), ("serial", "serial"),
+                     ("uuid", "uuid"), ("hostname", "hostname"), ("mac", "mac"),
+                     ("presence_topic", "presence_topic")):
+        if doc.get(src):
+            info[dst] = doc[src]
+    if not family and doc.get("device_type"):
+        info["family"] = doc["device_type"]
+    if "connected" in doc:
+        info["status"] = "online" if doc["connected"] == "1" else "offline"
+    return info, bool(resource or doc.get("raw_idn"))
+
+# ── ALL THINGS NOT REACHABLE ARE DEAD.
+# A container here is a CONSEQUENCE of an instrument, and nothing used to take
+# it away again: reconcile() adopted every labelled container from Docker and
+# kept it for ever. So when the E5810 at 44.44.44.222 dropped off the wire, its
+# five GPIB instruments (34401A ×2, 4263A, 54641D …) stayed green in DockTor for
+# 18 hours — ARP FAILED, no route to host — while the Discovery Engine, which
+# had restarted after the gateway left, correctly never saw them at all. The
+# engine's killer cannot bury what it never knew, and the bus carried no death
+# because it carried no life. So the manager asks the wire itself.
+#
+# ⚠️ NEVER 5025. The 33220A takes ONE SCPI session; a liveness knock on its
+#    SCPI port steals the session a real client holds. 111 (portmapper) and 80
+#    are free to knock on, and a REFUSED connect is as good an answer as an
+#    accepted one — an RST means a live host sent it.
+LIVENESS_PORTS = (111, 80)
+LIVENESS_TIMEOUT_SECS = 1.5
+# One silent probe is a dropped packet; this many in a row is a dead box.
+LIVENESS_STRIKES = 3
+LIVENESS_INTERVAL_SECS = 5.0
+PROC_NET_ARP = "/proc/net/arp"
+ATF_COM = 0x2  # neighbour entry complete — the host answered ARP
+
+
+def arp_resolved(ip: str, arp_path: str = PROC_NET_ARP) -> bool:
+    """True when the kernel holds a COMPLETE neighbour entry for this IP.
+
+    The fallback for a host that silently drops every TCP knock: it still has
+    to answer ARP to be on the wire at all. FAILED/INCOMPLETE entries read
+    flags 0x0 and an all-zero MAC.
+    """
+    try:
+        with open(arp_path, "r", encoding="utf-8") as f:
+            next(f, None)
+            for line in f:
+                cols = line.split()
+                if len(cols) >= 4 and cols[0] == ip:
+                    try:
+                        flags = int(cols[2], 16)
+                    except ValueError:
+                        continue
+                    if flags & ATF_COM and cols[3] != "00:00:00:00:00:00":
+                        return True
+    except OSError:
+        pass
+    return False
+
+
+def host_reachable(ip: str, timeout: float = LIVENESS_TIMEOUT_SECS) -> bool:
+    """Is anything answering at this address? Accepted or refused both say yes."""
+    for port in LIVENESS_PORTS:
+        try:
+            with socket.create_connection((ip, port), timeout=timeout):
+                return True
+        except ConnectionRefusedError:
+            return True
+        except OSError:
+            continue
+    return arp_resolved(ip)
+
 
 def now_iso() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
@@ -636,6 +745,10 @@ class InstrumentPodManager:
         self.by_uuid: Dict[str, str] = {}
         self._chosen_image: Optional[str] = None
         self._catalog_cache: Optional[Dict[str, Tuple[str, str]]] = None
+        # device_id -> consecutive failed reachability probes
+        self.liveness_misses: Dict[str, int] = {}
+        self.reachable: Callable[[str], bool] = host_reachable
+        self._patrol_thread: Optional[threading.Thread] = None
 
         # Resolve host directories for INSTRUMENTS and plugin to mount into containers
         try:
@@ -1026,7 +1139,9 @@ class InstrumentPodManager:
             prefix = write_topic.rsplit("/Write", 1)[0]
             self.devices_by_topic[prefix] = target_id
 
-            if self.auto_launch and inst.container_status != "running":
+            # A device the protocol layer has just called offline gets no
+            # container — the patrol would only have to take it away again.
+            if self.auto_launch and inst.container_status != "running" and inst.status != "offline":
                 self._launch_container_locked(inst)
 
             return inst
@@ -1324,6 +1439,75 @@ class InstrumentPodManager:
                 elif inst.container_status == "running":
                     inst.container_status = "stopped"
 
+    def patrol_liveness(self) -> List[str]:
+        """One pass: probe every instrument's host, bury the unreachable ones.
+
+        Probes run OUTSIDE the lock (a dead host costs seconds of timeout) and
+        once per IP — every instrument behind one GPIB gateway shares its
+        gateway's address and lives or dies with it. Returns the buried ids.
+        """
+        with self.lock:
+            targets = {
+                dev_id: extract_ip(inst.resource) or extract_ip(dev_id)
+                for dev_id, inst in self.instruments.items()
+            }
+        # No IP (USB, serial) is not the same as unreachable: leave it be.
+        targets = {d: ip for d, ip in targets.items() if ip}
+        verdicts = {ip: self.reachable(ip) for ip in set(targets.values())}
+
+        buried: List[str] = []
+        with self.lock:
+            for dev_id, ip in targets.items():
+                if dev_id not in self.instruments:
+                    continue
+                if verdicts[ip]:
+                    self.liveness_misses.pop(dev_id, None)
+                    continue
+                misses = self.liveness_misses.get(dev_id, 0) + 1
+                self.liveness_misses[dev_id] = misses
+                if misses >= LIVENESS_STRIKES:
+                    self._bury_locked(dev_id, f"{ip} unreachable for {misses} probes")
+                    buried.append(dev_id)
+        return buried
+
+    def _bury_locked(self, dev_id: str, reason: str) -> None:
+        """Remove the container and forget the instrument entirely.
+
+        Forgetting is the point: a record left behind is adopted, relaunched
+        and shown green again. If it comes back, discovery announces it anew.
+        """
+        inst = self.instruments.pop(dev_id, None)
+        self.liveness_misses.pop(dev_id, None)
+        if inst is None:
+            return
+        logger.warning("instrument %s is DEAD (%s) — removing %s", dev_id, reason, inst.container_name)
+        print(f"💀 [INSTRUMENTS] {dev_id} DEAD ({reason}) — removing {inst.container_name}", flush=True)
+        if inst.container_name:
+            try:
+                self.docker.remove_container(inst.container_name, force=True)
+            except Exception:
+                pass
+        for index in (self.by_ip, self.by_mac, self.by_host, self.by_uuid,
+                      self.presence_aliases, self.devices_by_topic):
+            for key in [k for k, v in index.items() if v == dev_id]:
+                del index[key]
+
+    def start_liveness_patrol(self, interval: float = LIVENESS_INTERVAL_SECS) -> None:
+        """Run patrol_liveness() on a daemon thread, once."""
+        if self._patrol_thread and self._patrol_thread.is_alive():
+            return
+
+        def loop() -> None:
+            while True:
+                try:
+                    self.patrol_liveness()
+                except Exception:
+                    logger.exception("liveness patrol pass failed")
+                time.sleep(interval)
+
+        self._patrol_thread = threading.Thread(target=loop, name="instrument-liveness", daemon=True)
+        self._patrol_thread.start()
+
     def stop_instrument(self, device_id: str) -> bool:
         """Stop container for specified instrument."""
         with self.lock:
@@ -1387,4 +1571,5 @@ def get_pod_manager(
             broker_port=broker_port,
             auto_launch=auto_launch,
         )
+        _POD_MANAGER.start_liveness_patrol()
     return _POD_MANAGER
