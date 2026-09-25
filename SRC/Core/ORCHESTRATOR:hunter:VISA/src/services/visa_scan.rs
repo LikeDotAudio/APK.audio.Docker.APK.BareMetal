@@ -21,15 +21,19 @@
 
 use std::path::PathBuf;
 
-use super::visa::{harvest_retained_devices, probe_idn_by_host, scan_log,
+use super::visa::{harvest_retained_documents, probe_idn_by_host, scan_log,
                   set_scan_state, spawn_visa_heartbeat, spawn_visa_write_daemon};
 use crate::{discovered, instruments};
 
 /// How long an instrument may go unsighted before its presence says offline.
-/// A pass is the five-minute idle plus the sweep (measured 2026-09-17: 21–24 s),
-/// so this is three passes: an instrument a GPIB gateway drops from one scan is
-/// not a departure.
-const PRESENCE_INACTIVE_AFTER: std::time::Duration = std::time::Duration::from_secs(3 * 330);
+///
+/// The trust window and nothing longer: an instrument is present only while its
+/// last identity-proving answer is younger than `VERIFIED_TTL_SECS`. This was
+/// three passes (990 s) — which is how a generator whose DHCP lease had moved
+/// went on reading online for a quarter of an hour at an address a Chromecast
+/// now holds.
+const PRESENCE_INACTIVE_AFTER: std::time::Duration =
+    std::time::Duration::from_secs(apkaudio_visa::device_doc::VERIFIED_TTL_SECS);
 
 fn visa_scan_interval_secs() -> u64 {
     std::env::var("APKAUDIO_VISA_SCAN_INTERVAL_SECS")
@@ -146,12 +150,43 @@ pub(crate) fn spawn(root: PathBuf, mqtt_host: String, mqtt_port: u16, no_scan: b
             //
             // The other `connection.iter()` calls in this file were already on
             // `std::thread::spawn` for the same reason; this one was the outlier.
-            let harvested = {
+            let harvested_docs = {
                 let host = visa_mqtt_host.clone();
-                std::thread::spawn(move || harvest_retained_devices(&host, visa_mqtt_port))
+                std::thread::spawn(move || harvest_retained_documents(&host, visa_mqtt_port))
                     .join()
                     .unwrap_or_default()
             };
+            // WHAT THE BUS REMEMBERS IS NOT WHAT IS TRUE NOW. Boot is a clean
+            // slate of trust, before the first scan: every retained document
+            // is adopted into this process's store (so the heartbeat and the
+            // scan can amend it) and republished at once as stale — connected
+            // 0, reachable 0, its `verified_at` left as it was so its age stays
+            // readable. It is present again only after answering `*IDN?` as
+            // itself. Under `--no-scan` this is what stops yesterday's bench
+            // reading green; its resources stay as hints for the heartbeat.
+            //
+            // A prefix known only from the old per-field leaves has no document
+            // to demote and is wiped outright; every other one has its legacy
+            // leaves wiped, which the top-of-pass wipe used to do.
+            let mut demoted = 0usize;
+            let mut harvested: std::collections::HashMap<String, String> = Default::default();
+            for (prefix, (resource, doc)) in harvested_docs {
+                match doc {
+                    Some(doc) => {
+                        super::visa::wipe_legacy_leaves(&mqtt_client, &prefix);
+                        if let Some(payload) = apkaudio_visa::device_doc::adopt(&prefix, doc) {
+                            let _ = mqtt_client.publish(prefix.clone(), rumqttc::QoS::AtLeastOnce, true,
+                                                        payload.into_bytes());
+                            demoted += 1;
+                        }
+                    }
+                    None => super::visa::wipe_device(&mqtt_client, &prefix),
+                }
+                harvested.insert(prefix, resource);
+            }
+            if demoted > 0 {
+                println!("   ⏳ [VISA AGENT] {demoted} retained device(s) republished as stale until they answer again");
+            }
             if !harvested.is_empty() {
                 let with_address = harvested.values().filter(|r| !r.is_empty()).count();
                 println!("   🧹 [VISA AGENT] adopted {} retained device prefix(es) from a previous run ({} with a known address)",
@@ -178,6 +213,11 @@ pub(crate) fn spawn(root: PathBuf, mqtt_host: String, mqtt_port: u16, no_scan: b
         // heartbeat, the panels built from the retained tree, and the rescan
         // trigger. The instruments are the ones the last scan found.
         let mut skip_scan = args_no_scan;
+        // Whether the pass about to run starts from a clean slate of trust:
+        // the boot pass and any pass a live Rescan asked for. A timer pass
+        // does not demote first — each document is still held to its own
+        // VERIFIED_TTL_SECS by the heartbeat and by every reader.
+        let mut clean_slate = true;
         loop {
 
         if skip_scan {
@@ -193,12 +233,14 @@ pub(crate) fn spawn(root: PathBuf, mqtt_host: String, mqtt_port: u16, no_scan: b
             tokio::select! {
                 _ = tokio::time::sleep(std::time::Duration::from_secs(interval)) => {
                     println!("⏰ [VISA AGENT] {}s background discovery timer triggered.", interval);
+                    clean_slate = false;
                 }
                 msg = rescan_rx.recv() => {
                     if msg.is_none() {
                         break;
                     }
                     println!("🔁 [VISA AGENT] Rescan triggered from the bus.");
+                    clean_slate = true;
                 }
             }
         }
@@ -210,10 +252,9 @@ pub(crate) fn spawn(root: PathBuf, mqtt_host: String, mqtt_port: u16, no_scan: b
         // answer the same question, which is the only question worth asking
         // before a subnet sweep: has anything actually moved?
         //
-        // Taken here, at the top of the pass, because the clear below is about
-        // to publish empty payloads over the retained `resource` keys these came
-        // from. Reading it afterwards would find nothing and the warm start
-        // would silently do nothing at all.
+        // Taken here, at the top of the pass, before this pass swaps the map.
+        // They are HINTS of where to look first and nothing more: each must
+        // answer `*IDN?` again before anything is published from it.
         let known_resources: Vec<String> = {
             let map = topic_to_resource.lock().unwrap();
             let mut seen = std::collections::HashSet::new();
@@ -224,17 +265,28 @@ pub(crate) fn spawn(root: PathBuf, mqtt_host: String, mqtt_port: u16, no_scan: b
                 .collect()
         };
 
-        // Clear the previous scan's retained topics first, so devices that
-        // moved category (e.g. after a knowledge-base fix) or disappeared
-        // don't linger as ghosts in the Discovered tab.
+        // A SWEEP IS A CLEAN SLATE OF TRUST. On a pass a live Rescan asked
+        // for (and the boot pass), every document published before loses its
+        // presence NOW — connected 0, reachable 0, status `stale`, its
+        // `verified_at` untouched — and gets it back only by answering `*IDN?`
+        // as itself during this sweep. The remembered resources above are
+        // still tried first: as hints of where to look, never as evidence.
+        //
+        // Nothing is wiped here any more. A document the sweep does not
+        // republish is wiped when the sweep ends (see `unpublished` below), so
+        // devices that moved category or disappeared still do not linger —
+        // they are just not deleted before anyone knows whether they are there.
         {
             let old_prefixes: Vec<String> =
                 topic_to_resource.lock().unwrap().keys().cloned().collect();
-            if !old_prefixes.is_empty() {
-                for prefix in &old_prefixes {
-                    super::visa::wipe_device(&mqtt_client, prefix);
+            if clean_slate {
+                let demoted = distrust_all(&old_prefixes, |prefix, payload| {
+                    let _ = mqtt_client.publish(prefix.to_string(), rumqttc::QoS::AtLeastOnce, true,
+                                                payload.into_bytes());
+                });
+                if demoted > 0 {
+                    println!("   ⏳ [VISA AGENT] sweep is a clean slate — {demoted} device(s) stale until they answer as themselves");
                 }
-                println!("   🧹 [VISA AGENT] cleared retained topics for {} previous device(s)", old_prefixes.len());
             }
             // The Discovery documents do NOT go with them (PLAN-3318.01). They
             // used to be retracted here and rewritten by the sweep — a
@@ -364,6 +416,16 @@ pub(crate) fn spawn(root: PathBuf, mqtt_host: String, mqtt_port: u16, no_scan: b
                             }
                         }
                         merged.insert("connected".to_string(), serde_json::Value::Number((if is_online { 1 } else { 0 }).into()));
+                        merged.insert("reachable".to_string(), serde_json::Value::Number((if is_online { 1 } else { 0 }).into()));
+                        // The proof, dated: this document is present only
+                        // while this stamp is younger than VERIFIED_TTL_SECS.
+                        // Every reader can apply that rule on its own.
+                        if is_online {
+                            merged.insert(
+                                apkaudio_visa::device_doc::VERIFIED_AT.to_string(),
+                                serde_json::Value::from(apkaudio_visa::device_doc::now_secs()),
+                            );
+                        }
                         
                         // Published below as ONE document, once presence has
                         // named the device — see apkaudio_visa::device_doc.
@@ -379,40 +441,7 @@ pub(crate) fn spawn(root: PathBuf, mqtt_host: String, mqtt_port: u16, no_scan: b
                         // it moves when an instrument is unplugged and the
                         // registry would rename every device after it.
                         {
-                            let field = |k: &str| {
-                                merged.get(k).and_then(|v| v.as_str()).unwrap_or("").trim().to_string()
-                            };
-                            let mut sighting = apkaudio_contracts::device_publish::Sighting::new(
-                                "visa", &dev,
-                            )
-                            .class(&device_type)
-                            .made_by(&field("manufacturer"), &model)
-                            .firmware(&field("firmware"))
-                            .raw_idn(&field("raw_idn"))
-                            .notes(&field("notes"))
-                            .status(if is_online {
-                                apkaudio_contracts::device_record::DeviceRecordStatus::Identified
-                            } else {
-                                apkaudio_contracts::device_record::DeviceRecordStatus::Unresponsive
-                            })
-                            .extra(apkaudio_contracts::device_record::DeviceRecordExtra {
-                                midi: None,
-                                visa: Some(apkaudio_contracts::device_record::DeviceRecordExtraVisa {
-                                    resource: dev.clone(),
-                                }),
-                            });
-                            if serial_is_usable {
-                                sighting = sighting.serial(&serial);
-                            }
-                            // As presence (PLAN-3318.01): only an instrument that
-                            // answered is a sighting. One that misses a pass —
-                            // this bench's GPIB gateway answers three of four
-                            // on one scan and four on the next — stays online
-                            // until PRESENCE_INACTIVE_AFTER says otherwise.
-                            // The link to the presence document rides INSIDE
-                            // the device document, so `None`: a separate
-                            // `…/presence_topic` leaf is what outlived every
-                            // other field of a wiped device.
+                            let sighting = super::visa::visa_sighting(&dev, &merged, is_online);
                             if is_online {
                                 apk_plugin_runner::presence::seen(&sighting, None);
                                 if let Ok(presence) = sighting.topic() {
@@ -460,6 +489,15 @@ pub(crate) fn spawn(root: PathBuf, mqtt_host: String, mqtt_port: u16, no_scan: b
             .filter(|r| !r.trim().is_empty())
             .cloned()
             .collect();
+        // Which hosts are LAN/GPIB gateways THIS pass, asked fresh. A
+        // remembered `…::gpib7,1::INSTR` on a host that is not one (a LAN
+        // instrument answers any VXI-11 device name as itself) is dropped
+        // before it can be probed — see `scanner::gateway_backed`.
+        let (warm, mut gateway_listings) = tokio::task::spawn_blocking(move || {
+            let mut listings = std::collections::HashMap::new();
+            let kept = apkaudio_visa::scanner::keep_gateway_backed(warm, &mut listings);
+            (kept, listings)
+        }).await.unwrap_or_default();
         if !warm.is_empty() {
             scan_log(&mqtt_client, "info", format!(
                 "{} instrument(s) remembered from the last run — checking those first…", warm.len()));
@@ -476,6 +514,15 @@ pub(crate) fn spawn(root: PathBuf, mqtt_host: String, mqtt_port: u16, no_scan: b
         let devices = tokio::task::spawn_blocking(|| {
             apkaudio_visa::scan_for_devices::list_resources()
         }).await.unwrap_or_default();
+        // The sweep already filtered its own gpib candidates; the same rule is
+        // applied here once more against this pass's listings, which is also
+        // what the declared instruments below are judged by.
+        let (devices, listings) = tokio::task::spawn_blocking(move || {
+            let mut listings = gateway_listings;
+            let kept = apkaudio_visa::scanner::keep_gateway_backed(devices, &mut listings);
+            (kept, listings)
+        }).await.unwrap_or_default();
+        gateway_listings = listings;
 
         // Anything the warm start already identified is not asked twice.
         let already: std::collections::HashSet<&String> = warm.iter().collect();
@@ -501,7 +548,10 @@ pub(crate) fn spawn(root: PathBuf, mqtt_host: String, mqtt_port: u16, no_scan: b
                 .map(|d| d.as_secs()).unwrap_or(0);
             for row in apkaudio_visa::serial_publish::rows_for(found, &mut counts, now) {
                 scan_topic_to_resource.insert(row.topic_prefix.clone(), row.resource.clone());
-                let doc = apkaudio_visa::device_doc::from_pairs(row.fields.iter().map(|(k, v)| (*k, v.clone())));
+                let mut doc = apkaudio_visa::device_doc::from_pairs(row.fields.iter().map(|(k, v)| (*k, v.clone())));
+                if apkaudio_visa::device_doc::text(&doc, "connected") == "1" {
+                    doc.insert(apkaudio_visa::device_doc::VERIFIED_AT.to_string(), serde_json::Value::from(now));
+                }
                 let _ = mqtt_client.publish(row.topic_prefix.clone(), rumqttc::QoS::AtLeastOnce, true,
                     apkaudio_visa::device_doc::put(&row.topic_prefix, doc).into_bytes());
                 for key in ["Write", "Read"].iter().take(if row.commandable { 2 } else { 0 }) {
@@ -524,7 +574,19 @@ pub(crate) fn spawn(root: PathBuf, mqtt_host: String, mqtt_port: u16, no_scan: b
         // Injected at the END on purpose: it takes whatever `Dev<n>` index is
         // left after the real probes, so a talking instrument of the same model
         // never has its topic taken by a declared one.
-        for d in instruments::declared_devices(&root_for_scan) {
+        let declared = instruments::declared_devices(&root_for_scan);
+        // Their gateways, asked now (cached from above when already asked).
+        let declared_hosts: Vec<String> = declared.iter()
+            .filter_map(|d| apkaudio_visa::scanner::gpib_behind_gateway(&d.resource).map(|(h, _)| h))
+            .filter(|h| !gateway_listings.contains_key(h))
+            .collect();
+        if !declared_hosts.is_empty() {
+            let fresh = tokio::task::spawn_blocking(move || {
+                apkaudio_visa::scanner::gateway_listings(&declared_hosts)
+            }).await.unwrap_or_default();
+            gateway_listings.extend(fresh);
+        }
+        for d in declared {
             let count = counts.entry((d.dtype.clone(), d.model.clone())).or_insert(0);
             let topic_prefix = format!(
                 "APK.audio/System/Protocols/visa/Device/{}/{}/Dev{}",
@@ -539,10 +601,11 @@ pub(crate) fn spawn(root: PathBuf, mqtt_host: String, mqtt_port: u16, no_scan: b
             // tab and `devices_from_collected` builds its panel — but `status`
             // says `declared`, not `identified`. Nothing asked this instrument
             // who it is, and the row must not imply otherwise.
-            let now = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map(|x| x.as_secs()).unwrap_or(0);
-            let doc = apkaudio_visa::device_doc::from_pairs([
+            let now = apkaudio_visa::device_doc::now_secs();
+            // The sheet says WHERE it is; only its gateway, asked now, can say
+            // whether it is there. See `declared_presence`.
+            let presence = declared_presence(&d.resource, &gateway_listings);
+            let mut pairs: Vec<(&str, String)> = [
                 ("model", d.model.as_str()),
                 ("manufacturer", d.manufacturer.as_str()),
                 ("device_type", d.dtype.as_str()),
@@ -551,26 +614,23 @@ pub(crate) fn spawn(root: PathBuf, mqtt_host: String, mqtt_port: u16, no_scan: b
                 ("serial", ""),
                 ("firmware", ""),
                 ("raw_idn", ""),
-                ("status", "declared"),
-                ("connected", "1"),
-                ("reachable", "1"),
-                // A declared instrument is asserted present by the config
-                // rather than observed, and the assertion is present-tense —
-                // so it says so in the present tense. `online_since` is when
-                // the declaration was read, which is the only moment this path
-                // actually knows about.
-                ("last_online", apkaudio_contracts::presence::ONLINE_NOW),
-                ("online_since", &now.to_string()),
-            ].map(|(k, v)| (k, v.to_string())));
+            ].map(|(k, v)| (k, v.to_string())).to_vec();
+            pairs.extend(declared_fields(presence, now));
+            let doc = apkaudio_visa::device_doc::from_pairs(pairs);
             let _ = mqtt_client.publish(topic_prefix.clone(), rumqttc::QoS::AtLeastOnce, true,
                 apkaudio_visa::device_doc::put(&topic_prefix, doc).into_bytes());
             let _ = mqtt_client.publish(format!("{topic_prefix}/Write"),
                 rumqttc::QoS::AtLeastOnce, true, "");
             let _ = mqtt_client.publish(format!("{topic_prefix}/Read"),
                 rumqttc::QoS::AtLeastOnce, true, "");
-            scan_log(&mqtt_client, "ok", format!(
-                "declared {} {} at {}{}", d.manufacturer, d.model, d.resource,
-                if d.listen_only { " (listen-only — never probed)" } else { "" }));
+            scan_log(&mqtt_client, if presence.is_present() { "ok" } else { "warn" }, format!(
+                "declared {} {} at {}{} — {}", d.manufacturer, d.model, d.resource,
+                if d.listen_only { " (listen-only — never probed)" } else { "" },
+                presence.describe()));
+            if !presence.is_present() {
+                // Nothing to put in a known state: nobody is there to hear it.
+                continue;
+            }
 
             // Put it in a known state, now, from here.
             //
@@ -610,6 +670,9 @@ pub(crate) fn spawn(root: PathBuf, mqtt_host: String, mqtt_port: u16, no_scan: b
             .collect();
         for prefix in &unpublished {
             apk_plugin_runner::presence::unlink(prefix);
+            // Not found by this sweep: its document goes (it was only
+            // demoted, not deleted, while the sweep ran).
+            super::visa::wipe_device(&mqtt_client, prefix);
         }
 
         // Publish the fresh topic→resource mapping for the Write daemon.
@@ -636,27 +699,183 @@ pub(crate) fn spawn(root: PathBuf, mqtt_host: String, mqtt_port: u16, no_scan: b
         // the broker), which would otherwise queue a second scan.
         // Signal healthy discovery completion without affecting active handles
         println!("✅ [VISA AGENT] Discovery completed successfully. Active connections intact and undisturbed.");
-        let _ = mqtt_client.publish(
-            "APK.audio/System/Discovery/Activity",
-            rumqttc::QoS::AtMostOnce,
-            false,
-            r#"{"event":"health_check","detail":"Discovery active & healthy. Active connections untouched.","status":"ok"}"#,
-        );
 
         let interval = visa_scan_interval_secs();
         println!("⏸️  [VISA AGENT] Scan idle — auto-rescan in {}s or publish 1 to APK.audio/System/Protocols/visa/Device/Rescan.", interval);
         tokio::select! {
             _ = tokio::time::sleep(std::time::Duration::from_secs(interval)) => {
                 println!("⏰ [VISA AGENT] {}s background discovery timer triggered.", interval);
+                clean_slate = false;
             }
             msg = rescan_rx.recv() => {
                 if msg.is_none() {
                     break;
                 }
                 println!("🔁 [VISA AGENT] Rescan triggered from the bus.");
+                clean_slate = true;
             }
         }
 
         } // end scan loop
     });
+}
+
+/// Withdraw trust from every document in `prefixes` this process holds,
+/// handing each changed payload to `publish`. Returns how many changed.
+pub(crate) fn distrust_all(prefixes: &[String], mut publish: impl FnMut(&str, String)) -> usize {
+    let mut changed = 0;
+    for prefix in prefixes {
+        if let Some(payload) = apkaudio_visa::device_doc::distrust(prefix) {
+            publish(prefix, payload);
+            changed += 1;
+        }
+    }
+    changed
+}
+
+/// What can be known, NOW, about an instrument that never answers a query.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum DeclaredPresence {
+    /// Its gateway answered its bus-find page and listed this address.
+    Listed,
+    /// Its gateway answered its bus-find page, and this address was not listed.
+    ///
+    /// THIS IS THE BEST EVIDENCE THERE IS for a listen-only unit, and it is
+    /// weaker than an answer. The HP 3235 takes commands and replies to none, so
+    /// it does not answer the gateway's find either and is never listed. That
+    /// the gateway in front of it is alive is all anything can observe; it is
+    /// published as present on that evidence, and says so in `evidence`.
+    GatewayOnly,
+    /// No gateway answered (or the resource is not behind one, so there is no
+    /// one to ask). Not present.
+    Absent,
+}
+
+impl DeclaredPresence {
+    pub(crate) fn is_present(self) -> bool {
+        !matches!(self, DeclaredPresence::Absent)
+    }
+
+    pub(crate) fn describe(self) -> &'static str {
+        match self {
+            DeclaredPresence::Listed => "listed on its gateway's bus find",
+            DeclaredPresence::GatewayOnly => "gateway present now (a listen-only unit is never listed)",
+            DeclaredPresence::Absent => "its gateway did not answer — unreachable",
+        }
+    }
+}
+
+/// Judge a declared resource against this pass's gateway listings (host ->
+/// `Some(bus find)` for a gateway, `None` for a host that is not one).
+pub(crate) fn declared_presence(
+    resource: &str,
+    listings: &std::collections::HashMap<String, Option<Vec<String>>>,
+) -> DeclaredPresence {
+    let Some((host, device)) = apkaudio_visa::scanner::gpib_behind_gateway(resource) else {
+        return DeclaredPresence::Absent;
+    };
+    match listings.get(&host) {
+        Some(Some(listed)) if listed.iter().any(|l| l.eq_ignore_ascii_case(&device)) => {
+            DeclaredPresence::Listed
+        }
+        Some(Some(_)) => DeclaredPresence::GatewayOnly,
+        _ => DeclaredPresence::Absent,
+    }
+}
+
+/// The presence half of a declared instrument's document.
+///
+/// Present: connected/reachable 1, `verified_at` now, and the evidence named.
+/// Absent: connected/reachable 0, status `unreachable`, no `verified_at` — an
+/// empty value is dropped by `device_doc`, so the key is absent.
+pub(crate) fn declared_fields(presence: DeclaredPresence, now: u64) -> Vec<(&'static str, String)> {
+    if presence.is_present() {
+        vec![
+            ("status", "declared".to_string()),
+            ("connected", "1".to_string()),
+            ("reachable", "1".to_string()),
+            ("evidence", presence.describe().to_string()),
+            (apkaudio_visa::device_doc::VERIFIED_AT, now.to_string()),
+            ("last_online", apkaudio_contracts::presence::ONLINE_NOW.to_string()),
+            ("online_since", now.to_string()),
+        ]
+    } else {
+        vec![
+            ("status", "unreachable".to_string()),
+            ("connected", "0".to_string()),
+            ("reachable", "0".to_string()),
+            ("evidence", presence.describe().to_string()),
+            (apkaudio_visa::device_doc::VERIFIED_AT, String::new()),
+            ("last_online", String::new()),
+            ("online_since", String::new()),
+        ]
+    }
+}
+
+#[cfg(test)]
+mod trust_tests {
+    use super::*;
+    use std::collections::HashMap;
+
+    fn listings(gateway_up: bool) -> HashMap<String, Option<Vec<String>>> {
+        let mut m = HashMap::new();
+        m.insert("44.44.44.222".to_string(),
+                 gateway_up.then(|| vec!["gpib7,5".to_string(), "gpib7,6".to_string()]));
+        m
+    }
+
+    #[test]
+    fn a_rescan_leaves_nothing_trusted_until_it_answers_again() {
+        use apkaudio_visa::device_doc::{from_pairs, parse, put, text};
+        let a = "test/sweep/Generator/33210A/Dev0".to_string();
+        let b = "test/sweep/DMM/34401A/Dev0".to_string();
+        put(&a, from_pairs([("model", "33210A".into()), ("connected", "1".into()),
+                            ("reachable", "1".into()), ("verified_at", "1000".into())]));
+        put(&b, from_pairs([("model", "34401A".into()), ("connected", "1".into()),
+                            ("reachable", "1".into()), ("verified_at", "2000".into())]));
+        let mut published = Vec::new();
+        let n = distrust_all(&[a.clone(), b.clone(), "test/sweep/never".into()],
+                             |p, payload| published.push((p.to_string(), payload)));
+        assert_eq!(n, 2);
+        for (prefix, payload) in &published {
+            let doc = parse(payload.as_bytes()).unwrap();
+            assert_eq!(text(&doc, "connected"), "0", "{prefix}");
+            assert_eq!(text(&doc, "reachable"), "0", "{prefix}");
+            assert_eq!(text(&doc, "status"), "stale", "{prefix}");
+        }
+        let doc_a = parse(published[0].1.as_bytes()).unwrap();
+        assert_eq!(text(&doc_a, "verified_at"), "1000", "the last proof's age stays visible");
+    }
+
+    #[test]
+    fn a_declared_instrument_is_present_only_while_its_gateway_is() {
+        let r3235 = "TCPIP::44.44.44.222::gpib7,10::INSTR";
+        assert_eq!(declared_presence(r3235, &listings(true)), DeclaredPresence::GatewayOnly);
+        assert_eq!(declared_presence("TCPIP::44.44.44.222::gpib7,5::INSTR", &listings(true)),
+                   DeclaredPresence::Listed);
+        assert_eq!(declared_presence(r3235, &listings(false)), DeclaredPresence::Absent);
+        // Nobody asked about that host this pass: not present.
+        assert_eq!(declared_presence(r3235, &HashMap::new()), DeclaredPresence::Absent);
+        // Not behind a gateway: there is nothing to ask.
+        assert_eq!(declared_presence("TCPIP::44.44.44.9::INSTR", &listings(true)),
+                   DeclaredPresence::Absent);
+    }
+
+    #[test]
+    fn a_declared_document_says_what_the_gateway_said() {
+        let now = 1_700_000_000;
+        let field = |f: &[(&str, String)], k: &str| f.iter().find(|(key, _)| *key == k).map(|(_, v)| v.clone());
+        let up = declared_fields(DeclaredPresence::GatewayOnly, now);
+        assert_eq!(field(&up, "connected").as_deref(), Some("1"));
+        assert_eq!(field(&up, "verified_at"), Some(now.to_string()));
+        let down = declared_fields(DeclaredPresence::Absent, now);
+        assert_eq!(field(&down, "connected").as_deref(), Some("0"));
+        assert_eq!(field(&down, "status").as_deref(), Some("unreachable"));
+        // Through the store: an absent one carries no verification at all.
+        let payload = apkaudio_visa::device_doc::put("test/declared/Dev0",
+            apkaudio_visa::device_doc::from_pairs(down));
+        let doc = apkaudio_visa::device_doc::parse(payload.as_bytes()).unwrap();
+        assert!(!doc.contains_key("verified_at"));
+        assert!(!apkaudio_visa::device_doc::is_fresh(&doc, now));
+    }
 }

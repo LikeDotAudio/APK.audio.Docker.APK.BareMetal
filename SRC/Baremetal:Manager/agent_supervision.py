@@ -715,8 +715,13 @@ class ProtocolPlane:
         except Exception:                             # noqa: BLE001
             pass
 
-    def on_bus_message(self, topic: str, payload: str, _retained: bool) -> None:
-        """Observe discovery events and notify the instrument pod manager."""
+    def on_bus_message(self, topic: str, payload: str, retained: bool) -> None:
+        """Observe discovery events and notify the instrument pod manager.
+
+        A RETAINED MESSAGE IS HISTORY. It replays on subscribe at any age, so
+        it may still create a record (a hint to try) but never verifies one;
+        see instrument_launcher.VERIFIED_TTL_SECS.
+        """
         if not hasattr(self.supervisor, "instrument_manager"):
             return
         mgr = self.supervisor.instrument_manager
@@ -751,6 +756,7 @@ class ProtocolPlane:
                         # launcher recognise this message and the identified
                         # device as ONE instrument instead of two.
                         data.setdefault("presence_topic", topic)
+                        data["_verified"] = not retained
                         mgr.on_device_discovered(data)
                 return
 
@@ -758,7 +764,7 @@ class ProtocolPlane:
             if topic.startswith("APK.audio/System/Protocols/") and "/Device/" in topic:
                 parts = topic.split("/")
                 # VISA device object: one retained JSON per device; empty = gone.
-                visa = instrument_launcher.visa_device_object(parts, payload)
+                visa = instrument_launcher.visa_device_object(parts, payload, retained=bool(retained))
                 if visa is not None:
                     info, allow_create = visa
                     mgr.on_device_discovered(info, allow_create=allow_create)
@@ -826,6 +832,7 @@ class ProtocolPlane:
                 elif leaf == "Read":
                     info["read_topic"] = topic
 
+                info["_verified"] = not retained
                 # ONLY AN ANNOUNCING LEAF MAY CREATE. Under Device/ the
                 # depth is not fixed (the grammar's tail is a wildcard), so
                 # parts[7] is a device id in the VISA shape and a LEAF in

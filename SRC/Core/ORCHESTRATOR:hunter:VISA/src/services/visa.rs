@@ -17,9 +17,10 @@ use crate::{SCAN_LOG_TOPIC, SCAN_STATE_TOPIC, is_truthy_trigger};
 
 /// Seconds between heartbeat probes. `APKAUDIO_VISA_HEARTBEAT_SECS=0` disables it.
 ///
-/// ONE instrument is probed per tick, round-robin, so this is also the per-device
-/// load: a 24-instrument bench sees one VISA session every 20 seconds and each
-/// instrument is re-verified about every 8 minutes.
+/// ONE instrument is probed per tick, round-robin. This is the LONGEST pause:
+/// `heartbeat_pause` shortens it whenever the bench is large enough that a
+/// rotation would outrun `device_doc::VERIFIED_TTL_SECS` (a 24-instrument bench
+/// runs at 7 s, so each instrument is re-verified every ~4 minutes).
 ///
 /// That used to have to beat `ONLINE_WINDOW_SECONDS` (15 min) in
 /// `discovered.rs`, because a row was green while its timestamp was fresh. It
@@ -70,6 +71,9 @@ pub(crate) fn spawn_visa_heartbeat(
     mqtt_host: String,
     mqtt_port: u16,
 ) {
+    use apkaudio_visa::device_doc::{self, VERIFIED_AT};
+    use serde_json::json;
+
     let interval = visa_heartbeat_secs();
     if interval == 0 {
         println!("⏸️  [VISA HEARTBEAT] disabled (APKAUDIO_VISA_HEARTBEAT_SECS=0)");
@@ -91,28 +95,33 @@ pub(crate) fn spawn_visa_heartbeat(
                 |_| {},
             );
         });
-        println!("💓 [VISA HEARTBEAT] one instrument re-verified every {interval}s");
+        println!("💓 [VISA HEARTBEAT] one instrument re-verified at most every {interval}s, \
+                  every instrument within {}s", device_doc::VERIFIED_TTL_SECS);
 
         let mut misses: std::collections::HashMap<String, u32> = Default::default();
         let mut unreachable: std::collections::HashSet<String> = Default::default();
-        // Instrument -> when its current answering spell began, and when it
-        // last actually answered.
-        //
-        // VISA is the one hunter for which `last_online` earns its name. Every
-        // other agent retracts a device's whole subtree when it goes away, so
-        // the stamp is deleted at the exact moment it becomes worth reading;
-        // this one keeps the row and flips `reachable` to 0, so "it last
-        // answered at 14:36" is a fact somebody can still see. So the field is
-        // written HERE, once, on the way out — and carries `-1` (present tense,
-        // see `apkaudio_contracts::presence`) for as long as the instrument is
-        // answering, which is also what stops a 24-instrument bench restamping
-        // a timestamp every twenty seconds forever.
+        // Instrument -> when its current answering spell began. `last_online`
+        // carries `-1` (present tense, see `apkaudio_contracts::presence`) for
+        // as long as the instrument keeps proving itself; when the spell ends it
+        // becomes the last `verified_at`.
         let mut online_since: std::collections::HashMap<String, u64> = Default::default();
-        let mut answered_at: std::collections::HashMap<String, u64> = Default::default();
         let mut cursor: usize = 0;
+        let mut warned_overfull = false;
 
         loop {
-            tokio::time::sleep(std::time::Duration::from_secs(interval)).await;
+            // THE PAUSE FOLLOWS THE BENCH SIZE. One device per tick, and every
+            // device must be re-verified inside VERIFIED_TTL_SECS, so a bench
+            // that grew shortens the pause rather than letting its tail go stale.
+            let count = topic_to_resource.lock().unwrap().len();
+            let pause = heartbeat_pause(interval, count);
+            if !rotation_fits(pause, count) && !warned_overfull {
+                warned_overfull = true;
+                scan_log(&client, "warn", format!(
+                    "{count} instruments cannot all be re-verified within {}s at one probe per tick — \
+                     the ones not reached in time will read stale until they are",
+                    device_doc::VERIFIED_TTL_SECS));
+            }
+            tokio::time::sleep(pause).await;
 
             // A scan is already talking to every instrument on the bench, and
             // GPIB gateways serve one link at a time. Probing across it would
@@ -131,93 +140,236 @@ pub(crate) fn spawn_visa_heartbeat(
             // HashMap order is not stable across iterations; sorting makes the
             // rotation actually visit every device instead of resampling.
             devices.sort();
-            // A declared listen-only instrument answers no query, so probing it
-            // proves nothing and costs a gateway the whole timeout.
-            {
-                let skip = listen_only.lock().unwrap();
-                devices.retain(|(_, resource)| !skip.contains(resource));
-            }
-            if devices.is_empty() {
-                continue;
-            }
             misses.retain(|prefix, _| devices.iter().any(|(p, _)| p == prefix));
             online_since.retain(|prefix, _| devices.iter().any(|(p, _)| p == prefix));
-            answered_at.retain(|prefix, _| devices.iter().any(|(p, _)| p == prefix));
+
+            // THE TRUST WINDOW, enforced on every tick and for every device —
+            // not only the one this tick probes. Whatever has not proved itself
+            // within VERIFIED_TTL_SECS stops saying it is present.
+            let now = device_doc::now_secs();
+            for (prefix, resource) in &devices {
+                let Some(doc) = device_doc::get(prefix) else { continue };
+                if let Some(fields) = device_doc::stale_fields(&doc, now) {
+                    publish_patch(&client, prefix, &fields);
+                    online_since.remove(prefix);
+                    unreachable.insert(prefix.clone());
+                    scan_log(&client, "warn", format!(
+                        "{resource} not verified in {}s — stale", device_doc::VERIFIED_TTL_SECS));
+                }
+            }
 
             let (prefix, resource) = devices[cursor % devices.len()].clone();
             cursor = cursor.wrapping_add(1);
+            if resource.trim().is_empty() {
+                continue;
+            }
+
+            // A declared listen-only instrument answers no query, so `*IDN?`
+            // proves nothing and costs a gateway the whole timeout. Its gateway
+            // is asked instead — see `declared_presence`.
+            if listen_only.lock().unwrap().contains(&resource) {
+                let probe_for = resource.clone();
+                let presence = tokio::task::spawn_blocking(move || {
+                    let hosts: Vec<String> = apkaudio_visa::scanner::gpib_behind_gateway(&probe_for)
+                        .map(|(h, _)| vec![h])
+                        .unwrap_or_default();
+                    let listings = apkaudio_visa::scanner::gateway_listings(&hosts);
+                    super::visa_scan::declared_presence(&probe_for, &listings)
+                })
+                .await
+                .unwrap_or(super::visa_scan::DeclaredPresence::Absent);
+                let fields: Vec<(&str, serde_json::Value)> =
+                    super::visa_scan::declared_fields(presence, device_doc::now_secs())
+                        .into_iter()
+                        .map(|(k, v)| (k, if v.is_empty() { serde_json::Value::Null } else { json!(v) }))
+                        .collect();
+                publish_patch(&client, &prefix, &fields);
+                continue;
+            }
 
             let probe_res = tokio::time::timeout(
-                std::time::Duration::from_secs(3),
+                std::time::Duration::from_secs(PROBE_CEILING_SECS),
                 tokio::process::Command::new("python3")
                     .arg("-c")
                     .arg(VISA_PROBE_SCRIPT)
                     .arg(&resource)
                     .output()
             ).await;
-
-            let alive = match probe_res {
-                Ok(Ok(out)) => {
-                    let text = String::from_utf8_lossy(&out.stdout);
-                    serde_json::from_str::<serde_json::Value>(&text)
-                        .map(|v| v.get("error").is_none())
-                        .unwrap_or(false)
-                }
-                _ => false,
+            let answer: Option<serde_json::Value> = match probe_res {
+                Ok(Ok(out)) => serde_json::from_str(&String::from_utf8_lossy(&out.stdout)).ok(),
+                _ => None,
             };
 
-            if alive {
-                misses.insert(prefix.clone(), 0);
-                let now = std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .map(|d| d.as_secs())
-                    .unwrap_or(0);
-                // Remembered, not published. The one reader of "when did it
-                // last answer" is the transition below, and putting it on the
-                // bus every probe is the churn this whole change removes.
-                answered_at.insert(prefix.clone(), now);
-                // Only on the FIRST probe of a spell. Both values are constant
-                // while the instrument keeps answering, so there is nothing to
-                // say on the twentieth.
-                if let std::collections::hash_map::Entry::Vacant(e) =
-                    online_since.entry(prefix.clone())
-                {
-                    e.insert(now);
-                    publish_patch(&client, &prefix, &[
-                        ("last_online", serde_json::json!(apkaudio_contracts::presence::ONLINE_NOW)),
-                        ("online_since", serde_json::json!(now)),
-                        ("reachable", serde_json::json!(1)),
-                        ("connected", serde_json::json!(1)),
-                    ]);
-                }
-                if unreachable.remove(&prefix) {
-                    publish_patch(&client, &prefix, &[("status", serde_json::json!("identified"))]);
-                    scan_log(&client, "ok", format!("{resource} is answering again"));
-                }
-            } else {
-                let count = misses.entry(prefix.clone()).or_insert(0);
-                *count += 1;
-                if *count >= VISA_HEARTBEAT_FAILS && unreachable.insert(prefix.clone()) {
-                    // The spell is over, so `last_online` stops being a tense
-                    // and becomes a time: the last probe this instrument
-                    // actually answered. The row stays on the table carrying
-                    // it, which is the whole reason it is worth writing.
-                    online_since.remove(&prefix);
+            // "Something answered at that address" is not the instrument. The
+            // answer has to be THIS instrument: same serial, or for a
+            // serial-less box the same make and model.
+            let doc = device_doc::get(&prefix);
+            let verdict = heartbeat_verdict(doc.as_ref(), answer.as_ref());
+            let now = device_doc::now_secs();
+
+            match verdict {
+                HeartbeatVerdict::Verified => {
+                    misses.insert(prefix.clone(), 0);
                     let mut fields = vec![
-                        ("reachable", serde_json::json!(0)),
-                        ("connected", serde_json::json!(0)),
-                        ("status", serde_json::json!("unreachable")),
-                        ("online_since", serde_json::Value::Null),
+                        (VERIFIED_AT, json!(now)),
+                        ("reachable", json!(1)),
+                        ("connected", json!(1)),
+                        ("status", json!("identified")),
                     ];
-                    if let Some(last) = answered_at.remove(&prefix) {
-                        fields.push(("last_online", serde_json::json!(last.to_string())));
+                    if let std::collections::hash_map::Entry::Vacant(e) =
+                        online_since.entry(prefix.clone())
+                    {
+                        e.insert(now);
+                        fields.push(("last_online", json!(apkaudio_contracts::presence::ONLINE_NOW)));
+                        fields.push(("online_since", json!(now)));
                     }
                     publish_patch(&client, &prefix, &fields);
-                    scan_log(&client, "warn", format!("{resource} stopped answering"));
+                    if let Some(doc) = &doc {
+                        apk_plugin_runner::presence::seen(&visa_sighting(&resource, doc, true), None);
+                    }
+                    if unreachable.remove(&prefix) {
+                        scan_log(&client, "ok", format!("{resource} is answering again, as itself"));
+                    }
+                }
+                HeartbeatVerdict::Silent | HeartbeatVerdict::Impostor(_) => {
+                    let count = misses.entry(prefix.clone()).or_insert(0);
+                    *count += 1;
+                    // One silent probe is a busy gateway mid-transaction. A
+                    // DIFFERENT instrument answering is not ambiguous at all:
+                    // the lease moved, and this device is not here.
+                    if let HeartbeatVerdict::Impostor(other) = &verdict {
+                        *count = (*count).max(VISA_HEARTBEAT_FAILS);
+                        scan_log(&client, "warn", format!(
+                            "{resource} answers as '{other}' — not the instrument recorded there"));
+                    }
+                    if *count >= VISA_HEARTBEAT_FAILS && unreachable.insert(prefix.clone()) {
+                        online_since.remove(&prefix);
+                        let mut fields = vec![
+                            ("reachable", json!(0)),
+                            ("connected", json!(0)),
+                            ("status", json!("unreachable")),
+                            ("online_since", serde_json::Value::Null),
+                        ];
+                        // The spell is over, so `last_online` stops being a
+                        // tense and becomes a time: the last verification.
+                        let last = doc.as_ref().map(|d| device_doc::text(d, VERIFIED_AT)).unwrap_or_default();
+                        fields.push(("last_online", if last.is_empty() { serde_json::Value::Null } else { json!(last) }));
+                        publish_patch(&client, &prefix, &fields);
+                        scan_log(&client, "warn", format!("{resource} stopped answering as itself"));
+                    }
                 }
             }
         }
     });
+}
+
+/// The instrument as a presence sighting, built from its device document.
+///
+/// ONE builder for the scan and the heartbeat, so both report the SAME device
+/// id to the presence tracker: the heartbeat's re-verification is what keeps
+/// the tracker's clock (`PRESENCE_INACTIVE_AFTER`, the trust window) from
+/// running out between scans.
+///
+/// IDENTITY IS THE SERIAL WHEN THE SERIAL IS REAL, and the VISA resource
+/// otherwise — four HP 34401A DMMs on this bench all report serial "0".
+pub(crate) fn visa_sighting(
+    resource: &str,
+    doc: &serde_json::Map<String, serde_json::Value>,
+    online: bool,
+) -> apkaudio_contracts::device_publish::Sighting {
+    let field = |k: &str| apkaudio_visa::device_doc::text(doc, k).trim().to_string();
+    let model = {
+        let m = field("model");
+        if m.is_empty() { "Unknown".to_string() } else { m }
+    };
+    let mut sighting = apkaudio_contracts::device_publish::Sighting::new("visa", resource)
+        .class(&field("device_type"))
+        .made_by(&field("manufacturer"), &model)
+        .firmware(&field("firmware"))
+        .raw_idn(&field("raw_idn"))
+        .notes(&field("notes"))
+        .status(if online {
+            apkaudio_contracts::device_record::DeviceRecordStatus::Identified
+        } else {
+            apkaudio_contracts::device_record::DeviceRecordStatus::Unresponsive
+        })
+        .extra(apkaudio_contracts::device_record::DeviceRecordExtra {
+            midi: None,
+            visa: Some(apkaudio_contracts::device_record::DeviceRecordExtraVisa {
+                resource: resource.to_string(),
+            }),
+        });
+    if let Some(serial) = apkaudio_visa::device_doc::usable_serial(&field("serial")) {
+        sighting = sighting.serial(&serial);
+    }
+    sighting
+}
+
+/// The python probe's own ceiling.
+const PROBE_CEILING_SECS: u64 = 3;
+
+/// Headroom kept under the TTL, so a rotation that runs a little long (a probe
+/// that sat out its ceiling) still lands inside the window.
+const ROTATION_MARGIN_SECS: u64 = 60;
+
+/// The pause before the next heartbeat probe, for a bench of `devices`.
+///
+/// The configured interval, unless that would let the rotation outrun the trust
+/// window: `devices × (pause + probe ceiling)` must stay inside
+/// `VERIFIED_TTL_SECS − ROTATION_MARGIN_SECS`. Floored at half a second — below
+/// that the gateways are the bottleneck, and [`rotation_fits`] says so.
+pub(crate) fn heartbeat_pause(configured_secs: u64, devices: usize) -> std::time::Duration {
+    let configured_ms = configured_secs.saturating_mul(1000);
+    if devices == 0 {
+        return std::time::Duration::from_millis(configured_ms);
+    }
+    let budget_ms = (apkaudio_visa::device_doc::VERIFIED_TTL_SECS - ROTATION_MARGIN_SECS) * 1000
+        / devices as u64;
+    let pause_ms = budget_ms.saturating_sub(PROBE_CEILING_SECS * 1000).max(500);
+    std::time::Duration::from_millis(pause_ms.min(configured_ms))
+}
+
+/// Can one full rotation at this pause visit every device inside the TTL, even
+/// when every probe sits out its ceiling?
+pub(crate) fn rotation_fits(pause: std::time::Duration, devices: usize) -> bool {
+    let per_device = pause + std::time::Duration::from_secs(PROBE_CEILING_SECS);
+    per_device * devices as u32
+        <= std::time::Duration::from_secs(apkaudio_visa::device_doc::VERIFIED_TTL_SECS)
+}
+
+/// What one heartbeat probe proved.
+#[derive(Debug, PartialEq)]
+pub(crate) enum HeartbeatVerdict {
+    /// The instrument recorded here answered, as itself.
+    Verified,
+    /// Nothing identifiable answered (timeout, error, no document to compare).
+    Silent,
+    /// Something answered — and it is a different instrument (its `*IDN?`).
+    Impostor(String),
+}
+
+/// Judge one probe answer against the document it is meant to confirm.
+///
+/// Pure, so the rule is testable: presence is `*IDN?` answering at the
+/// resource NOW as the instrument the document names. With no document there is
+/// nothing to be the same AS, so nothing is verified.
+pub(crate) fn heartbeat_verdict(
+    doc: Option<&serde_json::Map<String, serde_json::Value>>,
+    answer: Option<&serde_json::Value>,
+) -> HeartbeatVerdict {
+    let Some(answer) = answer else { return HeartbeatVerdict::Silent };
+    if answer.get("error").is_some() {
+        return HeartbeatVerdict::Silent;
+    }
+    let raw = answer.get("raw_idn").and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
+    let Some(doc) = doc else { return HeartbeatVerdict::Silent };
+    if apkaudio_visa::device_doc::same_instrument(doc, answer) {
+        HeartbeatVerdict::Verified
+    } else if raw.is_empty() {
+        HeartbeatVerdict::Silent
+    } else {
+        HeartbeatVerdict::Impostor(raw)
+    }
 }
 
 /// Change some fields of a device and republish its WHOLE document. A device
@@ -234,7 +386,17 @@ fn publish_patch(client: &rumqttc::Client, prefix: &str, fields: &[(&str, serde_
 pub(crate) fn wipe_device(client: &rumqttc::Client, prefix: &str) {
     apkaudio_visa::device_doc::forget(prefix);
     let _ = client.publish(prefix.to_string(), rumqttc::QoS::AtLeastOnce, true, Vec::<u8>::new());
+    wipe_legacy_leaves(client, prefix);
+}
+
+/// Only the old per-field leaves under a device, leaving its document alone.
+pub(crate) fn wipe_legacy_leaves(client: &rumqttc::Client, prefix: &str) {
     for leaf in apkaudio_visa::device_doc::LEGACY_LEAVES {
+        // `Write`/`Read` are live channels of a device still in use; they are
+        // emptied when the scan republishes it.
+        if leaf == "Write" || leaf == "Read" {
+            continue;
+        }
         let _ = client.publish(format!("{prefix}/{leaf}"), rumqttc::QoS::AtLeastOnce, true, Vec::<u8>::new());
     }
 }
@@ -411,6 +573,19 @@ pub(crate) fn harvest_retained_device_prefixes(host: &str, port: u16) -> Vec<Str
 /// address is not — a device adopted from a run whose `resource` had already
 /// been cleared. The caller filters those; it must not probe "".
 pub(crate) fn harvest_retained_devices(host: &str, port: u16) -> std::collections::HashMap<String, String> {
+    harvest_retained_documents(host, port)
+        .into_iter()
+        .map(|(prefix, (resource, _))| (prefix, resource))
+        .collect()
+}
+
+/// The same sweep, keeping each device's whole document as well, so the boot
+/// can hold it to the trust window (see `device_doc::adopt`). `None` for a
+/// device known only from legacy per-field leaves.
+pub(crate) fn harvest_retained_documents(
+    host: &str,
+    port: u16,
+) -> std::collections::HashMap<String, (String, Option<serde_json::Map<String, serde_json::Value>>)> {
     use std::collections::HashMap;
 
     let mut opts = rumqttc::MqttOptions::new("apkaudio-visa-retained-harvest", host, port);
@@ -426,7 +601,7 @@ pub(crate) fn harvest_retained_devices(host: &str, port: u16) -> std::collection
         return HashMap::new();
     }
 
-    let mut prefixes: HashMap<String, String> = HashMap::new();
+    let mut prefixes: HashMap<String, (String, Option<serde_json::Map<String, serde_json::Value>>)> = HashMap::new();
     let deadline = std::time::Instant::now() + std::time::Duration::from_millis(1500);
     for notification in connection.iter() {
         if std::time::Instant::now() > deadline {
@@ -442,7 +617,7 @@ pub(crate) fn harvest_retained_devices(host: &str, port: u16) -> std::collection
             if let Some(doc) = apkaudio_visa::device_doc::parse(&p.payload) {
                 if p.topic.split('/').count() == 8 {
                     let resource = apkaudio_visa::device_doc::text(&doc, "resource");
-                    prefixes.insert(p.topic.clone(), resource.trim().chars().take(200).collect());
+                    prefixes.insert(p.topic.clone(), (resource.trim().chars().take(200).collect(), Some(doc)));
                 }
                 continue;
             }
@@ -455,7 +630,7 @@ pub(crate) fn harvest_retained_devices(host: &str, port: u16) -> std::collection
                     if key == "resource" {
                         // Clipped and trimmed: this becomes an argv to a probe
                         // subprocess, and it arrived off a broker.
-                        *entry = String::from_utf8_lossy(&p.payload).trim().chars().take(200).collect();
+                        entry.0 = String::from_utf8_lossy(&p.payload).trim().chars().take(200).collect();
                     }
                 }
             }
@@ -810,4 +985,79 @@ pub(crate) fn spawn_visa_write_daemon(
             }
         }
     });
+}
+
+#[cfg(test)]
+mod heartbeat_tests {
+    use super::*;
+    use serde_json::json;
+
+    fn doc(make: &str, model: &str, serial: &str) -> serde_json::Map<String, serde_json::Value> {
+        apkaudio_visa::device_doc::from_pairs([
+            ("manufacturer", make.to_string()),
+            ("model", model.to_string()),
+            ("serial", serial.to_string()),
+            ("resource", "TCPIP::44.44.44.155::INSTR".to_string()),
+        ])
+    }
+
+    fn idn(make: &str, model: &str, serial: &str) -> serde_json::Value {
+        json!({"manufacturer": make, "model": model, "serial": serial,
+               "raw_idn": format!("{make},{model},{serial},1.0")})
+    }
+
+    #[test]
+    fn only_the_recorded_instrument_answering_counts_as_alive() {
+        let gen = doc("Agilent Technologies", "33210A", "MY48000299");
+        assert_eq!(
+            heartbeat_verdict(Some(&gen), Some(&idn("Agilent Technologies", "33210A", "MY48000299"))),
+            HeartbeatVerdict::Verified
+        );
+        // DHCP handed .155 to something else that also answers *IDN?.
+        assert_eq!(
+            heartbeat_verdict(Some(&gen), Some(&idn("Rigol", "DS1054Z", "DS1ZA0000"))),
+            HeartbeatVerdict::Impostor("Rigol,DS1054Z,DS1ZA0000,1.0".into())
+        );
+        // Same model, another box.
+        assert!(matches!(
+            heartbeat_verdict(Some(&gen), Some(&idn("Agilent Technologies", "33210A", "MY00000001"))),
+            HeartbeatVerdict::Impostor(_)
+        ));
+        // Nothing, an error, or no document to compare with: never alive.
+        assert_eq!(heartbeat_verdict(Some(&gen), None), HeartbeatVerdict::Silent);
+        assert_eq!(heartbeat_verdict(Some(&gen), Some(&json!({"error": "VI_ERROR_TMO"}))),
+                   HeartbeatVerdict::Silent);
+        assert_eq!(heartbeat_verdict(None, Some(&idn("Agilent Technologies", "33210A", "MY48000299"))),
+                   HeartbeatVerdict::Silent);
+    }
+
+    #[test]
+    fn a_serial_less_meter_is_verified_on_make_and_model() {
+        let meter = doc("HEWLETT-PACKARD", "34401A", "0");
+        assert_eq!(heartbeat_verdict(Some(&meter), Some(&idn("HEWLETT-PACKARD", "34401A", "0"))),
+                   HeartbeatVerdict::Verified);
+        assert!(matches!(
+            heartbeat_verdict(Some(&meter), Some(&idn("HEWLETT-PACKARD", "3478A", "0"))),
+            HeartbeatVerdict::Impostor(_)
+        ));
+    }
+
+    #[test]
+    fn the_rotation_re_verifies_every_device_inside_the_ttl() {
+        let ttl = apkaudio_visa::device_doc::VERIFIED_TTL_SECS;
+        // A small bench keeps the configured pace.
+        assert_eq!(heartbeat_pause(20, 5), std::time::Duration::from_secs(20));
+        // Every size up to what one probe ceiling allows fits inside the TTL.
+        for devices in 1..=((ttl / (PROBE_CEILING_SECS + 1)) as usize) {
+            let pause = heartbeat_pause(20, devices);
+            assert!(rotation_fits(pause, devices),
+                    "{devices} devices at {pause:?} per tick overruns {ttl}s");
+        }
+        // 24 instruments at the old fixed 20 s was 8 minutes a rotation.
+        assert!(!rotation_fits(std::time::Duration::from_secs(20), 24));
+        assert!(rotation_fits(heartbeat_pause(20, 24), 24));
+        // A bench too big for one probe per tick is reported, not hidden: the
+        // unvisited ones are demoted by the stale sweep.
+        assert!(!rotation_fits(heartbeat_pause(20, 500), 500));
+    }
 }

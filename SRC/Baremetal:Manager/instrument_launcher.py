@@ -45,6 +45,7 @@ POD_NAME = "POD:APK_THICK"
 NAME_SANITIZE_RE = re.compile(r"[^a-zA-Z0-9_.-]+")
 IPV4_RE = re.compile(r"\b((?:[0-9]{1,3}\.){3}[0-9]{1,3})\b")
 MAC_RE = re.compile(r"([0-9a-fA-F]{2}[:-]){5}([0-9a-fA-F]{2})")
+OCTETS8_RE = re.compile(r"(?<![0-9a-fA-F])((?:[0-9a-fA-F]{2}[-_:]){7}[0-9a-fA-F]{2})(?![0-9a-fA-F])")
 MAC_HEX12_RE = re.compile(r"\b([0-9a-fA-F]{12})\b")
 EUI64_RE = re.compile(
     r"([0-9a-fA-F]{2})[-_:]([0-9a-fA-F]{2})[-_:]([0-9a-fA-F]{2})[-_:][fF]{2}[-_:][fF][eE][-_:]([0-9a-fA-F]{2})[-_:]([0-9a-fA-F]{2})[-_:]([0-9a-fA-F]{2})"
@@ -166,10 +167,18 @@ def extract_mac(s: str) -> Optional[str]:
     if m64:
         g = m64.groups()
         return f"{g[0]}:{g[1]}:{g[2]}:{g[3]}:{g[4]}:{g[5]}".lower()
+    # EIGHT OCTETS THAT ARE NOT AN EUI-64: a PTP identity whose last six are
+    # the MAC (`01:01:00:0a:92:02:77:5b`). Read as six from the left it was
+    # `01:01:00:0a:92:02` — no NIC's — and every such clock became its own box.
+    m8 = OCTETS8_RE.search(s)
+    if m8:
+        return ":".join(re.split(r"[-_:]", m8.group(1).lower())[-6:])
     m = MAC_RE.search(s)
     if m:
         return m.group(0).replace("-", ":").lower()
-    m12 = MAC_HEX12_RE.search(s)
+    # A UUID's last group is twelve hex digits too, and is not a MAC: a MAC
+    # is now checked against ARP, so a false one would bury a live device.
+    m12 = MAC_HEX12_RE.search(UUID_RE.sub(" ", s))
     if m12:
         val = m12.group(1).lower()
         return ":".join(val[i : i + 2] for i in range(0, 12, 2))
@@ -185,19 +194,47 @@ def extract_uuid(s: str) -> Optional[str]:
     return None
 
 
-def extract_hostname(s: str) -> Optional[str]:
+def extract_hostname(s: str, protocol: str = "") -> Optional[str]:
+    """The device's host name out of any spelling a sighting uses, or None.
+
+    ONE BOX, EVERY SPELLING, ONE ANSWER. The same device arrives as
+    `nmos:WBS-32ME-RIGHT.local:80` and `ravenna:WBS-32ME-RIGHT.local` (Discovery
+    presence ids — protocol, host, port), `WBS-32ME-RIGHT_local_80` (a topic
+    segment, where `.` cannot go), and `nmos-WBS-32ME-RIGHT.local-80` (the id
+    once sanitised for a container name). Every one must reduce to
+    `wbs-32me-right`, or the correlation index sees three devices.
+    ⚠️ The leading `<protocol>:` is NOT the host. Taking text-before-the-colon
+    keyed every NMOS node as `nmos` and every PTP clock as `ptp`, which split
+    one box into three containers AND merged unrelated boxes into one.
+    A MAC, a UUID or an IP is not a host name either — they have their own
+    indices — so those answer None.
+    """
     if not s:
         return None
     clean = s.strip().lower()
-    if ":" in clean:
-        clean = clean.split(":")[0]
+    proto = (protocol or "").strip().lower()
+    # `<protocol>:` — the Discovery presence form. The protocol that found it
+    # is stripped by name; any other leading word is stripped only when a host
+    # follows it, so `host:port` keeps its host.
+    head, sep, rest = clean.partition(":")
+    if sep and rest and (head == proto or re.fullmatch(r"[a-z][a-z0-9_+]*", head)
+                         and not re.fullmatch(r"[0-9a-f]{2}", head)):
+        clean = rest
+    # `<protocol>-` — the same, after sanitising turned the colon into a dash.
+    if proto and clean.startswith(proto + "-"):
+        clean = clean[len(proto) + 1:]
+    # `_local` is `.local` in a topic segment.
+    clean = re.sub(r"_local(?=$|[_:-])", ".local", clean)
     if ".local" in clean:
         clean = clean.split(".local")[0]
-    if ":" in clean:
-        clean = clean.split(":")[-1]
+    elif ":" in clean:                                  # host:port
+        clean = clean.split(":")[0]
     clean = re.sub(r"[\s_]+", "-", clean)
     clean = clean.strip("-.")
-    if extract_uuid(clean) or extract_ip(clean):
+    if extract_uuid(clean) or extract_ip(clean) or extract_mac(clean):
+        return None
+    # `Dev0` is a slot behind a gateway, one per model — not one box.
+    if re.fullmatch(r"dev\d+", clean):
         return None
     return clean if len(clean) >= 3 else None
 
@@ -235,11 +272,16 @@ _META_DEV_IDS = {"event", "status", "lifecycle", "channels", "n-a", "state", "de
 _NOT_FAMILIES = ("all_discovered", "alldiscovered", "all-discovered", "connectionmap")
 
 
-def visa_device_object(parts: List[str], payload: str) -> Optional[Tuple[dict, bool]]:
+def visa_device_object(parts: List[str], payload: str, retained: bool = False,
+                       now: Optional[float] = None) -> Optional[Tuple[dict, bool]]:
     """(info, allow_create) for a VISA device-object topic, else None.
 
     None means "not an object" — the caller keeps its leaf handling. An empty
     payload yields an offline update that never creates.
+
+    info["_verified"] says whether THIS document proves the device present
+    now: connected == "1", no absent status, and either received live or
+    stamped fresh (see document_is_fresh). A retained replay is history.
     """
     if len(parts) != 8 or parts[3] != "visa":
         return None
@@ -251,7 +293,7 @@ def visa_device_object(parts: List[str], payload: str) -> Optional[Tuple[dict, b
     node = "/".join(parts)
     lookup_id = f"{model.lower()}-{dev_id.lower()}" if (dev_id.lower().startswith("dev") and model) else dev_id
     info = {"id": lookup_id, "family": family, "model": model, "protocol": "visa", "raw_dev": dev_id,
-            "write_topic": f"{node}/Write", "read_topic": f"{node}/Read"}
+            "write_topic": f"{node}/Write", "read_topic": f"{node}/Read", "_verified": False}
     if not payload.strip():
         info["status"] = "offline"
         return info, False
@@ -275,7 +317,46 @@ def visa_device_object(parts: List[str], payload: str) -> Optional[Tuple[dict, b
         info["family"] = doc["device_type"]
     if "connected" in doc:
         info["status"] = "online" if doc["connected"] == "1" else "offline"
+    # The hunter's heartbeat re-*IDN?s by resource and says so here when the
+    # instrument stops answering: that is the device NOT being there.
+    if doc.get("status", "").lower() in ABSENT_STATUSES or doc.get("reachable") == "0":
+        info["status"] = "offline"
+    present = doc.get("connected") == "1" and info.get("status") != "offline"
+    info["_verified"] = present and (not retained or document_is_fresh(doc, now))
     return info, bool(resource or doc.get("raw_idn"))
+
+
+def _epoch(value: str) -> Optional[float]:
+    """Seconds since the epoch from a number (s or ms) or an ISO-8601 string."""
+    value = _text(value)
+    if not value or value == "-1":
+        return None
+    try:
+        number = float(value)
+        return number / 1000.0 if number > 1e12 else number
+    except ValueError:
+        pass
+    try:
+        return datetime.fromisoformat(value.replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return None
+
+
+def document_is_fresh(doc: Dict[str, str], now: Optional[float] = None) -> bool:
+    """Does a (retained) document's OWN timestamp prove it is recent?
+
+    RETAINED MESSAGES REPLAY ON SUBSCRIBE, so a document can be any age. It
+    counts only when it proves it was written within VERIFIED_TTL_SECS:
+    `last_seen` if it carries one, else `online_since` while `last_online` is
+    "-1" (online now) — a document cannot predate the moment its device came
+    online, so a recent online_since is a recent document. An old
+    online_since proves nothing about when the document was written.
+    """
+    now = time.time() if now is None else now
+    stamp = _epoch(doc.get("last_seen", ""))
+    if stamp is None and _text(doc.get("last_online")) == "-1":
+        stamp = _epoch(doc.get("online_since", ""))
+    return stamp is not None and -60.0 <= now - stamp <= VERIFIED_TTL_SECS
 
 # ── ALL THINGS NOT REACHABLE ARE DEAD.
 # A container here is a CONSEQUENCE of an instrument, and nothing used to take
@@ -299,13 +380,36 @@ LIVENESS_INTERVAL_SECS = 5.0
 PROC_NET_ARP = "/proc/net/arp"
 ATF_COM = 0x2  # neighbour entry complete — the host answered ARP
 
+# ── IT SHOULD NOT TRUST ANYTHING.
+# DHCP reshuffled the bench: the 33210A (MY48000299) left 44.44.44.155 for .152
+# and a Google Cast group took .155. The Cast group ANSWERS, so a liveness test
+# that only asked "is anything at this IP?" kept apk-visa-33210a-dev0 green for
+# ever. An address is a HINT to try, never an identity. A record is trusted for
+# VERIFIED_TTL_SECS after its identity was last proven at that address:
+#   * a hunter document saying connected=1, received live or stamped fresh
+#     (retained replays are history — see document_is_fresh), or any other
+#     LIVE announcement of the device;
+#   * the ARP entry at its IP holding the MAC the device was verified with.
+# Past the TTL the record is stale and its container is buried outright; that
+# includes containers adopted from Docker at boot, which start stale. Negative
+# evidence (unreachable, a different MAC at the IP, the hunter saying
+# unreachable/offline/wiped) buries sooner, after LIVENESS_STRIKES passes.
+VERIFIED_TTL_SECS = 300.0
+ABSENT_STATUSES = frozenset({"offline", "unreachable", "gone", "dead"})
+# Serial numbers that identify nothing: the 34401A answers *IDN? with "0".
+NON_SERIALS = frozenset({"", "0", "none", "n/a", "na", "null", "unknown", "-"})
 
-def arp_resolved(ip: str, arp_path: str = PROC_NET_ARP) -> bool:
-    """True when the kernel holds a COMPLETE neighbour entry for this IP.
 
-    The fallback for a host that silently drops every TCP knock: it still has
-    to answer ARP to be on the wire at all. FAILED/INCOMPLETE entries read
-    flags 0x0 and an all-zero MAC.
+def usable_serial(serial: Any) -> str:
+    """The serial as an identity (upper-cased), or "" when it identifies nothing."""
+    text = _text(serial)
+    return "" if text.lower() in NON_SERIALS else text.upper()
+
+
+def arp_mac(ip: str, arp_path: str = PROC_NET_ARP) -> Optional[str]:
+    """The MAC of a COMPLETE neighbour entry for this IP, else None.
+
+    FAILED/INCOMPLETE entries read flags 0x0 and an all-zero MAC.
     """
     try:
         with open(arp_path, "r", encoding="utf-8") as f:
@@ -318,10 +422,19 @@ def arp_resolved(ip: str, arp_path: str = PROC_NET_ARP) -> bool:
                     except ValueError:
                         continue
                     if flags & ATF_COM and cols[3] != "00:00:00:00:00:00":
-                        return True
+                        return cols[3].lower()
     except OSError:
         pass
-    return False
+    return None
+
+
+def arp_resolved(ip: str, arp_path: str = PROC_NET_ARP) -> bool:
+    """True when the kernel holds a COMPLETE neighbour entry for this IP.
+
+    The fallback for a host that silently drops every TCP knock: it still has
+    to answer ARP to be on the wire at all.
+    """
+    return arp_mac(ip, arp_path) is not None
 
 
 def host_reachable(ip: str, timeout: float = LIVENESS_TIMEOUT_SECS) -> bool:
@@ -335,6 +448,20 @@ def host_reachable(ip: str, timeout: float = LIVENESS_TIMEOUT_SECS) -> bool:
         except OSError:
             continue
     return arp_resolved(ip)
+
+
+# Family/model words that say which listener heard a device, not what it is.
+GENERIC_IDENTITY_WORDS = frozenset({"dnssd", "mdns", "instrument", "visa", "device", "generic", "unknown"})
+
+
+def identity_improves(current: str, candidate: str) -> bool:
+    """True when `candidate` is a better family/model than `current`: it fills
+    a blank or replaces a generic word. Specific never yields to specific."""
+    cand = _text(candidate)
+    if not cand or _is_placeholder(cand) or cand.lower() in GENERIC_IDENTITY_WORDS:
+        return False
+    cur = _text(current)
+    return not cur or _is_placeholder(cur) or cur.lower() in GENERIC_IDENTITY_WORDS
 
 
 def now_iso() -> str:
@@ -710,6 +837,12 @@ class InstrumentRecord:
     container_status: str = "unlaunched"  # unlaunched, running, stopped, error
     last_error: str = ""
     mounts: List[str] = dataclasses.field(default_factory=list)
+    # WHAT IT WAS VERIFIED AS. The MAC is only ever recorded from a verifying
+    # sighting (the device said so, or ARP at its IP while it was proven
+    # present) — never from a retained replay — so an ARP match later is a
+    # re-verification rather than a tautology.
+    mac: str = ""
+    uuid: str = ""
 
     def as_dict(self) -> dict:
         return dataclasses.asdict(self)
@@ -748,6 +881,15 @@ class InstrumentPodManager:
         # device_id -> consecutive failed reachability probes
         self.liveness_misses: Dict[str, int] = {}
         self.reachable: Callable[[str], bool] = host_reachable
+        self.arp_mac: Callable[[str], Optional[str]] = arp_mac
+        # Monotonic clock for the trust TTL, wall clock for document stamps.
+        self.clock: Callable[[], float] = time.monotonic
+        self.wall_clock: Callable[[], float] = time.time
+        self.started_at = self.clock()
+        # device_id -> when its identity was last PROVEN present.
+        self.verified_at: Dict[str, float] = {}
+        # device_id -> when this record came to exist (adopted or discovered).
+        self.tracked_since: Dict[str, float] = {}
         self._patrol_thread: Optional[threading.Thread] = None
 
         # Resolve host directories for INSTRUMENTS and plugin to mount into containers
@@ -964,6 +1106,34 @@ class InstrumentPodManager:
             except Exception:
                 pass
 
+    @staticmethod
+    def _record_ip(inst: InstrumentRecord) -> Optional[str]:
+        return extract_ip(inst.resource) or extract_ip(inst.device_id)
+
+    @staticmethod
+    def _contradiction(inst: InstrumentRecord, serial: Any, mac: Optional[str],
+                       uuid: Optional[str]) -> str:
+        """Why this sighting cannot be that record ("" when nothing says so).
+
+        Only real identities count, and only when BOTH sides have one: a
+        serial of "0" or "n/a", a missing MAC or uuid, contradicts nothing.
+        """
+        mine, theirs = usable_serial(inst.serial), usable_serial(serial)
+        if mine and theirs and mine != theirs:
+            return f"serial {theirs} is not {mine}"
+        if mac and inst.mac and mac.lower() != inst.mac.lower():
+            return f"MAC {mac} is not {inst.mac}"
+        if uuid and inst.uuid and uuid != inst.uuid:
+            return f"uuid {uuid} is not {inst.uuid}"
+        return ""
+
+    def _is_trusted(self, dev_id: Optional[str], now: Optional[float] = None) -> bool:
+        """Verified present within VERIFIED_TTL_SECS."""
+        stamp = self.verified_at.get(dev_id or "")
+        if stamp is None:
+            return False
+        return (self.clock() if now is None else now) - stamp < VERIFIED_TTL_SECS
+
     def on_device_discovered(self, info: dict, allow_create: bool = True) -> Optional[InstrumentRecord]:
         """Handle a device discovery event from MQTT or active sweep."""
         with self.lock:
@@ -1006,10 +1176,15 @@ class InstrumentPodManager:
                 or extract_mac(raw_id)
                 or extract_mac(resource)
             )
+            given_mac = found_mac
+            # What answers ARP at that address NOW — the only MAC a bare IP
+            # sighting can be checked against.
+            if not found_mac and found_ip:
+                found_mac = self.arp_mac(found_ip)
             found_uuid = extract_uuid(info.get("uuid") or "") or extract_uuid(raw_id) or extract_uuid(presence_topic)
             found_host = (
-                extract_hostname(info.get("hostname") or info.get("host") or "")
-                or extract_hostname(raw_id)
+                extract_hostname(info.get("hostname") or info.get("host") or "", protocol)
+                or extract_hostname(raw_id, protocol)
             )
 
             # WHAT IT IS, not what discovery had not got round to asking yet.
@@ -1020,6 +1195,12 @@ class InstrumentPodManager:
             )
             make = info.get("make") or info.get("manufacturer") or ""
             serial = info.get("serial") or ""
+            # DOES THIS MESSAGE PROVE THE DEVICE IS THERE NOW? Only an
+            # announcing message that does not say absent, and — for callers
+            # that know — was live or freshly stamped (info["_verified"]).
+            absent = _text(info.get("status")).lower() in ABSENT_STATUSES
+            verifying = bool(allow_create and not absent and info.get("_verified", True))
+            now = self.clock()
 
             # 3. Protocol presence topic alias
             if presence_topic:
@@ -1030,18 +1211,41 @@ class InstrumentPodManager:
 
             is_gw = is_gateway_entity(family, model, resource)
 
-            # 4. Correlate and group duplicates by hardware/network identity
-            canonical_id = None
+            # 4. Correlate and group duplicates by hardware/network identity.
+            # AN ADDRESS IS NOT AN IDENTITY. Every index is a hint: a match
+            # folds only when the record still exists, no identity contradicts
+            # (serial, MAC, uuid), and — for the weak keys, IP and hostname,
+            # which DHCP and mDNS hand to whoever asks next — only onto a
+            # record verified within the TTL. Otherwise the sighting is a
+            # device of its own.
+            candidates: List[Tuple[str, Optional[str]]] = []
             if presence_topic and presence_topic in self.presence_aliases:
-                canonical_id = self.presence_aliases[presence_topic]
-            elif found_ip and found_ip in self.by_ip and not is_gw:
-                canonical_id = self.by_ip[found_ip]
-            elif found_mac and found_mac in self.by_mac and not is_gw:
-                canonical_id = self.by_mac[found_mac]
-            elif found_uuid and found_uuid in self.by_uuid:
-                canonical_id = self.by_uuid[found_uuid]
-            elif found_host and found_host in self.by_host and not is_gw:
-                canonical_id = self.by_host[found_host]
+                candidates.append(("presence", self.presence_aliases[presence_topic]))
+            if found_ip and found_ip in self.by_ip and not is_gw:
+                candidates.append(("ip", self.by_ip[found_ip]))
+            if given_mac and given_mac in self.by_mac and not is_gw:
+                candidates.append(("mac", self.by_mac[given_mac]))
+            if found_uuid and found_uuid in self.by_uuid:
+                candidates.append(("uuid", self.by_uuid[found_uuid]))
+            if found_host and found_host in self.by_host and not is_gw:
+                candidates.append(("host", self.by_host[found_host]))
+            canonical_id = None
+            for route, candidate in candidates:
+                rec = self.instruments.get(candidate or "")
+                if rec is None:
+                    # A presence alias may name the id the protocol layer is
+                    # about to file the device under (_absorb_presence_alias);
+                    # burial clears aliases, so this one is a name, not stale.
+                    if route == "presence" and candidate:
+                        canonical_id = candidate
+                        break
+                    continue  # stale index entry: it names nothing any more
+                if self._contradiction(rec, serial, found_mac, found_uuid):
+                    continue
+                if route in ("ip", "host") and not self._is_trusted(candidate, now):
+                    continue
+                canonical_id = candidate
+                break
 
             orig_raw_id = raw_id
             if raw_id.lower().startswith("dev") and model:
@@ -1070,6 +1274,22 @@ class InstrumentPodManager:
                 canonical_id = device_id
 
             target_id = canonical_id or device_id
+
+            # SAME NAME, DIFFERENT DEVICE — or the same device somewhere else.
+            # Either way the running container is aimed at the wrong thing
+            # (its resource is baked into its env), so the old record goes and
+            # a fresh one is made from this sighting. An unverified message
+            # (a retained replay) may not overrule a trusted record.
+            existing = self.instruments.get(target_id)
+            if existing is not None:
+                why = self._contradiction(existing, serial, found_mac, found_uuid)
+                old_ip = self._record_ip(existing)
+                if not why and found_ip and old_ip and found_ip != old_ip:
+                    why = f"moved {old_ip} -> {found_ip}"
+                if why:
+                    if not allow_create or (self._is_trusted(target_id, now) and not verifying):
+                        return None
+                    self._bury_locked(target_id, f"superseded: {why}")
 
             # Topics keep their fixed depth — see TOPIC_FAMILY_FALLBACK.
             topic_family = family or TOPIC_FAMILY_FALLBACK
@@ -1102,6 +1322,7 @@ class InstrumentPodManager:
                     container_name=c_name,
                 )
                 self.instruments[target_id] = inst
+                self.tracked_since[target_id] = now
                 canonical_id = target_id
             else:
                 inst.last_seen = now_iso()
@@ -1115,18 +1336,35 @@ class InstrumentPodManager:
                     inst.protocol = protocol
                 if info.get("status"):
                     inst.status = info["status"]
-                # IDENTITY ONLY EVER IMPROVES.
-                if family and (family != inst.family or inst.family == "dnssd"):
+                # IDENTITY ONLY EVER IMPROVES — and "different" is not
+                # "better". Two announcers spell one box differently (the Cast
+                # plugin says `chromecast`/"Chromecast Audio", DNS-SD says
+                # `dnssd`/"Google Cast Group"), and taking whichever spoke last
+                # renamed the container on every message: destroy + create,
+                # several times a second, so the device never stayed up long
+                # enough to be trusted. A name is replaced only when it was
+                # generic; once specific, it stays.
+                if identity_improves(inst.family, family):
                     inst.family = family
-                if model and model != inst.model:
+                if identity_improves(inst.model, model):
                     inst.model = model
                 self._rename_to_current_identity(inst)
+
+            # STORE WHAT WAS FOUND — as a hint to try next time. The MAC is
+            # kept only from a verifying sighting, so a later ARP match at
+            # this IP re-proves THIS device rather than whatever answered.
+            if found_uuid and not inst.uuid:
+                inst.uuid = found_uuid
+            if found_mac and not inst.mac and (given_mac or verifying):
+                inst.mac = found_mac
+            if verifying:
+                self.verified_at[target_id] = now
 
             # Register/update correlation indices for canonical_id
             if found_ip and not is_gw:
                 self.by_ip[found_ip] = canonical_id
-            if found_mac and not is_gw:
-                self.by_mac[found_mac] = canonical_id
+            if given_mac and not is_gw:
+                self.by_mac[given_mac] = canonical_id
             if found_uuid:
                 self.by_uuid[found_uuid] = canonical_id
             if found_host and not is_gw:
@@ -1141,7 +1379,10 @@ class InstrumentPodManager:
 
             # A device the protocol layer has just called offline gets no
             # container — the patrol would only have to take it away again.
-            if self.auto_launch and inst.container_status != "running" and inst.status != "offline":
+            # And none for one that is not verified present right now.
+            if (self.auto_launch and inst.container_status != "running"
+                    and inst.status.lower() not in ABSENT_STATUSES
+                    and self._is_trusted(target_id, now)):
                 self._launch_container_locked(inst)
 
             return inst
@@ -1394,9 +1635,17 @@ class InstrumentPodManager:
                     except Exception:
                         pass
                     continue
-                if not is_gw and c_ip and c_ip in self.by_ip:
-                    existing_id = self.by_ip[c_ip]
-                    existing_rec = self.instruments.get(existing_id)
+                # ANOTHER RECORD CLAIMING THIS IP IS NOT A REASON TO DELETE: DHCP
+                # hands addresses on, so it may be a different device entirely.
+                # The container is adopted as what its labels say it is, and
+                # like every adopted container it is STALE until verified — the
+                # patrol buries it once VERIFIED_TTL_SECS pass without proof.
+                # THE SAME BOX UNDER ANOTHER PROTOCOL'S SPELLING, adopted from
+                # a container with no address on it: by host, as discovery
+                # groups it. Without this a restart re-adopted every duplicate.
+                c_host = None if is_gw else extract_hostname(dev_id, protocol)
+                if c_host and c_host in self.by_host:
+                    existing_rec = self.instruments.get(self.by_host[c_host])
                     if existing_rec and existing_rec.container_name and existing_rec.container_name != c_name:
                         try:
                             self.docker.remove_container(c_name, force=True)
@@ -1429,8 +1678,13 @@ class InstrumentPodManager:
                     )
                     rec.mounts = [f"{m['Source']} -> {m['Target']}" for m in self._build_mounts(rec)]
                     self.instruments[dev_id] = rec
-                    if not is_gw and c_ip:
+                    self.tracked_since[dev_id] = self.clock()
+                    # An unverified adoption never takes an address from a
+                    # record that still exists.
+                    if not is_gw and c_ip and self.by_ip.get(c_ip) not in self.instruments:
                         self.by_ip[c_ip] = dev_id
+                    if c_host:
+                        self.by_host[c_host] = dev_id
                     self._rename_to_current_identity(rec)
 
             for inst in self.instruments.values():
@@ -1440,33 +1694,66 @@ class InstrumentPodManager:
                     inst.container_status = "stopped"
 
     def patrol_liveness(self) -> List[str]:
-        """One pass: probe every instrument's host, bury the unreachable ones.
+        """One pass: re-verify every instrument, bury the ones that are not there.
 
+        A record lives only while its device is verified present as ITSELF:
+          * STALE — not verified within VERIFIED_TTL_SECS (adopted records
+            start stale; see VERIFIED_TTL_SECS) — is buried at once;
+          * unreachable, a different (or no) MAC answering ARP at its IP, or
+            the bus calling it offline/unreachable/wiped, is a strike, and
+            LIVENESS_STRIKES in a row bury it;
+          * reachable with its own MAC at its IP re-verifies it.
         Probes run OUTSIDE the lock (a dead host costs seconds of timeout) and
         once per IP — every instrument behind one GPIB gateway shares its
-        gateway's address and lives or dies with it. Returns the buried ids.
+        gateway's address. No IP (USB, serial) skips the network checks only.
+        Returns the buried ids.
         """
         with self.lock:
-            targets = {
-                dev_id: extract_ip(inst.resource) or extract_ip(dev_id)
-                for dev_id, inst in self.instruments.items()
-            }
-        # No IP (USB, serial) is not the same as unreachable: leave it be.
-        targets = {d: ip for d, ip in targets.items() if ip}
-        verdicts = {ip: self.reachable(ip) for ip in set(targets.values())}
+            snapshot = {dev_id: (inst, self._record_ip(inst), inst.mac)
+                        for dev_id, inst in self.instruments.items()}
+        verdicts = {ip: self.reachable(ip)
+                    for ip in {ip for _, ip, _ in snapshot.values() if ip}}
+        # Read ARP AFTER the knock: the knock is what fills the neighbour table.
+        at_ip = {ip: self.arp_mac(ip)
+                 for ip in {ip for _, ip, mac in snapshot.values() if ip and mac}}
 
         buried: List[str] = []
         with self.lock:
-            for dev_id, ip in targets.items():
-                if dev_id not in self.instruments:
+            now = self.clock()
+            for dev_id, (inst, ip, mac) in snapshot.items():
+                if self.instruments.get(dev_id) is not inst:
+                    continue  # buried or superseded while we probed
+                strike = ""
+                if ip and not verdicts[ip]:
+                    strike = f"{ip} unreachable"
+                elif ip and mac:
+                    seen = at_ip.get(ip)
+                    if seen is None:
+                        strike = f"{ip} has no complete ARP entry"
+                    elif seen != mac.lower():
+                        strike = f"{ip} answers as {seen}, not {mac}"
+                    else:
+                        self.verified_at[dev_id] = now  # its own MAC, at its IP
+                if not strike and inst.status.lower() in ABSENT_STATUSES:
+                    strike = f"bus says {inst.status}"
+
+                anchor = self.verified_at.get(dev_id)
+                if anchor is None:
+                    anchor = self.tracked_since.get(dev_id, self.started_at)
+                if now - anchor >= VERIFIED_TTL_SECS:
+                    what = "last verified" if dev_id in self.verified_at else "never verified"
+                    self._bury_locked(dev_id, f"stale: {what} {now - anchor:.0f}s ago"
+                                      + (f"; {strike}" if strike else ""))
+                    buried.append(dev_id)
                     continue
-                if verdicts[ip]:
+
+                if not strike:
                     self.liveness_misses.pop(dev_id, None)
                     continue
                 misses = self.liveness_misses.get(dev_id, 0) + 1
                 self.liveness_misses[dev_id] = misses
                 if misses >= LIVENESS_STRIKES:
-                    self._bury_locked(dev_id, f"{ip} unreachable for {misses} probes")
+                    self._bury_locked(dev_id, f"{strike} for {misses} probes")
                     buried.append(dev_id)
         return buried
 
@@ -1478,6 +1765,8 @@ class InstrumentPodManager:
         """
         inst = self.instruments.pop(dev_id, None)
         self.liveness_misses.pop(dev_id, None)
+        self.verified_at.pop(dev_id, None)
+        self.tracked_since.pop(dev_id, None)
         if inst is None:
             return
         logger.warning("instrument %s is DEAD (%s) — removing %s", dev_id, reason, inst.container_name)

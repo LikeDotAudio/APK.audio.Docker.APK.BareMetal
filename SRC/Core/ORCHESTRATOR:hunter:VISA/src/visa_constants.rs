@@ -166,8 +166,17 @@ except Exception as e:
                         res += chunk
                     return res
 
+                # The link is created to the device the RESOURCE names, never
+                # a blanket `inst0`. Asking `inst0` on behalf of
+                # `TCPIP::<lan instrument>::gpib7,1::INSTR` got the LAN
+                # instrument's own answer, and a 33220A was published as a
+                # GPIB device at an address it never had. On a real gateway
+                # `inst0` is refused, so this also never lied for them.
+                dm = re.match(r'TCPIP[0-9]*::[^:]+::([^:]+)::INSTR$', resource, re.I)
+                device_name = (dm.group(1) if dm else 'inst0').encode()
+                padded = device_name + b'\0' * ((4 - len(device_name) % 4) % 4)
                 cl = struct.pack('>LLLLLLLLLL', 1, 0, 2, 395183, 1, 10, 0, 0, 0, 0)
-                cl += struct.pack('>LLLL', 0, 0, 2000, 5) + b'inst0\0\0\0'
+                cl += struct.pack('>LLLL', 0, 0, 2000, len(device_name)) + padded
                 r_cl = rpc_call(cl)
                 if r_cl and len(r_cl) >= 32:
                     vlen = struct.unpack('>L', r_cl[16:20])[0]

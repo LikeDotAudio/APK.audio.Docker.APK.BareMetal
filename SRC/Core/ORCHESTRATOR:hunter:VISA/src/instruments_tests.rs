@@ -1008,8 +1008,9 @@ fn a_second_box_of_the_same_model_cannot_take_an_index_that_is_taken() {
 
     // The two addresses on one serial are one identity and hold one index —
     // fixing the collision must not split a box that is deliberately shared.
+    // And since identity is the serial, they are ONE device, not two consoles.
     let generators: Vec<&Device> = merged.iter().filter(|d| d.dtype == "Generator").collect();
-    assert_eq!(generators.len(), 2);
+    assert_eq!(generators.len(), 1, "one serial, one instrument");
     for g in &generators {
         assert!(g.write_topic.ends_with("/Generator/33210A/Dev0/Write"),
                 "one instrument at two addresses was split: {}", g.write_topic);
@@ -1158,9 +1159,12 @@ fn one_box_at_a_second_address_joins_its_own_index_and_a_placeholder_serial_join
     ];
     let merged = merge_roster(&temporary, &found);
 
-    // One generator, three addresses, ONE Write topic — with no hand edit.
+    // One generator, ONE device, at the address it answered at — with no hand
+    // edit. Identity is the serial, so the three addresses are one console.
     let generators: Vec<&Device> = merged.iter().filter(|d| d.dtype == "Generator").collect();
-    assert_eq!(generators.len(), 3, "the third address was dropped, not joined");
+    assert_eq!(generators.len(), 1, "one serial is one instrument");
+    assert_eq!(generators[0].resource, "TCPIP::1.1.1.1::162::INSTR",
+               "the device is where it answered, not where it used to be");
     for g in &generators {
         assert!(g.write_topic.ends_with("/Generator/33210A/Dev0/Write"),
                 "one instrument at three addresses was split: {}", g.write_topic);
@@ -1651,4 +1655,143 @@ fn a_binary_older_than_its_own_sources_says_so() {
     // reason to refuse to rebuild a console tree.
     assert_eq!(super::stale_binary_note(Some(built), None), None);
     assert_eq!(super::stale_binary_note(None, Some(built)), None);
+}
+
+
+/// A roster fixture node with `rows`, returning its root.
+fn roster_fixture(tag: &str, rows: Value) -> PathBuf {
+    let temporary = std::env::temp_dir().join(format!("apkaudio-roster-{tag}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&temporary);
+    std::fs::create_dir_all(temporary.join("APK:BareMetal/Protocol-mqtt")).unwrap();
+    std::fs::write(temporary.join("APK:BareMetal/Protocol-mqtt/config.ini"), "[mqtt]\n").unwrap();
+    std::fs::create_dir_all(temporary.join("APK:BareMetal/Core/Database")).unwrap();
+    std::fs::write(
+        roster_path(&temporary),
+        serde_json::to_string_pretty(&json!({"schemaVersion": 1, "devices": rows})).unwrap(),
+    ).unwrap();
+    temporary
+}
+
+fn generator(resource: &str, serial: &str) -> Device {
+    Device {
+        dtype: "Generator".into(), model: "33210A".into(),
+        resource: resource.into(), serial: serial.into(),
+        write_topic: "APK.audio/System/Protocols/visa/Device/Generator/33210A/Dev0/Write".into(),
+    }
+}
+
+/// DHCP moved the 33210A from .155 to .152 and gave .155 to a Chromecast. The
+/// roster follows the SERIAL: the row is rewritten to .152, keeps its index,
+/// and the old address is not presented as current anywhere.
+#[test]
+fn a_roster_row_follows_its_serial_to_a_new_address() {
+    let root = roster_fixture("relocate", json!([
+        {"resource": "TCPIP::44.44.44.155::INSTR", "type": "Generator", "model": "33210A",
+         "dev": 0, "host": "44.44.44.155", "serial": "MY48000299"},
+    ]));
+    let merged = merge_roster(&root, &[generator("TCPIP::44.44.44.152::INSTR", "MY48000299")]);
+
+    assert_eq!(merged.len(), 1, "moved, not appended as a second generator");
+    assert_eq!(merged[0].resource, "TCPIP::44.44.44.152::INSTR");
+    assert!(merged[0].write_topic.ends_with("/Generator/33210A/Dev0/Write"));
+
+    let saved: Value = serde_json::from_str(&std::fs::read_to_string(roster_path(&root)).unwrap()).unwrap();
+    let rows = saved["devices"].as_array().unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0]["resource"], json!("TCPIP::44.44.44.152::INSTR"));
+    assert_eq!(rows[0]["host"], json!("44.44.44.152"));
+    assert_eq!(rows[0]["dev"], json!(0));
+
+    let state: Value = serde_json::from_str(&std::fs::read_to_string(state_path(&root)).unwrap()).unwrap();
+    let row = &state["devices"][0];
+    assert_eq!(row["resource"], json!("TCPIP::44.44.44.152::INSTR"));
+    assert_eq!(row["status"], json!("identified"));
+    assert_eq!(row["resource_is_current"], json!(true));
+
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// The N9340B is not on the network at all. Its row stays (rows are never
+/// deleted) but its address is the LAST KNOWN one, and nothing says otherwise:
+/// state.json marks it not current, and its console folder is named for the
+/// serial rather than an address it no longer has.
+#[test]
+fn an_absent_instrument_keeps_its_row_but_not_a_current_address() {
+    let root = roster_fixture("absent", json!([
+        {"resource": "TCPIP0::192.168.1.188::INSTR", "type": "Spectrum", "model": "N9340B",
+         "dev": 1, "host": "192.168.1.188", "serial": "CN09004321"},
+    ]));
+    let merged = merge_roster(&root, &[]);
+    assert_eq!(merged.len(), 1);
+    let state: Value = serde_json::from_str(&std::fs::read_to_string(state_path(&root)).unwrap()).unwrap();
+    assert_eq!(state["devices"][0]["status"], json!("unknown"));
+    assert_eq!(state["devices"][0]["resource_is_current"], json!(false));
+    assert_eq!(device_folder_slug(&merged[0]), "N9340B_CN09004321",
+               "the folder must not carry an address the box no longer has");
+
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// A DIFFERENT box answering at a listed address is not the row's instrument:
+/// it neither marks the row identified nor relabels it, and it is appended as
+/// itself.
+#[test]
+fn another_box_at_a_listed_address_is_not_the_listed_instrument() {
+    let root = roster_fixture("usurped", json!([
+        {"resource": "TCPIP::44.44.44.33::INSTR", "type": "Generator", "model": "33210A",
+         "dev": 0, "host": "44.44.44.33", "serial": "MY48000299"},
+    ]));
+    let merged = merge_roster(&root, &[generator("TCPIP::44.44.44.33::INSTR", "MY00000001")]);
+    assert_eq!(merged.len(), 2, "the newcomer is its own instrument");
+    let newcomer = merged.iter().find(|d| d.serial == "MY00000001").unwrap();
+    assert!(newcomer.write_topic.ends_with("/Dev1/Write"), "{}", newcomer.write_topic);
+
+    let state: Value = serde_json::from_str(&std::fs::read_to_string(state_path(&root)).unwrap()).unwrap();
+    let rows = state["devices"].as_array().unwrap();
+    let old = rows.iter().find(|r| r["serial"] == json!("MY48000299")).unwrap();
+    assert_eq!(old["status"], json!("unknown"), "{old}");
+    let new = rows.iter().find(|r| r["serial"] == json!("MY00000001")).unwrap();
+    assert_eq!(new["status"], json!("identified"), "{new}");
+
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// A row that never recorded a serial learns it from the box answering at its
+/// address — and from then on follows the serial.
+#[test]
+fn a_serial_less_row_learns_its_serial_and_then_follows_it() {
+    let root = roster_fixture("learn", json!([
+        {"resource": "TCPIP::44.44.44.66::INSTR", "type": "Spectrum", "model": "N9340B",
+         "dev": 0, "host": "44.44.44.66"},
+    ]));
+    let analyser = |resource: &str| Device {
+        dtype: "Spectrum".into(), model: "N9340B".into(), resource: resource.into(),
+        serial: "CN03480580".into(),
+        write_topic: "APK.audio/System/Protocols/visa/Device/Spectrum/N9340B/Dev0/Write".into(),
+    };
+    merge_roster(&root, &[analyser("TCPIP::44.44.44.66::INSTR")]);
+    let saved: Value = serde_json::from_str(&std::fs::read_to_string(roster_path(&root)).unwrap()).unwrap();
+    assert_eq!(saved["devices"][0]["serial"], json!("CN03480580"));
+
+    let merged = merge_roster(&root, &[analyser("TCPIP::44.44.44.70::INSTR")]);
+    assert_eq!(merged.len(), 1);
+    assert_eq!(merged[0].resource, "TCPIP::44.44.44.70::INSTR");
+    let saved: Value = serde_json::from_str(&std::fs::read_to_string(roster_path(&root)).unwrap()).unwrap();
+    assert_eq!(saved["devices"][0]["resource"], json!("TCPIP::44.44.44.70::INSTR"));
+
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn a_visa_folder_is_named_for_its_serial_and_a_serial_less_one_for_its_address() {
+    let mut d = generator("TCPIP::44.44.44.152::INSTR", "MY48000299");
+    assert_eq!(device_folder_slug(&d), "33210A_MY48000299");
+    d.serial = String::new();
+    assert_eq!(device_folder_slug(&d), device_slug("33210A", "TCPIP::44.44.44.152::INSTR"));
+    // Not a VISA device: unchanged, whatever its serial.
+    let cast = Device {
+        dtype: "Speaker".into(), model: "Google_Home_Mini".into(), resource: "44.44.44.160".into(),
+        serial: "abc123".into(), write_topic: "APK.audio/System/Protocols/cast/x/Write".into(),
+    };
+    assert_eq!(device_folder_slug(&cast), device_slug("Google_Home_Mini", "44.44.44.160"));
 }

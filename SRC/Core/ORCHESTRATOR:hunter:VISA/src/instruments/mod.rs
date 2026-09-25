@@ -514,6 +514,25 @@ fn device_slug(model: &str, resource: &str) -> String {
         .into_owned()
 }
 
+/// Folder name for one device, by IDENTITY rather than by address.
+///
+/// A VISA instrument with a real serial is named for the serial:
+/// `33210A_MY48000299`. The address changes under it — DHCP moved this
+/// generator .155 -> .152 — and a folder named for the address both minted a
+/// twin on every move and went on showing an address the box no longer had
+/// (`N9340B_TCPIP0-192-168-1-188` for an analyser not on the network at all).
+/// Everything with no serial (eight 34401As answer `0`) and every non-VISA
+/// device keeps [`device_slug`]'s model + address, which is its identity.
+fn device_folder_slug(device: &Device) -> String {
+    if device.write_topic.starts_with(VISA_TOPIC_ROOT) {
+        let serial = roster::real_serial(&device.serial);
+        if !serial.is_empty() {
+            return device_slug(&device.model, &serial);
+        }
+    }
+    device_slug(&device.model, &device.resource)
+}
+
 // ── Template binding ─────────────────────────────────────────────────────────
 
 /// Bind one panel document to one device: tokens, limits, topics, slot.
@@ -544,7 +563,7 @@ fn prepare(
     // both have to see.
     marks
         .entry("slug".into())
-        .or_insert_with(|| device_slug(&device.model, &device.resource));
+        .or_insert_with(|| device_folder_slug(device));
     marks
         .entry("slot".into())
         .or_insert_with(|| slot.map(|s| s.to_string()).unwrap_or_else(|| "-".into()));
@@ -747,7 +766,7 @@ fn instantiate(
 fn link_veto_topic(itype: &str, device: &Device) -> String {
     format!(
         "APK.audio/Gui/Link/{itype}/{}/exclude",
-        device_slug(&device.model, &device.resource)
+        device_folder_slug(device)
     )
 }
 
@@ -964,7 +983,7 @@ fn build_group_panels(
                     continue;
                 };
                 let members = (1..=n).map(|i| (channel_tokens(i), device.clone())).collect();
-                instances.push((device_slug(&device.model, &device.resource), members));
+                instances.push((device_folder_slug(device), members));
             }
         } else {
             let axis = group.get("by").and_then(|b| b.as_str()).unwrap_or("chassis");
@@ -1394,7 +1413,7 @@ pub fn build_into(root: &Path, into: &Path, devices: &[Device]) -> (usize, usize
         };
         let tab = spec.get("tab").and_then(|t| t.as_str()).unwrap_or("");
         let home = spec.get("tree").and_then(|t| t.as_str()).unwrap_or(INSTRUMENT_TREE);
-        let slug = device_slug(&device.model, &device.resource);
+        let slug = device_folder_slug(device);
 
         // WHERE THIS DEVICE'S PANELS GO — one entry per (tree, path-under-it).
         //
@@ -1566,6 +1585,17 @@ pub fn console_types(
 /// prefix universally, they all can. What still gates a device is whether
 /// anyone has AUTHORED a console for its kind — an unauthored family is
 /// reported and skipped, the same way an unauthored instrument type is.
+/// Does this VISA row say, in its own fields, that the instrument proved
+/// itself within the trust window? `connected` 1 AND a fresh `verified_at`.
+fn visa_fields_verified_now(fields: &Fields) -> bool {
+    let doc: serde_json::Map<String, Value> = fields
+        .iter()
+        .map(|(k, v)| (k.clone(), Value::String(v.clone())))
+        .collect();
+    apkaudio_visa::device_doc::text(&doc, "connected").trim() == "1"
+        && apkaudio_visa::device_doc::is_fresh(&doc, apkaudio_visa::device_doc::now_secs())
+}
+
 pub fn devices_from_collected(root: &Path, collected: &Collected) -> Vec<Device> {
     let types = console_types(root, collected.keys().cloned());
     let mut devices = Vec::new();
@@ -1577,6 +1607,14 @@ pub fn devices_from_collected(root: &Path, collected: &Collected) -> Vec<Device>
             let Some(prefix) = fields.get("_topic_prefix") else {
                 continue;
             };
+            // A VISA document that is not verified NOW did not answer this
+            // pass, whatever it once said. Left out here so the roster reads
+            // it as unconfirmed rather than as found; its console still comes
+            // from the roster row, keyed by serial. See `device_doc`'s trust
+            // window.
+            if prefix.starts_with(VISA_TOPIC_ROOT) && !visa_fields_verified_now(fields) {
+                continue;
+            }
             // The block name is the last resort for both, and a good one: it is
             // what the collector already chose as this device's identity within
             // its category, so it is unique there by construction.

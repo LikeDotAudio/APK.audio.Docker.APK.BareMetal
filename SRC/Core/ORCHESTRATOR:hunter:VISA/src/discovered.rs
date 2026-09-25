@@ -37,18 +37,6 @@ use serde::Serialize;
 /// Where live table rows are published, one retained topic per category.
 pub const LIVE_TABLE_PREFIX: &str = "APK.audio/System/Gui/Discovered";
 
-/// Narration for the browser's Discovery Activity feed.
-///
-/// The VISA scan already narrates itself, but VISA is one agent out of a dozen:
-/// everything DNS-SD, Cast, Dante, PTP, RAVENNA, SAP and the printers find only
-/// ever appeared on stdout. Whoever is using the UI cannot see stdout, so the
-/// page looked frozen while the terminal scrolled.
-///
-/// Non-retained: it is an event stream. A page loaded an hour from now must not
-/// be shown a device appearing as though it were happening right then — the
-/// device records themselves are retained, the narration about them is not.
-pub const ACTIVITY_TOPIC: &str = "APK.audio/System/Discovery/Activity";
-
 const RESCAN_TOPIC: &str = "APK.audio/System/Protocols/visa/Device/Rescan";
 const CLEAR_TOPIC: &str = "APK.audio/System/Protocols/visa/Device/Clear";
 const SCAN_STATE_TOPIC: &str = "APK.audio/System/Protocols/visa/Scan/State";
@@ -59,10 +47,6 @@ const QUIET_MS: u64 = 750;
 /// Upper bound on waiting for the replay, so a chatty bus cannot stall a scan.
 const MAX_SETTLE_SECONDS: u64 = 30;
 
-/// Above this many changes in one pass, narrate the count instead of every row.
-/// The first pass after a restart sees ~100 devices "appear" at once; a hundred
-/// lines of that buries the two changes that actually mattered.
-const ACTIVITY_DETAIL_LIMIT: usize = 8;
 
 /// How recently a device must have answered to count as ONLINE.
 ///
@@ -83,8 +67,9 @@ const ONLINE_WINDOW_SECONDS: f64 = 15.0 * 60.0;
 ///
 /// `online_since` is hidden for the same reason `last_online` is: the column
 /// the operator reads is `last_seen`, which `rows_for` writes out of both.
-const HIDDEN_COLUMNS: [&str; 11] = [
+const HIDDEN_COLUMNS: [&str; 12] = [
     "last_online",
+    apkaudio_visa::device_doc::VERIFIED_AT,
     "online_since",
     "connected",
     "raw_idn",
@@ -697,6 +682,18 @@ pub fn row_state(fields: &Fields, now: f64) -> &'static str {
     // only this notices within 30s instead of waiting out the online window.
     if falsey("reachable") {
         return "offline";
+    }
+    // The trust window. A VISA document is present only while its last
+    // identity-proving answer is younger than VERIFIED_TTL_SECS; the hunter
+    // demotes it when that lapses, and this reads the same rule off the stamp
+    // so a hunter that died cannot leave a row green.
+    if let Some(at) = fields
+        .get(apkaudio_visa::device_doc::VERIFIED_AT)
+        .and_then(|v| v.trim().parse::<f64>().ok())
+    {
+        if now - at > apkaudio_visa::device_doc::VERIFIED_TTL_SECS as f64 {
+            return "offline";
+        }
     }
 
     match fields.get("last_online").map(|v| v.trim()) {
@@ -1778,14 +1775,14 @@ pub fn write_panels(
 //
 // In `discovered_publishing.rs`. A child module, not a sibling: it publishes from
 // this file's private constants and row builders, and `super::*` reaches them, so
-// the move widened nothing. `pub use` keeps `discovered::publish_activity` and
-// `discovered::publish_live_tables` spelled exactly as every caller already
-// spells them, and the plain `use` puts the three private ones back in this
+// the move widened nothing. `pub use` keeps `discovered::publish_live_tables`
+// spelled exactly as every caller already spells it, and the plain `use` puts
+// the two private ones back in this
 // scope — which is also what `discovered_tests.rs` reaches them through.
 #[path = "discovered_publishing.rs"]
 mod publishing;
-pub use publishing::{publish_activity, publish_live_tables};
-use publishing::{device_states, narrate_changes, watch_fingerprint};
+pub use publishing::publish_live_tables;
+use publishing::{device_states, watch_fingerprint};
 
 // ── The mirror ───────────────────────────────────────────────────────────────
 
@@ -2021,21 +2018,12 @@ impl Mirror {
             println!("[discovered-gui] cleared {} stale /config topic(s)", stale.len());
         }
 
-        // Tell the browser the tab structure changed — a rebuild is the one thing
-        // live rows cannot deliver, so this is where "reload" is actually warranted.
-        publish_activity(
-            &self.client,
-            "info",
-            format!("panels rebuilt — {written} categor(ies), {devices} device(s); reload for new tabs or columns"),
-            "discovery",
-        );
-
         if written == 0 {
             println!("[discovered-gui] no retained discovery topics found — only the scan panel written");
         }
     }
 
-    /// Republish rows whenever the retained tree changes, and narrate what moved.
+    /// Republish rows whenever the retained tree changes.
     ///
     /// Publish-only on purpose. `build()` owns the panel FILES; two writers would
     /// race, and only a new category or column actually requires a file rewrite.
@@ -2049,21 +2037,8 @@ impl Mirror {
         }
         let mirror = self.clone();
         tokio::spawn(async move {
-            let (collected, _agents, scanning) = mirror.snapshot();
-            let devices: usize = collected.values().map(|b| b.len()).sum();
             println!("[discovered-gui] watching — live rows -> {LIVE_TABLE_PREFIX}/<category>");
-            publish_activity(
-                &mirror.client,
-                "info",
-                format!(
-                    "watching {} categor(ies), {devices} device(s) — live rows are on the bus",
-                    collected.len()
-                ),
-                "discovery",
-            );
-
             let mut last: Option<String> = None;
-            let mut seen = device_states(&collected, scanning);
             loop {
                 // Ten seconds, not two. The tables are retained state, not a
                 // stream: the cost of noticing a change late is one tick of
@@ -2083,8 +2058,6 @@ impl Mirror {
                 }
                 last = fingerprint;
                 let n = publish_live_tables(&mirror.client, &mirror.root, &collected, &agents, scanning, &mirror.state);
-                narrate_changes(&mirror.client, &seen, &current);
-                seen = current;
                 println!("[discovered-gui] live update: {n} table(s)");
             }
         });

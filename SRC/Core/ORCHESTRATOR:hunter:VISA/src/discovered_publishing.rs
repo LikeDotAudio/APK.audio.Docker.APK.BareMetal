@@ -140,20 +140,6 @@ pub fn publish_live_tables(
     sent
 }
 
-/// Put one narration line on the bus for the browser's activity feed.
-///
-/// QoS 0, non-retained — same reasoning as the orchestrator's scan log: losing a
-/// line of commentary under load is preferable to slowing discovery for it.
-pub fn publish_activity(client: &rumqttc::Client, level: &str, message: impl AsRef<str>, source: &str) {
-    let payload = serde_json::json!({
-        "level": level,        // "info" | "ok" | "warn" | "error"
-        "message": message.as_ref(),
-        "source": source,      // which agent family the line is about
-        "ts": unix_now(),
-    });
-    let _ = client.publish(ACTIVITY_TOPIC, rumqttc::QoS::AtMostOnce, false, payload.to_string());
-}
-
 /// A change token over `(the collected tree, every device's liveness)`.
 ///
 /// `None` means the token could not be computed. The caller republishes in that
@@ -197,73 +183,6 @@ pub(super) fn device_states(collected: &Collected, scanning: bool) -> BTreeMap<(
             })
         })
         .collect()
-}
-
-/// Announce what changed between two device snapshots.
-///
-/// Only appearances, disappearances and online/offline transitions are narrated.
-/// Field churn is deliberately silent: `last_online` moves on almost every pass,
-/// and a feed that says "something changed" twice a second says nothing at all.
-pub(super) fn narrate_changes(
-    client: &rumqttc::Client,
-    before: &BTreeMap<(String, String), &'static str>,
-    after: &BTreeMap<(String, String), &'static str>,
-) {
-    let added: Vec<_> = after.keys().filter(|k| !before.contains_key(*k)).cloned().collect();
-    let removed: Vec<_> = before.keys().filter(|k| !after.contains_key(*k)).cloned().collect();
-    let flipped: Vec<_> = after
-        .iter()
-        .filter(|(k, v)| before.get(*k).map(|b| b != *v).unwrap_or(false))
-        .map(|(k, _)| k.clone())
-        .collect();
-
-    // Per-category counts read better than 53 individual lines the first time a
-    // watcher sees a populated bus.
-    let summarize = |keys: &[(String, String)], verb: &str, level: &str| {
-        let mut counts: BTreeMap<&str, usize> = BTreeMap::new();
-        for (category, _) in keys {
-            *counts.entry(category.as_str()).or_insert(0) += 1;
-        }
-        for (category, n) in counts {
-            publish_activity(client, level, format!("{n} device(s) {verb}"), category);
-        }
-    };
-
-    for (keys, verb, level) in [(&added, "appeared", "ok"), (&removed, "vanished", "warn")] {
-        if keys.is_empty() {
-            continue;
-        }
-        if keys.len() > ACTIVITY_DETAIL_LIMIT {
-            summarize(keys, verb, level);
-        } else {
-            for (category, name) in keys {
-                publish_activity(client, level, format!("{name} {verb}"), category);
-            }
-        }
-    }
-
-    // Liveness flips summarize by DESTINATION STATE, not as one lump. They arrive
-    // in waves: every device an agent last touched at the same moment crosses the
-    // staleness window together, so an agent restart turns the whole table amber
-    // in one pass. One line per device is then ~80 lines that say one thing.
-    let mut by_state: BTreeMap<&'static str, Vec<(String, String)>> = BTreeMap::new();
-    for key in flipped {
-        by_state.entry(after[&key]).or_default().push(key);
-    }
-    for (state, keys) in by_state {
-        let level = match state {
-            "online" => "ok",
-            "offline" => "warn",
-            _ => "info",
-        };
-        if keys.len() > ACTIVITY_DETAIL_LIMIT {
-            summarize(&keys, &format!("went {state}"), level);
-        } else {
-            for (category, name) in &keys {
-                publish_activity(client, level, format!("{name} is now {state}"), category);
-            }
-        }
-    }
 }
 
 /// Delete a retained topic: MQTT does this with an empty retained payload.

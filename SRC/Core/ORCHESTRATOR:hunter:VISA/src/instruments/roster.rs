@@ -215,7 +215,12 @@ fn write_state(
     let devices: Vec<Value> = out
         .iter()
         .map(|d| {
-            let identified = by_resource.contains_key(&d.resource);
+            // Something answering at the address is not enough: it has to be
+            // THIS row's instrument. A roster row with a serial is identified
+            // only by a live answer carrying that serial.
+            let identified = by_resource
+                .get(&d.resource)
+                .is_some_and(|live| d.serial.is_empty() || real_serial(&live.serial) == d.serial);
             let status = if identified {
                 "identified"
             } else if unaddressable.contains(&d.resource) {
@@ -223,11 +228,18 @@ fn write_state(
             } else {
                 "unknown"
             };
+            // `resource` is where the instrument ANSWERED this pass only when
+            // it did; otherwise it is the last address it was seen at, and the
+            // row says so rather than presenting it as current.
             let mut row = json!({
                 "resource": d.resource,
                 "status": status,
                 "checked": chrono::Utc::now().to_rfc3339(),
+                "resource_is_current": identified,
             });
+            if !d.serial.is_empty() {
+                row["serial"] = json!(d.serial);
+            }
             if status == "unknown" {
                 if let Some(verdict) = detail.get(&d.resource) {
                     row["detail"] = json!(verdict);
@@ -457,6 +469,33 @@ pub(super) fn network_for(host: &str, networks: &[(u32, u32)]) -> Option<String>
         })
 }
 
+/// Where the instrument a roster row names is NOW, when this scan found it.
+///
+/// IDENTITY IS THE SERIAL, NOT THE ADDRESS. A DHCP reshuffle moved the 33210A
+/// from .155 to .152 and put a Chromecast on .155; a roster keyed by address
+/// went on saying ".155 is the generator". So a row with a real serial follows
+/// the box: `Some(resource)` is the address the same serial (and model)
+/// answered at this pass. `None` when it did not answer anywhere — the row's own
+/// address is then only the LAST KNOWN one.
+///
+/// A row with no serial keeps its address as its identity, as before: there is
+/// nothing to follow.
+pub(super) fn current_resource_for(
+    serial: &str,
+    model: &str,
+    found: &[Device],
+) -> Option<String> {
+    let serial = real_serial(serial);
+    if serial.is_empty() {
+        return None;
+    }
+    found
+        .iter()
+        .filter(|d| real_serial(&d.serial).eq_ignore_ascii_case(&serial))
+        .find(|d| d.model.replace(' ', "_").eq_ignore_ascii_case(&model.replace(' ', "_")))
+        .map(|d| d.resource.clone())
+}
+
 pub(super) fn merge_roster(root: &Path, found: &[Device]) -> Vec<Device> {
     let path = roster_path(root);
     let mut document = read_panel(&path).unwrap_or_else(|| json!({
@@ -464,7 +503,7 @@ pub(super) fn merge_roster(root: &Path, found: &[Device]) -> Vec<Device> {
         "devices": [],
     }));
 
-    let rows: Vec<Value> = document
+    let mut rows: Vec<Value> = document
         .get("devices")
         .and_then(|d| d.as_array())
         .cloned()
@@ -490,16 +529,31 @@ pub(super) fn merge_roster(root: &Path, found: &[Device]) -> Vec<Device> {
     // Resources `bench.json` says have no address at all. Filled from the roster
     // rows below and read only by `write_state`.
     let mut unaddressable: BTreeSet<String> = BTreeSet::new();
+    // Serials already given a Device this merge. A second row carrying the same
+    // serial is an older address of the same box (the 33210A has three), and
+    // it is one instrument: one Device, one folder, one Write topic.
+    let mut emitted: BTreeSet<String> = BTreeSet::new();
+    // Every resource a roster row names, BEFORE any relocation, so relocating
+    // onto one of them is recognised as "it came back to a known address".
+    let row_resources: BTreeSet<String> = rows
+        .iter()
+        .filter_map(|r| r.get("resource").and_then(|v| v.as_str()).map(str::to_string))
+        .collect();
+    let mut rows_changed = false;
+    let networks = local_networks();
+    // resource -> the serial the row at that address declares ("" for none).
+    let mut row_serial_at: HashMap<String, String> = HashMap::new();
 
-    for row in &rows {
+    for row in rows.iter_mut() {
         let (Some(resource), Some(dtype), Some(model)) = (
-            row.get("resource").and_then(|v| v.as_str()),
-            row.get("type").and_then(|v| v.as_str()),
-            row.get("model").and_then(|v| v.as_str()),
+            row.get("resource").and_then(|v| v.as_str()).map(str::to_string),
+            row.get("type").and_then(|v| v.as_str()).map(str::to_string),
+            row.get("model").and_then(|v| v.as_str()).map(str::to_string),
         ) else {
             println!("[instrument-gui] roster row without resource/type/model — skipped");
             continue;
         };
+        let (resource, dtype, model) = (resource.as_str(), dtype.as_str(), model.as_str());
         // AN EMPTY RESOURCE IS ITS OWN FAULT, and it used to be invisible.
         // A missing `resource` key is caught above; `"resource": ""` is not --
         // it is a `&str`, so it passed, and `bench.json` carried
@@ -534,7 +588,15 @@ pub(super) fn merge_roster(root: &Path, found: &[Device]) -> Vec<Device> {
 
         // The instrument is the authority on what it IS; the roster is the
         // authority on where it sits and what to call its topic.
-        let (dtype, model) = match by_resource.get(resource) {
+        // Only the box that IS this row's instrument may speak for it: with a
+        // serial on the row, a different serial at the same address is another
+        // instrument that took the address, and it relabels nothing here.
+        let row_serial = real_serial(row.get("serial").and_then(|v| v.as_str()).unwrap_or(""));
+        row_serial_at.insert(resource.to_string(), row_serial.clone());
+        let live_here = by_resource.get(resource).filter(|live| {
+            row_serial.is_empty() || real_serial(&live.serial).eq_ignore_ascii_case(&row_serial)
+        });
+        let (dtype, model) = match live_here {
             Some(live) if live.model != model => {
                 println!("[instrument-gui] {resource} is listed as {model} but answered \
                           {} — using the instrument's answer", live.model);
@@ -548,7 +610,21 @@ pub(super) fn merge_roster(root: &Path, found: &[Device]) -> Vec<Device> {
         // resource. `real_serial` and not a bare emptiness test — a row hand-
         // copied from a `*IDN?` answer can carry `0`, and joining eight meters
         // on that is the failure this rule exists to refuse.
-        let serial = real_serial(row.get("serial").and_then(|v| v.as_str()).unwrap_or(""));
+        let mut serial = real_serial(row.get("serial").and_then(|v| v.as_str()).unwrap_or(""));
+        // A row that never recorded a serial LEARNS it from the box answering
+        // at its address, and from then on follows the serial, not the address.
+        if serial.is_empty() {
+            if let Some(live) = by_resource.get(resource) {
+                let learned = real_serial(&live.serial);
+                if !learned.is_empty() && live.model.replace(' ', "_") == model.replace(' ', "_") {
+                    println!("[instrument-gui] {resource} {model} answered with serial {learned} — \
+                              recorded in the roster; the row follows that serial from now on");
+                    row["serial"] = json!(learned);
+                    rows_changed = true;
+                    serial = learned;
+                }
+            }
+        }
         let identity = identity_of(&serial, resource);
         let key = (dtype.replace(' ', "_"), model.replace(' ', "_"));
         held.entry((key.0.clone(), key.1.clone(), identity.clone())).or_insert(device);
@@ -568,10 +644,46 @@ pub(super) fn merge_roster(root: &Path, found: &[Device]) -> Vec<Device> {
             _ => {}
         }
 
+        // ONE BOX, ONE DEVICE. A further row on a serial already emitted is an
+        // older address of the same instrument; it stays in the file (rows are
+        // never deleted) and is not a second console.
+        if !serial.is_empty() && !emitted.insert(serial.to_ascii_uppercase()) {
+            continue;
+        }
+
+        // WHERE IT IS NOW. The same serial answering elsewhere moves the row:
+        // the file learns the new address, and the old one is not presented as
+        // current anywhere. Only rewritten when the new address is not already
+        // another row of the roster — returning to a known address needs no edit.
+        let current = current_resource_for(&serial, &model, found);
+        let resource_now = match current {
+            Some(now) if now != resource => {
+                if !row_resources.contains(&now) {
+                    let host = now.split("::").nth(1).unwrap_or("").to_string();
+                    println!("[instrument-gui] {model} serial {serial} moved {resource} -> {now} — \
+                              roster row updated");
+                    row["resource"] = json!(now);
+                    row["host"] = json!(host);
+                    match network_for(&host, &networks) {
+                        Some(cidr) => row["network"] = json!(cidr),
+                        None => {
+                            if let Some(map) = row.as_object_mut() {
+                                map.remove("network");
+                            }
+                        }
+                    }
+                    rows_changed = true;
+                }
+                listed.insert(now.clone());
+                now
+            }
+            _ => resource.to_string(),
+        };
+
         out.push(Device {
             dtype: dtype.replace(' ', "_"),
             model: model.replace(' ', "_"),
-            resource: resource.to_string(),
+            resource: resource_now,
             serial: serial.clone(),
             write_topic: format!(
                 "APK.audio/System/Protocols/visa/Device/{}/{}/Dev{device}/Write",
@@ -597,13 +709,31 @@ pub(super) fn merge_roster(root: &Path, found: &[Device]) -> Vec<Device> {
     // Read once for the whole merge rather than per appended row: it is a file
     // read either way, and a sweep that finds nine new instruments should not
     // open `/proc/net/route` nine times.
-    let networks = local_networks();
     for d in found {
-        if !listed.insert(d.resource.clone()) {
+        let serial = real_serial(&d.serial);
+        // Already on the bench under its serial (wherever the row said it was):
+        // not new, whatever address it answered at.
+        if !serial.is_empty() && emitted.contains(&serial.to_ascii_uppercase()) {
             continue;
         }
+        // A listed address answering with a DIFFERENT serial than its row is a
+        // different box that took the address — new, not the row's instrument.
+        let listed_here = listed.contains(&d.resource);
+        // ...unless the row there declares no serial: then the address is its
+        // identity and this is that row's instrument (it learned the serial
+        // above), exactly as before.
+        if listed_here
+            && (serial.is_empty() || row_serial_at.get(&d.resource).is_none_or(|s| s.is_empty()))
+        {
+            continue;
+        }
+        if !listed.insert(d.resource.clone()) && !listed_here {
+            continue;
+        }
+        if !serial.is_empty() {
+            emitted.insert(serial.to_ascii_uppercase());
+        }
         let key = (d.dtype.clone(), d.model.clone());
-        let serial = real_serial(&d.serial);
         let identity = identity_of(&serial, &d.resource);
         let suggested = d
             .write_topic
@@ -685,7 +815,7 @@ pub(super) fn merge_roster(root: &Path, found: &[Device]) -> Vec<Device> {
                  d.dtype, d.model, d.resource);
     }
 
-    if !appended.is_empty() {
+    if !appended.is_empty() || rows_changed {
         let mut all = rows;
         all.extend(appended);
         document["devices"] = Value::Array(all);
