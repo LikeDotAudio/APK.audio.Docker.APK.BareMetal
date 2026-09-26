@@ -15,11 +15,12 @@
 //!
 //! Anything with a BODY lives under `services::`, not here, and that is the
 //! line: a spawn whose closure is a call belongs to the spine, a spawn whose
-//! closure is a program does not. `services::visa` owns the heartbeat, the
-//! write daemon, scan state and the retained-device harvest;
-//! `services::visa_scan` owns the scan loop and the Discovered mirror it
-//! rebuilds; `services::bridges` starts the SPOG translator — the OSC, MIDI and
-//! AES70 pumps it owned are containers since PLAN-3316.01. Each
+//! closure is a program does not. `services::discovered_panels` owns the
+//! Discovered mirror and its rebuilds; `services::data_migration` the importers'
+//! inbox; `services::bridges` starts the SPOG translator. Every plugin this
+//! process used to run is a container since PLAN-3316.01 — the OSC, MIDI and
+//! AES70 pumps, every hunter, and last the VISA agent (`plugin:VISA`,
+//! `apk-visa`), whose scan-state announcements are the panel builder's cue. Each
 //! boundary was derived from the compiler rather than drawn by eye
 //! (PLAN-45.02, PLAN-19.05).
 
@@ -33,8 +34,6 @@ mod mqtt;
 /// The bus side of every module's self test — the two inputs, the withdrawal
 /// the first performs and the roster of all twenty-eight. PLAN-459.01.
 mod self_test;
-#[path = "visa_constants.rs"]
-mod visa_constants;
 
 // The same line `services::` draws for a task, drawn for the ROUTER: the front
 // end is this file's fallback `ServeDir` and stays here; the three repository
@@ -86,20 +85,31 @@ use axum::http::Method;
 pub(crate) const CONTAINER_SPLIT: &str = "APK:DOCKERS";
 
 /// The same split on a source checkout: every stack is reached through
-/// `<root>/APK:PODS/`.
-pub(crate) const CHECKOUT_SPLIT: &str = "APK:PODS";
+/// `<root>/PODS/` — `PODS/POD:THICK/BareMetal`, `PODS/POD:THIN/web:Frontend-Assets`.
+/// It was `APK:PODS` until the pods dropped the repository prefix, and every
+/// test that reads the real tree then failed at once (15 of them, 2026-09-25).
+pub(crate) const CHECKOUT_SPLIT: &str = "PODS";
 
-/// Both splits, checkout first.
-pub(crate) const SPLITS: [&str; 2] = [CHECKOUT_SPLIT, CONTAINER_SPLIT];
+/// The split's name before that rename. Kept for the fixtures that still build
+/// the old shape — nothing on disk says it any more.
+pub(crate) const LEGACY_CHECKOUT_SPLIT: &str = "APK:PODS";
+
+/// Every split, checkout first; the image's last.
+pub(crate) const SPLITS: [&str; 3] = [CHECKOUT_SPLIT, LEGACY_CHECKOUT_SPLIT, CONTAINER_SPLIT];
+
+/// The pod the node and its plugins live in on a checkout.
+pub(crate) const NODE_POD: &str = "POD:THICK";
 
 /// And the half of a stack that holds its sources. Every stack was cut into
 /// `SRC/` and `Docker/` on 2026-09-10; this is the half every tree below lives
 /// in. PLAN-788.01.
 pub(crate) const STACK_SOURCE: &str = "SRC";
 
-/// The tree that says a candidate is the repository: the front end this process
-/// serves, not a folder this crate happens to sit inside.
-const REPOSITORY_MARKER: &str = "APK:FrontEnd/Gui_Frames";
+/// The trees that say a candidate is the repository: the front end this process
+/// serves, not a folder this crate happens to sit inside. `FrontEnd/` since the
+/// prefix went (`PODS/POD:THIN/web:Frontend-Assets/SRC/FrontEnd`), and in the
+/// image; `APK:FrontEnd/` for a tree or fixture that still spells it.
+const REPOSITORY_MARKERS: [&str; 2] = ["FrontEnd/Gui_Frames", "APK:FrontEnd/Gui_Frames"];
 
 /// `<root>/<tree>` if it is there, otherwise `<root>/<split>/<tree>` where
 /// the tree is itself a stack, otherwise the same tree one stack across —
@@ -127,6 +137,7 @@ pub(crate) fn tree_in_root(root: &Path, tree: &str) -> Option<PathBuf> {
         return Some(direct);
     }
     let mut stacks: Vec<PathBuf> = Vec::new();
+    let mut pods: Vec<PathBuf> = Vec::new();
     let mut pod_stacks: Vec<PathBuf> = Vec::new();
     for split in SPLITS {
         let Ok(entries) = std::fs::read_dir(root.join(split)) else { continue };
@@ -140,6 +151,10 @@ pub(crate) fn tree_in_root(root: &Path, tree: &str) -> Option<PathBuf> {
         for pod in found.iter().filter(|path| {
             path.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with("POD:"))
         }) {
+            // THE POD IS A PLACE A STACK IS, SO IT IS TRIED AS A PARENT TOO: a
+            // tree that is itself a stack — `BareMetal`, `OS`, `INSTRUMENTS` —
+            // is `<pod>/<tree>`, which no stack-relative join reaches.
+            pods.push(pod.clone());
             let Ok(children) = std::fs::read_dir(pod) else { continue };
             let mut inside: Vec<PathBuf> = children.flatten().map(|entry| entry.path()).collect();
             inside.sort();
@@ -150,6 +165,7 @@ pub(crate) fn tree_in_root(root: &Path, tree: &str) -> Option<PathBuf> {
         stacks.push(root.join(split));
         stacks.extend(found);
     }
+    stacks.extend(pods);
     stacks.extend(pod_stacks);
     if stacks.is_empty() {
         return None;
@@ -192,7 +208,13 @@ fn compiled_repository_root() -> Option<PathBuf> {
     let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let mut level = Some(manifest.as_path());
     while let Some(candidate) = level {
-        if tree_in_root(candidate, REPOSITORY_MARKER).is_some() {
+        // AND A SPLIT BESIDE IT. This crate carries a tracked stub
+        // `FrontEnd/Gui_Frames/README.md` (and `FrontEnd/api/`), so once the
+        // front end dropped its prefix the crate directory itself passed the
+        // marker and every test read a three-file tree. A repository is where
+        // the pods are.
+        let holds_pods = SPLITS.iter().any(|split| candidate.join(split).is_dir());
+        if holds_pods && REPOSITORY_MARKERS.iter().any(|marker| tree_in_root(candidate, marker).is_some()) {
             return Some(candidate.to_path_buf());
         }
         level = candidate.parent();
@@ -241,10 +263,16 @@ pub fn repository_root() -> PathBuf {
 /// written into a tree nothing serves, and the display they feed sits frozen
 /// with no error anywhere — the same way the Python capture-point builders
 /// silently stopped following discovery after the rename.
+///
+/// FOUND BY ITS `Gui_Frames`, NOT BY ITS NAME. The prefix went again
+/// (`web:Frontend-Assets/SRC/FrontEnd`), and an empty `APK:FrontEnd/` folder
+/// survives in `PODS/POD:THICK/APK:web:Frontend-Assets/` — a name-first search
+/// served that empty folder. A front end is the folder that holds the frames.
 pub fn frontend_root(root: &Path) -> PathBuf {
-    ["APK:FrontEnd", "FrontEnd"]
+    REPOSITORY_MARKERS
         .into_iter()
-        .find_map(|name| tree_in_root(root, name))
+        .find_map(|marker| tree_in_root(root, marker))
+        .and_then(|frames| frames.parent().map(Path::to_path_buf))
         .unwrap_or_else(|| root.join("FrontEnd"))
 }
 
@@ -267,6 +295,8 @@ pub fn frontend_root(root: &Path) -> PathBuf {
 /// tab that is simply empty.
 pub fn library_root(root: &Path) -> PathBuf {
     [
+        // Its own stack in the node's pod: `PODS/POD:THICK/INSTRUMENTS`.
+        "INSTRUMENTS",
         // Its own repository under POD:APK_THICK
         "APK:PODS/POD:APK_THICK/APK:INSTRUMENTS",
         "APK:INSTRUMENTS",
@@ -291,8 +321,12 @@ pub fn library_root(root: &Path) -> PathBuf {
 /// further, `APK:plugin:APPLETV/SRC/Discovery:AppleTV/gui` — so the node holds
 /// no `gui/` any more and walking it found no family at all. The pod is tried
 /// first; the node spellings stay behind it for a staged fixture or an image.
+///
+/// `POD:THICK/plugin` on today's checkout: the plugins are grouped one level
+/// down in their pod (`PODS/POD:THICK/plugin/plugin:DANTE/SRC/gui`), and it is
+/// the only group there that carries a `gui/`.
 pub fn baremetal_root(root: &Path) -> PathBuf {
-    ["POD:APK", "APK:PODS/APK:BareMetal/SRC", "APK:BareMetal"]
+    ["POD:THICK/plugin", "POD:APK", "APK:PODS/APK:BareMetal/SRC", "APK:BareMetal"]
         .into_iter()
         .find_map(|name| tree_in_root(root, name))
         .unwrap_or_else(|| root.join("APK:BareMetal"))
@@ -408,10 +442,18 @@ async fn main() {
     // PLAN-3316.01 deleted `workers/` rather than leave a launcher that launches
     // nothing.
 
-    // Discovered-device panels and live tables, and the VISA instrument scan
-    // that rebuilds them. One mirror serves the scan loop and the watcher that
-    // keeps the rows live -- see services::visa_scan.
-    services::visa_scan::spawn(root.clone(), mqtt_host.clone(), mqtt_port, args.no_scan);
+    // Discovered-device panels and live tables: one mirror, its watcher, and a
+    // rebuild on every live VISA scan-state announcement -- see
+    // services::discovered_panels. NO VISA SCAN HERE: it is plugin:VISA's
+    // container (`apk-visa`) since PLAN-3316.01 step 6.6, and talks to the panel
+    // builder over the bus only.
+    services::discovered_panels::spawn(root.clone(), &mqtt_host, mqtt_port);
+    if args.no_scan {
+        println!("ℹ️  [VISA] --no-scan is the VISA plugin's now: set APK_VISA_NO_SCAN=1 on Plugin-VISA.");
+    }
+    // The Data Migration importers' inbox. Was started from inside the VISA
+    // write daemon, which it shares nothing with (PLAN-3316.01 step 6.6).
+    services::data_migration::spawn(mqtt_host.clone(), mqtt_port);
 
     // Sub-router for API endpoints
     let api_state = api::ApiState { root_dir: root.clone() };
@@ -471,17 +513,13 @@ use axum::response::Redirect;
     // SECURITY: binds loopback unless --bind is given explicitly. This server
     // exposes POST /api/frames/save (a file write) with no authentication, so exposing
     // it on the network is an opt-in decision, not the default. See cli.rs.
-    let address = SocketAddr::from((args.bind, args.port));
-    
-    let listener = match tokio::net::TcpListener::bind(address).await {
-        Ok(l) => l,
-        Err(e) => {
-            eprintln!("❌ [API] Could not bind {address}: {e}");
-            eprintln!("        Another instance might be running. Stop it or change port.");
-            return;
-        }
+    let listeners = bind_listeners(&args.bind, args.port).await;
+    let Some((primary, _)) = listeners.first() else {
+        eprintln!("        Another instance might be running. Stop it or change port.");
+        return;
     };
-    
+    let primary = *primary;
+
     // The URL has to name the address we ACTUALLY bound.
     //
     // This used to be derived from the default route — open a UDP socket
@@ -493,13 +531,16 @@ use axum::response::Redirect;
     // internet being routable, which on an air-gapped bench it is not, and on
     // a multi-homed host it picked whichever interface won the default route
     // rather than the one anybody was using.
-    let url = format!("http://{}:{}", browsable_host(args.bind), args.port);
+    let url = format!("http://{}:{}", browsable_host(primary), args.port);
     println!("🌐 [API] Frontend API Server listening on {}", url);
+    for (extra, _) in listeners.iter().skip(1) {
+        println!("🌐 [API]   …and on http://{}:{}", extra, args.port);
+    }
 
     // Bound to every interface? Then other machines can reach this, and the
     // LAN address is worth printing — but printing is all it is worth. The
     // browser being launched is on this host, so it gets `localhost`.
-    if args.bind.is_unspecified() {
+    if listeners.iter().any(|(ip, _)| ip.is_unspecified()) {
         if let Some(lan) = lan_address() {
             println!("🌐 [API]   …and on http://{}:{} from the network", lan, args.port);
         }
@@ -509,12 +550,50 @@ use axum::response::Redirect;
         println!("🌐 [WEB] Opening {} in the browser…", url);
         let _ = open::that(url);
     }
-    
+
+    // One server per listener, all over the same router. The FIRST is awaited
+    // here, as the single one always was; the rest ride beside it.
+    let mut listeners = listeners.into_iter().map(|(_, l)| l);
+    let listener = listeners.next().expect("checked non-empty above");
+    for extra in listeners {
+        let app = app.clone();
+        tokio::spawn(async move {
+            if let Err(e) = axum::serve(extra, tower::make::Shared::new(app)).await {
+                eprintln!("❌ [API] server error: {e}");
+            }
+        });
+    }
+
     if let Err(e) = axum::serve(listener, tower::make::Shared::new(app)).await {
         eprintln!("❌ [API] server error: {e}");
     }
 }
 
+
+/// Bind every address in `binds` on `port`, in order (PLAN-3314.01).
+///
+/// The FIRST is the operator's own door and a failure there is the old fatal
+/// one — the result is empty and the caller stops. A later address that cannot
+/// bind (the docker bridge gateway on a host with no docker0) is reported and
+/// skipped, so an optional door never takes the required one down with it.
+async fn bind_listeners(
+    binds: &[std::net::IpAddr],
+    port: u16,
+) -> Vec<(std::net::IpAddr, tokio::net::TcpListener)> {
+    let mut bound = Vec::new();
+    for (index, ip) in binds.iter().enumerate() {
+        let address = SocketAddr::from((*ip, port));
+        match tokio::net::TcpListener::bind(address).await {
+            Ok(listener) => bound.push((*ip, listener)),
+            Err(e) if index == 0 => {
+                eprintln!("❌ [API] Could not bind {address}: {e}");
+                return Vec::new();
+            }
+            Err(e) => eprintln!("⚠️ [API] Could not also bind {address}: {e} — serving without it"),
+        }
+    }
+    bound
+}
 
 /// The host name to put in a URL for a server bound to `bind`.
 ///
@@ -544,36 +623,15 @@ fn lan_address() -> Option<String> {
     Some(socket.local_addr().ok()?.ip().to_string())
 }
 
-/// Topic carrying live scan narration to anyone watching — currently the browser
-/// console (`MqttProvider.jsx`), which subscribes and prints each line.
-///
-/// Non-retained on purpose: this is an *event stream*, not state. A late joiner
-/// should not be shown the tail of a scan that finished an hour ago as though it
-/// were happening now. The resulting device records ARE retained; the narration
-/// about producing them is not.
-const SCAN_LOG_TOPIC: &str = "APK.audio/System/Protocols/visa/Scan/Log";
-
-/// Retained scan state: `scanning` | `idle`.
-///
-/// Retained, unlike the log, because this IS state — a page loaded mid-scan
-/// should know a scan is running. The Discovered-tab builder reads it and marks
-/// every row amber while a scan is in flight, so a stale table cannot be
-/// mistaken for a current one.
-const SCAN_STATE_TOPIC: &str = "APK.audio/System/Protocols/visa/Scan/State";
 
 
 /// Truthy scan trigger: the GUI envelope `{"value":1,...}`, or a bare
 /// `1`/`true`/`scan`. `0`, `false`, and empty payloads never trigger.
+///
+/// The rule is `apkaudio_bench::trigger` since the VISA write daemon, its other
+/// reader, left for its own process (PLAN-3316.01 step 6.6): both must agree.
 pub(crate) fn is_truthy_trigger(payload: &str) -> bool {
-    if let Ok(v) = serde_json::from_str::<serde_json::Value>(payload) {
-        return match v.get("value").unwrap_or(&v) {
-            serde_json::Value::Number(n) => n.as_f64().unwrap_or(0.0) != 0.0,
-            serde_json::Value::Bool(b) => *b,
-            serde_json::Value::String(s) => s == "1" || s.eq_ignore_ascii_case("true") || s.eq_ignore_ascii_case("scan"),
-            _ => false,
-        };
-    }
-    payload == "1" || payload.eq_ignore_ascii_case("true") || payload.eq_ignore_ascii_case("scan")
+    apkaudio_bench::trigger::is_truthy(payload)
 }
 
 #[cfg(test)]

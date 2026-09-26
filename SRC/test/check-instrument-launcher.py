@@ -583,7 +583,7 @@ class TestDeviceIdentity(unittest.TestCase):
         # And a box with no serial still gets one stable id, not an invented one.
         self.assertEqual(
             instrument_launcher.device_id_for("visa", "", "TCPIP0::44.44.44.222::INSTR"),
-            "visa:TCPIP0::44.44.44.222::INSTR",
+            "visa:TCPIP::44.44.44.222::INSTR",  # board 0 canonicalised by the contract
         )
 
 class TestUnreachableIsDead(unittest.TestCase):

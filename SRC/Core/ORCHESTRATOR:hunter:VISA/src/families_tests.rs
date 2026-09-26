@@ -87,7 +87,7 @@ fn the_shipped_file_says_what_the_hand_written_tables_said() {
     }
     assert_eq!(registry.group_for("appletv"), "10_Google and Apple");
     assert_eq!(registry.group_for("cast_Speaker"), "10_Google and Apple");
-    for category in ["printers", "dnssd"] {
+    for category in ["printers", "dnssd", "ping"] {
         assert_eq!(registry.group_for(category), "12_Other", "{category} left Other");
     }
     assert_eq!(registry.group_for("SomeNewInstrumentType"), "1_Lab_Instruments");
@@ -103,7 +103,7 @@ fn the_shipped_file_says_what_the_hand_written_tables_said() {
     let always = registry.always_present_protocols();
     let expected = [
         "midi", "dnssd", "ravenna", "sap", "dante", "dante_channels", "avb", "ptp", "printers",
-        "appletv", "nmos", "all_discovered",
+        "appletv", "nmos", "all_discovered", "ping",
     ];
     assert_eq!(always.len(), expected.len(), "the always-present set changed size: {always:?}");
     for category in expected {

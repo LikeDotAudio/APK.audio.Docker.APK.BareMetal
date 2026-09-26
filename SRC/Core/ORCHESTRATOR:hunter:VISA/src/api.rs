@@ -427,7 +427,11 @@ pub fn build_grabbag(root: &Path) -> Value {
     // now, beside the `AUDIO.*` / `CAPTURE.*` names the rest of `APK:Softapps`
     // took, and the bare name stopped resolving with no error: the endpoint went
     // back to `components: []`. Current name first.
+    //
+    // AND A THIRD PLACE: the Softapps are grouped by purpose now and the tree
+    // lost its prefix — `PODS/POD:THIN/Softapps/MANAGEMENT_AND_UTILITIES/…`.
     let oag_root = [
+        "Softapps/MANAGEMENT_AND_UTILITIES/PROTOTYPE.PythonAudioConsoleElements/oaGuiElements",
         "APK:Softapps/PROTOTYPE.PythonAudioConsoleElements/oaGuiElements",
         "APK:Softapps/PythonAudioConsoleElements/oaGuiElements",
     ]

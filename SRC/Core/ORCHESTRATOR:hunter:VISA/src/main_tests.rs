@@ -70,7 +70,7 @@ fn the_resolved_root_carries_every_tree_this_process_serves() {
     let served = crate::served_trees::SERVED_TREES
         .iter()
         .map(|(directory, _mount)| {
-            super::tree_in_root(&root, directory).unwrap_or_else(|| root.join(directory))
+            crate::served_trees::served_tree(&root, directory)
         });
     for resolved in [
         super::frontend_root(&root),
@@ -90,7 +90,37 @@ fn the_resolved_root_carries_every_tree_this_process_serves() {
     // `frontend_root` falls back to `<root>/FrontEnd` and the panels land in a
     // tree nothing serves, which is a silent success rather than an error.
     assert!(
-        super::frontend_root(&root).ends_with("APK:FrontEnd"),
+        super::frontend_root(&root).join("Gui_Frames").is_dir(),
         "the fallback was taken on a source checkout; panels would be written where nothing serves",
     );
+}
+
+/// THE GATEWAY'S DOOR IS A SECOND ADDRESS, NOT A WIDER ONE (PLAN-3314.01).
+/// `--bind` / `APK_FRAMES_BIND` takes a comma list, so the node can answer on
+/// loopback AND the docker bridge gateway without binding every interface.
+#[test]
+fn the_bind_list_is_comma_separated_and_defaults_to_loopback_alone() {
+    use clap::Parser;
+    let default = crate::cli::Args::parse_from(["apkaudio-orchestrator"]);
+    assert_eq!(default.bind, vec![ip("127.0.0.1")]);
+    let two = crate::cli::Args::parse_from(["apkaudio-orchestrator", "--bind", "127.0.0.1,172.17.0.1"]);
+    assert_eq!(two.bind, vec![ip("127.0.0.1"), ip("172.17.0.1")]);
+}
+
+/// An optional door that cannot open (TEST-NET-1 is never a local address,
+/// as the bridge gateway is not on a host without docker0) is skipped; the
+/// operator's loopback door still serves.
+#[tokio::test]
+async fn an_address_that_cannot_bind_after_the_first_is_skipped() {
+    let bound = super::bind_listeners(&[ip("127.0.0.1"), ip("192.0.2.1")], 0).await;
+    assert_eq!(bound.len(), 1);
+    assert_eq!(bound[0].0, ip("127.0.0.1"));
+}
+
+/// …but the FIRST address failing is the old fatal case: nothing is served
+/// on the extras alone, because the extras are not the operator's door.
+#[tokio::test]
+async fn the_first_address_failing_binds_nothing() {
+    let bound = super::bind_listeners(&[ip("192.0.2.1"), ip("127.0.0.1")], 0).await;
+    assert!(bound.is_empty());
 }

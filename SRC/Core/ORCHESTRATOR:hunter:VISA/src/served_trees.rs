@@ -153,10 +153,25 @@ mod serve_tests {
 /// than children. A colon in a URL path is legal -- it is only the FIRST
 /// segment of a URI that a colon turns into a scheme, and every one of these is
 /// preceded by `/`.
+/// Where one of `SERVED_TREES` is on disk: its name WITHOUT the repository
+/// prefix first — the checkout dropped it (`PODS/POD:THIN/OS`,
+/// `PODS/POD:THIN/Softapps`, `PODS/POD:THICK/BareMetal`) — then as spelled.
+///
+/// Unprefixed first on purpose: an empty `APK:Softapps/` skeleton survives in
+/// `PODS/POD:THICK/APK:web:Frontend-Assets/SRC/`, and the prefixed name finds
+/// it and mounts nothing.
+pub(crate) fn served_tree(root: &Path, directory_name: &str) -> PathBuf {
+    directory_name
+        .strip_prefix("APK:")
+        .and_then(|bare| tree_in_root(root, bare))
+        .or_else(|| tree_in_root(root, directory_name))
+        .unwrap_or_else(|| root.join(directory_name))
+}
+
 pub(crate) fn mount_repository_trees(mut app: Router, root: &Path) -> Router {
     for (directory_name, mount) in SERVED_TREES {
         let directory =
-            tree_in_root(root, directory_name).unwrap_or_else(|| root.join(directory_name));
+            served_tree(root, directory_name);
         app = mount_tree(app, mount, directory_name, directory);
     }
     app

@@ -32,17 +32,19 @@
     {
       "id": "orchestrator",
       "title": "Protocol hunters + VISA — the thing that finds the bench",
-      "argv": ["apkaudio-orchestrator", "--bind", "127.0.0.1", "--port", "8000", "--no-build"],
+      "argv": ["apkaudio-orchestrator", "--port", "8000", "--no-build"],
       "working_directory": "/app",
       "broker": {"kind": "environment", "host": "MQTT_HOST", "port": "MQTT_PORT"},
       "environment": {},
       "enabled": true,
       "restart": "always",
       "why": [
-        "Bound to the loopback INSIDE the container and not published by compose.",
-        "Its HTTP surface includes POST /api/save, which writes files with no",
-        "authentication in front of it; on a terminal node the useful output is",
-        "the bus, so the port stays where only an operator on the box can reach it."
+        "Binds what APK_FRAMES_BIND says (the node compose file: loopback plus the",
+        "docker bridge gateway), never the LAN, and is not published by compose.",
+        "Its HTTP surface includes POST /api/frames/save, which writes files with no",
+        "authentication of its own; the one way in from a browser is the web",
+        "gateway, which reaches the bridge address and puts auth on every write",
+        "(PLAN-3314.01). No --bind in argv: an argv flag would beat the env var."
       ]
     },
     {

@@ -1,0 +1,9 @@
+# Liveness for the bench roster, written beside it by `instruments/roster.rs`'s
+# `merge_roster` on every VISA merge (PLAN-947.01): `state_path()` is
+# `node_directory(root)/Core/Database/state.json`. `bench.json` in the same
+# directory is curated by hand and stays tracked. This file is overwritten whole on
+# every scan, and a file that churns every pass is a merge conflict in a checkout
+# thirteen sessions share. roster.rs says "Not tracked — see .gitignore". This rule
+# used to live in the superproject's .gitignore under a pre-pod path, where it
+# could not reach this repository. PLAN-3325.01.
+/Core/Database/state.json

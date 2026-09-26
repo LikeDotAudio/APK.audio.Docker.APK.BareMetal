@@ -41,6 +41,19 @@ const RESCAN_TOPIC: &str = "APK.audio/System/Protocols/visa/Device/Rescan";
 const CLEAR_TOPIC: &str = "APK.audio/System/Protocols/visa/Device/Clear";
 const SCAN_STATE_TOPIC: &str = "APK.audio/System/Protocols/visa/Scan/State";
 
+/// Does this message ask the panel builder to rebuild? (PLAN-3316.01 step 6.6)
+///
+/// A LIVE scan-state announcement does, and nothing else. The VISA scan used to
+/// hold this `Mirror` and call `build_async` itself, which tied the one thing
+/// that must leave the orchestrator (VISA) to the one thing that stays (the
+/// panel builder). The scan already announced every transition on this topic,
+/// so the announcement IS the request: `scanning` at the start of a pass, again
+/// after the warm start, and `idle` when the pass has settled its rows. The
+/// retained replay is state and never a request — a reconnect must not rebuild.
+pub(crate) fn announces_a_rebuild(topic: &str, retained: bool) -> bool {
+    topic == SCAN_STATE_TOPIC && !retained
+}
+
 /// How long the retained replay must be silent before it counts as finished.
 const QUIET_MS: u64 = 750;
 
@@ -69,7 +82,7 @@ const ONLINE_WINDOW_SECONDS: f64 = 15.0 * 60.0;
 /// the operator reads is `last_seen`, which `rows_for` writes out of both.
 const HIDDEN_COLUMNS: [&str; 12] = [
     "last_online",
-    apkaudio_visa::device_doc::VERIFIED_AT,
+    apkaudio_bench::device_doc::VERIFIED_AT,
     "online_since",
     "connected",
     "raw_idn",
@@ -256,7 +269,7 @@ pub fn ingest(state: &mut State, topic: &str, payload: &str, retained: bool) {
     let rest = &parts[5..];
 
     // VISA: ONE DOCUMENT PER INSTRUMENT at `…/Device/{type}/{model}/Dev{n}` —
-    // see apkaudio_visa::device_doc. Taken before the empty-payload return,
+    // see apkaudio_bench::device_doc. Taken before the empty-payload return,
     // because here an empty payload is the instrument being wiped.
     if proto == "visa" && rest.len() == 3 {
         ingest_visa_document(state, topic, rest, value);
@@ -266,9 +279,9 @@ pub fn ingest(state: &mut State, topic: &str, payload: &str, retained: bool) {
         return;
     }
 
-    // ONE JSON DOCUMENT PER DEVICE (avb, sap): the device's whole account in
+    // ONE JSON DOCUMENT PER DEVICE (avb, sap, ping): the device's whole account in
     // one unkept message, at `…/Device/{id}` with no leaf below it.
-    if rest.len() == 1 && matches!(proto, "avb" | "sap") {
+    if rest.len() == 1 && matches!(proto, "avb" | "sap" | "ping") {
         ingest_document(state, proto, topic, rest[0], value);
         return;
     }
@@ -521,7 +534,7 @@ fn visa_port_label(value: &str) -> String {
 fn ingest_visa_document(state: &mut State, topic: &str, rest: &[&str], payload: &str) {
     let (dev_type, model, dev_n) = (rest[0], rest[1], rest[2]);
     let block = format!("{model} ({dev_n})");
-    let Some(doc) = apkaudio_visa::device_doc::parse(payload.as_bytes()) else {
+    let Some(doc) = apkaudio_bench::device_doc::parse(payload.as_bytes()) else {
         if let Some(blocks) = state.collected.get_mut(dev_type) {
             blocks.remove(&block);
             if blocks.is_empty() {
@@ -533,7 +546,7 @@ fn ingest_visa_document(state: &mut State, topic: &str, rest: &[&str], payload: 
     };
     let mut fields = Fields::new();
     for key in doc.keys() {
-        let text = apkaudio_visa::device_doc::text(&doc, key);
+        let text = apkaudio_bench::device_doc::text(&doc, key);
         if key == presence_status::LINK_LEAF {
             state.presence_links.insert(topic.to_string(), text);
         } else if !matches!(doc.get(key), Some(serde_json::Value::Object(_) | serde_json::Value::Array(_))) {
@@ -562,7 +575,7 @@ fn ingest_visa_document(state: &mut State, topic: &str, rest: &[&str], payload: 
 /// rather than merged, so a SAP session the device stopped announcing leaves
 /// with the next document instead of lingering.
 ///
-/// AVB is one row per entity. SAP is one row per SESSION in the device's
+/// AVB and PING are one row per device. SAP is one row per SESSION in the device's
 /// `sessions` map, each carrying the device-level fields beneath its own —
 /// the table has always shown streams, and the device is where they came from.
 fn ingest_document(state: &mut State, proto: &str, topic: &str, segment: &str, payload: &str) {
@@ -688,10 +701,10 @@ pub fn row_state(fields: &Fields, now: f64) -> &'static str {
     // demotes it when that lapses, and this reads the same rule off the stamp
     // so a hunter that died cannot leave a row green.
     if let Some(at) = fields
-        .get(apkaudio_visa::device_doc::VERIFIED_AT)
+        .get(apkaudio_bench::device_doc::VERIFIED_AT)
         .and_then(|v| v.trim().parse::<f64>().ok())
     {
-        if now - at > apkaudio_visa::device_doc::VERIFIED_TTL_SECS as f64 {
+        if now - at > apkaudio_bench::device_doc::VERIFIED_TTL_SECS as f64 {
             return "offline";
         }
     }
@@ -1792,6 +1805,10 @@ pub struct Mirror {
     state: Arc<Mutex<State>>,
     client: rumqttc::Client,
     root: PathBuf,
+    /// Raised by the eventloop thread on every live scan-state announcement;
+    /// awaited by [`Mirror::rebuild_requested`]. A `Notify` coalesces: three
+    /// announcements during one build are one more build, not three.
+    rebuild: Arc<tokio::sync::Notify>,
 }
 
 /// Only one watcher task may run, however many scans have finished.
@@ -1829,6 +1846,8 @@ impl Mirror {
         }
         let thread_state = state.clone();
         let sub_client = client.clone();
+        let rebuild = Arc::new(tokio::sync::Notify::new());
+        let thread_rebuild = rebuild.clone();
         std::thread::spawn(move || {
             for notification in connection.iter() {
                 match notification {
@@ -1905,6 +1924,11 @@ impl Mirror {
                             }
                             ingest(&mut guard, &publish.topic, &payload, publish.retain);
                         }
+                        // After the ingest, so the build this wakes already
+                        // reads the state the announcement set.
+                        if announces_a_rebuild(&publish.topic, publish.retain) {
+                            thread_rebuild.notify_one();
+                        }
                     }
                     Err(e) => {
                         // The eventloop reconnects on its own; log once per blip
@@ -1917,20 +1941,14 @@ impl Mirror {
             }
         });
 
-        Self { state, client, root }
+        Self { state, client, root, rebuild }
     }
 
-    /// Record that a scan started or finished, without waiting for the
-    /// scan-state topic to round-trip the broker.
-    ///
-    /// The mirror does subscribe to that topic, so this is belt and braces —
-    /// but the scan loop rebuilds panels in the same breath as it announces the
-    /// state change, and losing that race means publishing a table whose rows
-    /// claim to be current while the scan that would invalidate them is running.
-    pub fn set_scanning(&self, scanning: bool) {
-        if let Ok(mut guard) = self.state.lock() {
-            guard.scanning = scanning;
-        }
+    /// Wait for the next live scan-state announcement (see
+    /// [`announces_a_rebuild`]). One that arrived while nobody was waiting is
+    /// kept, so a build in progress does not lose the next request.
+    pub async fn rebuild_requested(&self) {
+        self.rebuild.notified().await;
     }
 
     /// A snapshot of the collected tree and the current scan state.

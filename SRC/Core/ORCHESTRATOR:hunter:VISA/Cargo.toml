@@ -20,7 +20,10 @@ config = "0.14"
 # services/bridges.rs for binaries in those crates (apk-osc, apk-midi,
 # apk-aes70), each its own container. AES70 is a dev-dependency below for the
 # one test in mqtt.rs that still reads its compiled-in topic.
-apkaudio-visa = { path = "../../../../plugin/plugin:VISA/SRC" }
+# NO apkaudio-visa SINCE PLAN-3316.01 step 6.6: the VISA agent is plugin:VISA's
+# own container (`apk-visa`). What the panel builder still reads of the bench —
+# the device document, the declared sheets, the trigger rule — is lib:BENCH.
+apkaudio-bench = { path = "../../../../LIBRARY/lib:BENCH/SRC" }
 apkaudio-sql = { path = "../../../../plugin/plugin:SQL/SRC" }
 # The rest of the workspace, linked for ONE reason: `self_test::REGISTRY`.
 # Eleven of these speak no MQTT and three are placeholders, so nothing else
@@ -29,21 +32,17 @@ apkaudio-sql = { path = "../../../../plugin/plugin:SQL/SRC" }
 # the whole of PLAN-459.01. NOT the whole workspace since PLAN-3316.01: the
 # plugins that run as their own containers (dante, ravenna, sap, dnssd,
 # printers, nmos, nmos-control, appletv, chromecast, milan, ptp, osc, midi,
-# aes70) answer their own
-# self test there and are not linked here at all.
+# aes70, visa, netbox, netgear, playstation, trendnet) answer their own self
+# test there and are not linked here at all.
 apkaudio-ember = { path = "../../../../LIBRARY/lib:EMBER/SRC" }
 apkaudio-maclookup = { path = "../../../../LIBRARY/lib:MAC_LOOKUP/SRC" }
 apkaudio-mqtt = { path = "../../../../LIBRARY/lib:MQTT/SRC" }
 apkaudio-ncp = { path = "../../../../LIBRARY/lib:NCP/SRC" }
-apkaudio-netbox = { path = "../../../../plugin/plugin:NETBOX/SRC/apkaudio-netbox" }
-apkaudio-netgear = { path = "../../../../plugin/plugin:NETGEAR/SRC/apkaudio-netgear" }
-apkaudio-playstation = { path = "../../../../plugin/plugin:PLAYSTATION/SRC/Discovery:PlayStation" }
 # Presence (PLAN-3318.01): the VISA scan reports its instruments through the
 # same status tracker every discovery plugin uses.
 apk-plugin-runner = { path = "../../../../discovery/SRC/RUNNER" }
 apkaudio-smpte2138 = { path = "../../../../LIBRARY/lib:SMPTE2138/SRC" }
 apkaudio-snmp = { path = "../../../../LIBRARY/lib:SNMP/SRC" }
-apkaudio-trendnet = { path = "../../../../plugin/plugin:TRENDNET/SRC/apkaudio-trendnet" }
 clap = { version = "4.5", features = ["derive", "env"] }
 # set-header: index.html must be revalidated, or the ?v= widget
 # cache-busting in it can never be seen. See the layer in main.rs.

@@ -247,167 +247,31 @@ fn chassis_re() -> &'static Regex {
 /// The directory may carry a manufacturer prefix (`HP_8903B`), which is split
 /// off so the key is the bare model.
 fn load_capabilities(root: &Path) -> HashMap<String, Value> {
+    // THE WALK IS lib:BENCH's (`declared::sheets`) since the VISA scan, which
+    // reads the same sheets for its declared list, left for its own process
+    // (PLAN-3316.01 step 6.6). Same order, same first-key-wins; the KOMAND
+    // command names are this process's addition.
     let mut caps = HashMap::new();
-    let komand = komand_root(root);
-    let Ok(families) = std::fs::read_dir(&komand) else {
-        return caps;
-    };
-    let mut families: Vec<_> = families.flatten().map(|e| e.path()).collect();
-    families.sort();
-    for family in families {
-        let Ok(models) = std::fs::read_dir(&family) else {
-            continue;
-        };
-        let mut models: Vec<_> = models.flatten().map(|e| e.path()).collect();
-        models.sort();
-        for model_directory in models {
-            if !model_directory.is_dir() || model_directory.file_name().and_then(|n| n.to_str()) == Some("gui") {
-                continue;
-            }
-            // `<Model>.gui` — what the instrument IS, named for it. Located by
-            // extension: the folder may carry a manufacturer prefix (`HP_8903B`)
-            // or an underscore in the model itself (`Porta_one`), so deriving
-            // the filename from the directory would be wrong in both directions.
-            let Some(path) = std::fs::read_dir(&model_directory).ok().and_then(|rd| {
-                let mut hits: Vec<PathBuf> = rd
-                    .flatten()
-                    .map(|e| e.path())
-                    .filter(|p| p.extension().map_or(false, |e| e == "gui"))
-                    .collect();
-                hits.sort();
-                hits.into_iter().next()
-            }) else {
-                continue;
-            };
-            let Some(dir_name) = model_directory.file_name().and_then(|n| n.to_str()) else {
-                continue;
-            };
-            // `HP_8903B` -> `8903B`; a bare `34401A` is unchanged.
-            let key = dir_name.splitn(2, '_').last().unwrap_or(dir_name).to_string();
-            if let Ok(body) = std::fs::read_to_string(&path) {
-                if let Ok(value) = serde_json::from_str::<Value>(&body) {
-                    caps.entry(key).or_insert(with_komand_names(value, &model_directory));
-                }
-            }
-        }
+    for (key, model_directory, value) in apkaudio_bench::declared::sheets(&komand_root(root)) {
+        caps.entry(key).or_insert(with_komand_names(value, &model_directory));
     }
     caps
 }
 
-/// An instrument that is wired to the bench but cannot be discovered.
-pub struct Declared {
-    pub dtype: String,
-    pub model: String,
-    pub manufacturer: String,
-    pub notes: String,
-    pub resource: String,
-    pub listen_only: bool,
-    /// SCPI to send the moment this instrument is declared, already resolved
-    /// from the model's own vocabulary.
-    pub on_connect: Vec<String>,
-}
-
-/// Where a model's two authored files live, by model name.
-fn model_directory(root: &Path, model: &str) -> Option<PathBuf> {
-    let families = std::fs::read_dir(komand_root(root)).ok()?;
-    for family in families.flatten() {
-        let Ok(models) = std::fs::read_dir(family.path()) else { continue };
-        for directory in models.flatten() {
-            let name = directory.file_name();
-            let name = name.to_str().unwrap_or_default();
-            if name == "gui" {
-                continue;
-            }
-            // `HP_8903B` -> `8903B`, matching load_capabilities' key.
-            if name.splitn(2, '_').last().unwrap_or(name) == model {
-                return Some(directory.path());
-            }
-        }
-    }
-    None
-}
-
-/// One command's SCPI out of a model's KOMAND table, whichever verb holds it.
-fn komand_scpi(root: &Path, model: &str, command: &str) -> Option<String> {
-    let directory = model_directory(root, model)?;
-    let path = directory.join(format!("{model}.komand"));
-    let document: Value = serde_json::from_str(&std::fs::read_to_string(path).ok()?).ok()?;
-    for verb in ["do", "set", "rig", "nab"] {
-        if let Some(s) = document.get(verb).and_then(|v| v.get(command))
-            .and_then(|c| c.get("scpi")).and_then(|s| s.as_str())
-        {
-            return Some(s.to_string());
-        }
-    }
-    None
-}
+/// An instrument that is wired to the bench but cannot be discovered — the
+/// shared type since PLAN-3316.01 step 6.6 (the VISA plugin reads it too).
+pub use apkaudio_bench::declared::Declared;
 
 /// Instruments declared in their own capability sheet rather than found.
 ///
-/// Discovery asks `*IDN?` and believes the answer. That is the right test for
-/// almost everything, and useless for a switch matrix: the HP 3235 takes
-/// commands and answers none of them, so a probe concludes it is absent while
-/// it sits there routing audio. A scan can only ever find instruments that
-/// talk.
-///
-/// So the sheet says so, next to everything else that is true of the model:
-///
-/// ```json
-/// "declared": {
-///   "resource": "TCPIP::44.44.44.222::gpib7,10::INSTR",
-///   "listen_only": true
-/// }
-/// ```
-///
-/// One place, and the same file that already carries channel counts and
-/// domains — an address is a fact about an installation the same way a channel
-/// count is a fact about a model, and neither belongs in a panel.
+/// Discovery asks `*IDN?` and believes the answer — useless for a switch matrix
+/// that takes commands and answers none. So the sheet says so (see
+/// `apkaudio_bench::declared` for the shape). The rule lives in lib:BENCH, read
+/// by `apk-visa` for its scan; this is the same answer for this repository,
+/// kept for the tests that pin it against the shipped library.
+#[cfg(test)]
 pub fn declared_devices(root: &Path) -> Vec<Declared> {
-    let mut out = Vec::new();
-    for (model, caps) in load_capabilities(root) {
-        let Some(d) = caps.get("declared") else { continue };
-        let Some(resource) = d.get("resource").and_then(|r| r.as_str()) else {
-            println!("[instrument-gui] {model} declares itself with no resource — skipped");
-            continue;
-        };
-        let Some(dtype) = caps.get("type").and_then(|t| t.as_str()) else {
-            println!("[instrument-gui] {model} is declared but names no type — skipped");
-            continue;
-        };
-        // `on_connect` names COMMANDS, not SCPI: an installation fact belongs in
-        // the sheet, but the words an instrument understands belong in its
-        // vocabulary, and writing them twice is how the two drift apart.
-        let on_connect = d
-            .get("on_connect")
-            .and_then(|v| v.as_array())
-            .map(|names| {
-                names.iter().filter_map(|n| n.as_str()).filter_map(|name| {
-                    match komand_scpi(root, &model, name) {
-                        Some(scpi) => Some(scpi),
-                        None => {
-                            println!("[instrument-gui] {model} names '{name}' on connect, \
-                                      and its KOMAND table has no such command — skipped");
-                            None
-                        }
-                    }
-                }).collect()
-            })
-            .unwrap_or_default();
-
-        out.push(Declared {
-            dtype: dtype.to_string(),
-            manufacturer: caps.get("manufacturer").and_then(|m| m.as_str())
-                .unwrap_or("").to_string(),
-            notes: caps.get("notes").and_then(|n| n.as_str()).unwrap_or("").to_string(),
-            resource: resource.to_string(),
-            listen_only: d.get("listen_only") == Some(&Value::Bool(true)),
-            on_connect,
-            model,
-        });
-    }
-    // Stable order, so two runs stamp the same Dev index on the same box.
-    out.sort_by(|a, b| (&a.dtype, &a.model).cmp(&(&b.dtype, &b.model)));
-    out
+    apkaudio_bench::declared::declared_devices(&komand_root(root))
 }
 
 /// Mainframe slot from a VISA resource, or None if the device isn't in one.
@@ -1592,8 +1456,8 @@ fn visa_fields_verified_now(fields: &Fields) -> bool {
         .iter()
         .map(|(k, v)| (k.clone(), Value::String(v.clone())))
         .collect();
-    apkaudio_visa::device_doc::text(&doc, "connected").trim() == "1"
-        && apkaudio_visa::device_doc::is_fresh(&doc, apkaudio_visa::device_doc::now_secs())
+    apkaudio_bench::device_doc::text(&doc, "connected").trim() == "1"
+        && apkaudio_bench::device_doc::is_fresh(&doc, apkaudio_bench::device_doc::now_secs())
 }
 
 pub fn devices_from_collected(root: &Path, collected: &Collected) -> Vec<Device> {

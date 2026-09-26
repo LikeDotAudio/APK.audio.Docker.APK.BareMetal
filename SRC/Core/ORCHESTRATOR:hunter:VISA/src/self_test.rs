@@ -84,8 +84,11 @@ use rumqttc::{Client, MqttOptions, QoS};
 /// nmos-control, printers, ptp, ravenna and sap left this table when they left
 /// this process, and aes70, midi and osc followed with their bridges (step
 /// 6.4), because two listeners on one inbox would both engage and both report.
-/// What remains is the libraries nothing else runs, VISA, SQL, and the vendor
-/// binaries not yet on the runner.
+/// visa followed with its agent (step 6.6: `apk-visa` answers for itself), and
+/// netbox, netgear, playstation and trendnet when their agents moved onto the
+/// runner (step 7). What remains is the six libraries no process runs and SQL,
+/// whose capture container (`Broker-SqlCapture`) is not on the runner — an
+/// owner decision recorded in PLAN-3316.01, not an oversight.
 /// The test that asserted this table equals the workspace's `members` went with
 /// them: that equality is exactly what the containers were built to end.
 pub const REGISTRY: &[(&str, fn(&str) -> String)] = &[
@@ -93,14 +96,9 @@ pub const REGISTRY: &[(&str, fn(&str) -> String)] = &[
     ("maclookup", apkaudio_maclookup::self_test::self_test_json),
     ("mqtt", apkaudio_mqtt::self_test::self_test_json),
     ("ncp", apkaudio_ncp::self_test::self_test_json),
-    ("netbox", apkaudio_netbox::self_test::self_test_json),
-    ("netgear", apkaudio_netgear::self_test::self_test_json),
-    ("playstation", apkaudio_playstation::self_test::self_test_json),
     ("smpte2138", apkaudio_smpte2138::self_test::self_test_json),
     ("snmp", apkaudio_snmp::self_test::self_test_json),
     ("sql", apkaudio_sql::self_test::self_test_json),
-    ("trendnet", apkaudio_trendnet::self_test::self_test_json),
-    ("visa", apkaudio_visa::self_test::self_test_json),
 ];
 
 /// Look one up. `None` for a module this build does not carry — which is a
@@ -258,6 +256,16 @@ fn listen(host: &str, port: u16) {
             continue;
         };
         let module = module.to_string();
+        // ONLY THE MODULES IN `REGISTRY` ARE THIS LISTENER'S (PLAN-3316.01
+        // step 7). Every other module that has a mailbox is a container on
+        // apk-plugin-runner, which hears the same press and answers it; this
+        // listener engaging too restamped its devices a second time and, for a
+        // run, published a second report — a refusal — over the container's.
+        // Measured on the bench, 2026-09-26: `netbox` and `visa` were withdrawn
+        // twice. A press at a module nobody carries is simply not ours.
+        if lookup(&module).is_none() {
+            continue;
+        }
         match apkaudio_contracts::self_test::input_for(&publish.topic) {
             Some(LEAF_ENGAGE) => {
                 engage(&client, &register, &presence, &module, &payload);

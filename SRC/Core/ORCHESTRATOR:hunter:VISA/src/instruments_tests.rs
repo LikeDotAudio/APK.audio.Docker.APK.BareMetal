@@ -367,10 +367,14 @@ fn every_authored_device_family_actually_stamps_a_console() {
             .join(format!("{family}.json"));
         let body = std::fs::read_to_string(&path)
             .unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+        // A leaf under the prefix, or — for a family whose device is ONE
+        // document (`"device_doc": true`: sap, avb) — the prefix itself as a
+        // whole topic. This loop reached no family at all until the checkout
+        // lookup followed `PODS/` (2026-09-25), so the second shape was never
+        // asked about.
+        let prefix = format!("APK.audio/System/Protocols/{family}/Device/Test_{family}");
         assert!(
-            body.contains(&format!(
-                "APK.audio/System/Protocols/{family}/Device/Test_{family}/"
-            )),
+            body.contains(&format!("{prefix}/")) || body.contains(&format!("\"{prefix}\"")),
             "{family}'s console is not bound to its device",
         );
     }

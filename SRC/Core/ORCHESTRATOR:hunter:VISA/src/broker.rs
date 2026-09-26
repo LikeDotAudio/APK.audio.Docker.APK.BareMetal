@@ -210,10 +210,12 @@ pub fn node_directory(root: &Path) -> PathBuf {
         root.join("APK_BareMetal"),
         // A source checkout: `<root>/APK:PODS/APK:BareMetal/SRC`. The
         // `CONTAINER_SPLIT` candidates below are the image's staged layout.
-        root.join(crate::CHECKOUT_SPLIT).join("APK:BareMetal").join(crate::STACK_SOURCE),
+        // Today's checkout: `<root>/PODS/POD:THICK/BareMetal/SRC`.
+        root.join(crate::CHECKOUT_SPLIT).join(crate::NODE_POD).join("BareMetal").join(crate::STACK_SOURCE),
+        root.join(crate::LEGACY_CHECKOUT_SPLIT).join("APK:BareMetal").join(crate::STACK_SOURCE),
         // The same node one pod down, where a checkout keeps it since every
         // stack became its own repository: `<root>/APK:PODS/POD:APK_THICK/APK:BareMetal/SRC`.
-        root.join(crate::CHECKOUT_SPLIT).join(PLUGIN_POD).join("APK:BareMetal").join(crate::STACK_SOURCE),
+        root.join(crate::LEGACY_CHECKOUT_SPLIT).join(PLUGIN_POD).join("APK:BareMetal").join(crate::STACK_SOURCE),
         root.join(crate::CONTAINER_SPLIT).join("APK:BareMetal"),
         // AND THE HALF OF THE STACK THE CRATES ARE IN. Every stack was cut into
         // `SRC/` and `Docker/` on 2026-09-10 and the module crates went with the
@@ -237,9 +239,21 @@ pub fn node_directory(root: &Path) -> PathBuf {
     .unwrap_or_else(|| root.join(crate::CONTAINER_SPLIT).join("APK:BareMetal"))
 }
 
-/// The pod every plugin, library and data stack sits in, as a folder name under
-/// a split: `<root>/APK:PODS/POD:APK_THICK/APK:plugin:DANTE/SRC`.
+/// The pod every plugin, library and data stack sat in under the old split:
+/// `<root>/APK:PODS/POD:APK/APK:plugin:DANTE/SRC`. Today's is `crate::NODE_POD`.
 pub(crate) const PLUGIN_POD: &str = "POD:APK";
+
+/// Folders inside a pod that GROUP stacks rather than being one: today's
+/// `PODS/POD:THICK/plugin/plugin:DANTE/SRC` and `PODS/POD:THICK/LIBRARY/lib:MQTT/SRC`.
+/// Closed, like `STACK_PLANES`: the pod also holds `audio:komand` and
+/// `clock:Heartbeat`, whose names read as `<Kind>:<token>` and which carry a
+/// `config.ini`, and neither is a module.
+const POD_GROUPS: [&str; 2] = ["plugin", "LIBRARY"];
+
+/// Whether a pod carries a module in one of its stacks or stack groups.
+fn pod_holds_a_module(pod: &Path) -> bool {
+    holds_a_module(pod) || POD_GROUPS.iter().any(|group| holds_a_module(&pod.join(group)))
+}
 
 /// Every directory a module walk starts from: the node, then the plugin pod when
 /// it holds a module and is not the node.
@@ -253,9 +267,11 @@ pub(crate) const PLUGIN_POD: &str = "POD:APK";
 pub fn module_roots(root: &Path) -> Vec<PathBuf> {
     let mut roots = vec![node_directory(root)];
     for split in crate::SPLITS {
-        let pod = root.join(split).join(PLUGIN_POD);
-        if !roots.contains(&pod) && holds_a_module(&pod) {
-            roots.push(pod);
+        for pod_name in [crate::NODE_POD, PLUGIN_POD] {
+            let pod = root.join(split).join(pod_name);
+            if !roots.contains(&pod) && pod_holds_a_module(&pod) {
+                roots.push(pod);
+            }
         }
     }
     roots
@@ -357,7 +373,17 @@ pub fn module_dirs(root: &Path) -> Vec<PathBuf> {
 
         let (modules, groups): (Vec<PathBuf>, Vec<PathBuf>) =
             children.into_iter().partition(|path| is_module(path));
-        out.extend(modules);
+        // IN A POD, ONLY A STACK IS A MODULE. `PODS/POD:THICK/audio:komand` has a
+        // `config.ini` beside it and a name `protocol_token` reads as the kind
+        // `Audio` — it is the definition plane, which the old `APK:audio:komand`
+        // spelling kept out by its prefix alone.
+        let pod_level = directory
+            .file_name()
+            .and_then(|n| n.to_str())
+            .is_some_and(|n| n.starts_with("POD:"));
+        out.extend(modules.into_iter().filter(|path| {
+            !pod_level || module_name(path).and_then(stack_token).is_some()
+        }));
 
         if depth + 1 >= MAX_MODULE_DEPTH {
             return;
@@ -372,9 +398,8 @@ pub fn module_dirs(root: &Path) -> Vec<PathBuf> {
             .and_then(|n| n.to_str())
             .is_some_and(|n| n.starts_with("POD:"));
         for group in groups {
-            if in_pod
-                && group.file_name().and_then(|n| n.to_str()).and_then(stack_token).is_none()
-            {
+            let name = group.file_name().and_then(|n| n.to_str()).unwrap_or_default();
+            if in_pod && stack_token(name).is_none() && !POD_GROUPS.contains(&name) {
                 continue;
             }
             modules_in(&group, depth + 1, out);
@@ -420,8 +445,11 @@ const KIND_PREFIXES: [&str; 6] = ["Protocol", "Discovery", "Audio", "CLOCK", "ap
 const STACK_PLANES: [&str; 2] = ["plugin", "lib"];
 
 /// `APK:plugin:DANTE` -> `DANTE`, or `None` when the name is not a module stack.
+///
+/// The `APK:` in front is optional since the stacks dropped it (`plugin:DANTE`,
+/// `lib:MQTT`); the plane list is what keeps `audio:komand` out either way.
 fn stack_token(dir_name: &str) -> Option<&str> {
-    let (plane, token) = dir_name.strip_prefix("APK:")?.split_once(':')?;
+    let (plane, token) = dir_name.strip_prefix("APK:").unwrap_or(dir_name).split_once(':')?;
     if token.is_empty() {
         return None;
     }
@@ -954,6 +982,10 @@ mod ini_reading_tests {
         assert_eq!(protocol_token("APK:data:INSTRUMENTS"), None);
         assert_eq!(protocol_token("APK:web:Frontend-Assets"), None);
         assert_eq!(protocol_token("APK:plugin:"), None);
+        // Without the prefix, as today's stacks are named.
+        assert_eq!(protocol_token("plugin:DANTE"), Some("DANTE"));
+        assert_eq!(protocol_token("lib:MQTT"), Some("MQTT"));
+        assert_eq!(protocol_token("plugins:Build"), None);
     }
 
     /// EVERY STACK ITS OWN REPOSITORY: the crates are `<pod>/APK:plugin:<NAME>/SRC`

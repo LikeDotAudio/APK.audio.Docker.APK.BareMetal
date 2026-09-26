@@ -167,6 +167,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "apkaudio-bench"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+]
+
+[[package]]
 name = "apkaudio-contracts"
 version = "0.1.0"
 dependencies = [
@@ -260,48 +267,20 @@ dependencies = [
 ]
 
 [[package]]
-name = "apkaudio-netbox"
-version = "0.1.0"
-dependencies = [
- "apkaudio-contracts",
- "apkaudio-maclookup",
- "clap",
- "rumqttc",
- "serde_json",
- "ureq",
-]
-
-[[package]]
-name = "apkaudio-netgear"
-version = "0.2.0"
-dependencies = [
- "apkaudio-contracts",
- "apkaudio-maclookup",
- "clap",
- "rumqttc",
- "serde_json",
- "ureq",
-]
-
-[[package]]
 name = "apkaudio-orchestrator"
 version = "0.1.0"
 dependencies = [
  "apk-plugin-runner",
  "apkaudio-aes70",
+ "apkaudio-bench",
  "apkaudio-contracts",
  "apkaudio-ember",
  "apkaudio-maclookup",
  "apkaudio-mqtt",
  "apkaudio-ncp",
- "apkaudio-netbox",
- "apkaudio-netgear",
- "apkaudio-playstation",
  "apkaudio-smpte2138",
  "apkaudio-snmp",
  "apkaudio-sql",
- "apkaudio-trendnet",
- "apkaudio-visa",
  "axum",
  "base64 0.21.7",
  "cc",
@@ -334,18 +313,6 @@ dependencies = [
  "serde",
  "serde_json",
  "tokio",
-]
-
-[[package]]
-name = "apkaudio-playstation"
-version = "0.1.0"
-dependencies = [
- "apk-plugin-runner",
- "apkaudio-contracts",
- "apkaudio-maclookup",
- "clap",
- "rumqttc",
- "serde_json",
 ]
 
 [[package]]
@@ -393,19 +360,11 @@ dependencies = [
 ]
 
 [[package]]
-name = "apkaudio-trendnet"
-version = "0.1.0"
-dependencies = [
- "apkaudio-contracts",
- "clap",
- "rumqttc",
- "serde_json",
-]
-
-[[package]]
 name = "apkaudio-visa"
 version = "0.1.0"
 dependencies = [
+ "apk-plugin-runner",
+ "apkaudio-bench",
  "apkaudio-contracts",
  "futures",
  "mdns-sd",
@@ -4195,8 +4154,6 @@ dependencies = [
  "once_cell",
  "rustls 0.23.41",
  "rustls-pki-types",
- "serde",
- "serde_json",
  "url",
  "webpki-roots 0.26.11",
 ]

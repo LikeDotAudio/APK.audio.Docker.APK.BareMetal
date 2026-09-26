@@ -128,9 +128,12 @@ def is_ignored_device(dev_id: str, proto: str = "") -> bool:
         return True
     if "midi-through" in dev:  # ALSA loopback MIDI through port
         return True
+    # `ping` is liveness, not a device: Plugin-PING says "this address answered
+    # hello", which is nothing a per-device container could drive. Launching
+    # one per reply put thirty `apk-ping-*` containers on the bench at once.
     if proto.lower() in {
         "engine", "lifecycle", "events", "all_discovered",
-        "dante_channels", "connectionmap",
+        "dante_channels", "connectionmap", "ping",
     }:
         return True
     return False

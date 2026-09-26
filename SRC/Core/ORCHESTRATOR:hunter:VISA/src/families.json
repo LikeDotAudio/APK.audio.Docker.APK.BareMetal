@@ -112,6 +112,13 @@
       "always_present": true
     },
 
+    "ping": {
+      "columns": ["ip", "hostname", "mac", "vendor", "interface", "subnet", "rtt_ms", "status", "last_seen"],
+      "group": "12_Other",
+      "always_present": true,
+      "_why_columns": "Everything that answers \"hello, are you there?\" -- including the boxes that announce nothing, which no other tab can show. The address leads because it is all an echo proves; the MAC beside it is who holds it."
+    },
+
     "dnssd": {
       "columns": ["instance", "service_type", "vendor", "hostname", "addresses", "port", "txt", "status", "last_seen"],
       "group": "12_Other",

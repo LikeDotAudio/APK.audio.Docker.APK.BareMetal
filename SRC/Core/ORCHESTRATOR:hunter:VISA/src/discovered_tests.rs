@@ -729,7 +729,7 @@ fn an_address_less_snapshot_row_is_dropped_rather_than_named_after_its_index() {
 /// `APK:BareMetal`. `include_str!` cannot rot that way — the next folder
 /// rename is a build error here rather than a panic on somebody's full run.
 const HUNTERS_FRAME: &str = include_str!(
-    "../../../../../APK:web:Frontend-Assets/SRC/APK:FrontEnd/Gui_Frames/5_Protocols/0_Hunters/hunters.json"
+    "../../../../../../POD:THIN/web:Frontend-Assets/SRC/FrontEnd/Gui_Frames/5_Protocols/0_Hunters/hunters.json"
 );
 
 /// The cold-start copy the shell serves before the bus answers.
@@ -740,7 +740,7 @@ const HUNTERS_FRAME: &str = include_str!(
 /// would keep. This one table is held to it anyway, because a stale inline here
 /// is what the panel shows for the second before the retained value lands.
 const PROTOCOLS_TREE: &str =
-    include_str!("../../../../../APK:web:Frontend-Assets/SRC/APK:OS/system/trees/Protocols.json");
+    include_str!("../../../../../../POD:THIN/OS/system/trees/Protocols.json");
 
 /// The `content` the frame tree inlined for one frame, found by the path it
 /// filed it under rather than by position — the tree is regenerated from a walk
@@ -959,7 +959,7 @@ fn the_hunters_table_is_not_published_under_the_undeclared_root() {
 /// reason `HUNTERS_FRAME` is: a folder rename becomes a build error here rather
 /// than a panic on somebody's full run.
 const CONTROLLABLE_FRAME: &str = include_str!(
-    "../../../../../APK:web:Frontend-Assets/SRC/APK:FrontEnd/Gui_Frames/5_Protocols/65_Controllable/controllable.json"
+    "../../../../../../POD:THIN/web:Frontend-Assets/SRC/FrontEnd/Gui_Frames/5_Protocols/65_Controllable/controllable.json"
 );
 
 /// The same four-way tie the hunters table has, for the same reason.
@@ -1400,4 +1400,17 @@ fn write_and_read_under_a_visa_node_are_not_rows() {
     ingest(&mut state, "APK.audio/System/Protocols/visa/Device/DMM/34401A/Dev0/Write", "*IDN?", false);
     ingest(&mut state, "APK.audio/System/Protocols/visa/Device/DMM/34401A/Dev0/Read", "x", true);
     assert!(state.collected.is_empty());
+}
+
+/// The panel builder rebuilds on a LIVE scan-state announcement and on nothing
+/// else (PLAN-3316.01 step 6.6): the VISA scan asks for a redraw by announcing,
+/// so a reconnect's retained replay of the same topic must not redraw, and no
+/// other topic may.
+#[test]
+fn only_a_live_scan_state_announcement_asks_for_a_rebuild() {
+    const STATE: &str = "APK.audio/System/Protocols/visa/Scan/State";
+    assert!(super::announces_a_rebuild(STATE, false));
+    assert!(!super::announces_a_rebuild(STATE, true), "a retained replay is state, not a request");
+    assert!(!super::announces_a_rebuild("APK.audio/System/Protocols/visa/Scan/Log", false));
+    assert!(!super::announces_a_rebuild("APK.audio/System/Protocols/visa/Device/Rescan", false));
 }

@@ -20,13 +20,27 @@ pub struct Args {
     /// every host on the network a write primitive. Widening this is a deliberate
     /// act with a prerequisite: put authentication on the mutating routes first.
     /// Same opt-in discipline as `broker/mosquitto.conf`.
+    ///
+    /// MORE THAN ONE ADDRESS, AND THE SECOND ONE IS NOT THE LAN (PLAN-3314.01).
+    /// On the host-networked BareMetal node the web gateway (Caddy, on a docker
+    /// bridge) reaches this server as `host.docker.internal`, which is the
+    /// docker bridge gateway — `172.17.0.1` on a default daemon — and a loopback
+    /// listener never answers there, so every `/api/frames/*` was a 502. The node
+    /// therefore binds loopback AND the bridge gateway (`APK_FRAMES_BIND` in its
+    /// compose file): reachable by containers on this host, still not by the LAN.
+    /// The FIRST address must bind; each further one that cannot (no docker0 on
+    /// this host, say) is reported and skipped, so a node without docker still
+    /// serves its operator.
     #[arg(
         long,
+        env = "APK_FRAMES_BIND",
+        value_delimiter = ',',
         default_value = "127.0.0.1",
-        help = "Address to bind the frontend server to (default 127.0.0.1, loopback only). \
-                Use 0.0.0.0 to expose on the network — only with auth in front of /api/frames/save."
+        help = "Address(es) to bind the frontend server to, comma-separated (default 127.0.0.1, \
+                loopback only; env APK_FRAMES_BIND). Use 0.0.0.0 to expose on the network — only \
+                with auth in front of /api/frames/save."
     )]
-    pub bind: std::net::IpAddr,
+    pub bind: Vec<std::net::IpAddr>,
 
     // NO `--osc-bind` SINCE PLAN-3316.01. The OSC agent is not in this process
     // any more; its bind is `APK_OSC_BIND` on the APK:plugin:OSC container,
@@ -123,10 +137,8 @@ pub struct Args {
 
     #[arg(
         long,
-        help = "Skip the VISA scan at startup. The site, the panels and the \
-                write daemon all come up; instruments are taken from the \
-                retained tree instead of re-hunted. A rescan can still be \
-                triggered from the Discovered tab."
+        help = "Accepted and IGNORED since PLAN-3316.01: the VISA scan is the \
+                plugin:VISA container's. Set APK_VISA_NO_SCAN=1 there instead."
     )]
     pub no_scan: bool,
 
