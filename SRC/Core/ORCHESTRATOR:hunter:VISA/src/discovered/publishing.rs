@@ -202,3 +202,7 @@ pub(super) fn client_publish_empty(
 ) -> Result<(), rumqttc::ClientError> {
     client.publish(topic, rumqttc::QoS::AtLeastOnce, true, Vec::<u8>::new())
 }
+
+#[cfg(test)]
+#[path = "publishing_tests.rs"]
+mod tests;

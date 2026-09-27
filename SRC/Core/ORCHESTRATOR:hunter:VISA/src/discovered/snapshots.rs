@@ -74,3 +74,7 @@ pub fn load_snapshots_from_disk(root: &Path, state: &mut State) {
         println!("⚠️  [DISCOVERED-GUI] not a category, not seeded: {ghost}");
     }
 }
+
+#[cfg(test)]
+#[path = "snapshots_tests.rs"]
+mod tests;

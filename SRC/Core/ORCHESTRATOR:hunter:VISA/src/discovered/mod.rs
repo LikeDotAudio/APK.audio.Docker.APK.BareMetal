@@ -63,14 +63,8 @@ pub use state::{Blocks, Collected, Fields, State};
 use {
     apkaudio_contracts::presence,
     panels::write_panels,
-    pivots::{build_connection_map_rows, build_controllable_rows, build_hunter_rows},
-    publishing::{device_states, watch_fingerprint},
     rows::{row_state, rows_for, status::unix_now},
-    snapshots::load_snapshots_from_disk,
     state::Agents,
-    std::collections::BTreeMap,
-    tabs::{group_for, top_level_tab},
-    topics::{CONTROLLABLE_TOPIC, HUNTERS_TOPIC},
 };
 
 #[cfg(test)]

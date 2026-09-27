@@ -223,3 +223,11 @@ pub(super) fn build_controllable_rows(root: &Path, collected: &Collected, scanni
     });
     out
 }
+
+#[cfg(test)]
+#[path = "hunters_tests.rs"]
+mod hunters_tests;
+
+#[cfg(test)]
+#[path = "controllable_tests.rs"]
+mod controllable_tests;

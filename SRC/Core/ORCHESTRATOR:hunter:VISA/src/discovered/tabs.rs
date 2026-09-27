@@ -137,3 +137,7 @@ pub(super) fn category_for_document(root: &Path, path: &Path, key: &str) -> Opti
         _ => None,
     }
 }
+
+#[cfg(test)]
+#[path = "tabs_tests.rs"]
+mod tests;
