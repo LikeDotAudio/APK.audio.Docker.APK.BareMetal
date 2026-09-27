@@ -25,7 +25,16 @@
 //! device the record has never seen.
 //! Must not: delete a row, or renumber one that is already listed.
 
-use super::*;
+// Explicit since PLAN-3345.01 split `mod.rs` into siblings: the glob above
+// would have kept a crate's worth of `use` lines alive in the façade for this
+// one child.
+use std::collections::{BTreeSet, HashMap};
+use std::path::{Path, PathBuf};
+
+use serde_json::{json, Value};
+
+use super::identity::Device;
+use super::trees::read_panel;
 
 /// The bench roster: what is INSTALLED, as opposed to what answered today.
 const ROSTER: &str = "Core/Database/bench.json";

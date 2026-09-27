@@ -45,59 +45,72 @@
 //! change with the rig down (PLAN-566.01); it refuses an empty walk, because
 //! `prune` would take the tree with it.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::path::{Path, PathBuf};
+// The generated-tree side, leaves first. Each child owns one job; see its header.
+mod identity;
+mod trees;
+mod stamps;
+mod library;
+mod device_panels;
+mod repeat;
+mod groups;
+mod collected;
+mod build;
+mod rebuild;
 
-use regex::Regex;
-use serde_json::{json, Map, Value};
-
-use crate::discovered::{Collected, Fields};
 mod panel_template;
 
 // The roster, carved out under PLAN-343.01 — a CHILD module; see its header.
-#[path = "roster.rs"]
 mod roster;
 
 // Every device presents its own panel, retained on the bus — see its header.
 pub mod present;
-use roster::{merge_roster, roster_path, state_path};
 
-use panel_template::{
-    apply_domains, bind_control, bind_node, bind_readout, bind_state, channel_count,
-    channel_tokens, chunk, prune_unbindable, repeat_channels, stamp_bank_names, stamp_link_veto,
-    substitute, with_komand_names,
+// ── The façade: every path an importer names resolves unchanged ────────────
+//
+// `allow(unused_imports)`: this is a binary crate, so a re-export nothing
+// outside this folder names yet reads as unused. The siblings import each
+// other directly; these lines are the folder's public face, kept whole.
+
+#[allow(unused_imports)]
+pub use build::{build, build_into};
+pub use collected::{console_types, devices_from_collected};
+#[allow(unused_imports)]
+pub use identity::Device;
+#[allow(unused_imports)]
+pub use library::Declared;
+#[allow(unused_imports)]
+pub(crate) use library::{family_directory, FAMILY_PREFIX};
+#[cfg(test)]
+pub use library::declared_devices;
+#[allow(unused_imports)]
+pub use rebuild::{rebuild_from_stamps, rebuild_from_stamps_into};
+#[allow(unused_imports)]
+pub use stamps::devices_from_stamps;
+
+// present.rs reads these as `super::{…}` and is not edited.
+use stamps::STAMP;
+use trees::{tree_root, CONSOLE_TREE, INSTRUMENT_TREE};
+
+// What `instruments_tests.rs` reached through `use super::*` while these were
+// private items of this file. PLAN-3346.01 moves each test beside its subject
+// and deletes this shim.
+#[cfg(test)]
+use {
+    crate::discovered::Collected,
+    device_panels::prepare,
+    identity::{
+        chassis_of, device_folder_slug, device_slug, group_key, host_of, slot_of, VISA_TOPIC_ROOT,
+    },
+    library::{read_manifest, template, MAX_TEMPLATE_DEPTH},
+    panel_template::{bind_control, bind_state, chunk, repeat_channels, substitute},
+    rebuild::stale_binary_note,
+    repeat::bank_names,
+    roster::{merge_roster, roster_path, state_path},
+    serde_json::{json, Value},
+    std::collections::{BTreeMap, BTreeSet, HashMap},
+    std::path::{Path, PathBuf},
+    trees::read_panel,
 };
-
-mod identity;
-#[allow(unused_imports)]
-pub use identity::*;
-mod trees;
-#[allow(unused_imports)]
-pub use trees::*;
-mod stamps;
-#[allow(unused_imports)]
-pub use stamps::*;
-mod library;
-#[allow(unused_imports)]
-pub use library::*;
-mod device_panels;
-#[allow(unused_imports)]
-pub use device_panels::*;
-mod repeat;
-#[allow(unused_imports)]
-pub use repeat::*;
-mod groups;
-#[allow(unused_imports)]
-pub use groups::*;
-mod collected;
-#[allow(unused_imports)]
-pub use collected::*;
-mod build;
-#[allow(unused_imports)]
-pub use build::*;
-mod rebuild;
-#[allow(unused_imports)]
-pub use rebuild::*;
 
 #[cfg(test)]
 // `../` because this is the only module here that is a DIRECTORY: `#[path]`
