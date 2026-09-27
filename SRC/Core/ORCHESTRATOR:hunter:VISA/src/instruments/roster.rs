@@ -800,3 +800,7 @@ mod roster_merge_tests;
 #[cfg(test)]
 #[path = "roster_dev_names_tests.rs"]
 mod roster_dev_names_tests;
+
+#[cfg(test)]
+#[path = "roster_state_tests.rs"]
+mod roster_state_tests;
