@@ -152,3 +152,7 @@ pub fn decide(
         }
     }
 }
+
+#[cfg(test)]
+#[path = "choice_tests.rs"]
+mod tests;

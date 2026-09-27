@@ -74,3 +74,7 @@ pub fn protocol_token(dir_name: &str) -> Option<&str> {
         .any(|kind| kind.eq_ignore_ascii_case(prefix))
         .then_some(proto)
 }
+
+#[cfg(test)]
+#[path = "names_tests.rs"]
+mod tests;

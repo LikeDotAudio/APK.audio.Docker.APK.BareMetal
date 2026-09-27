@@ -12,5 +12,3 @@ mod walk;
 pub use names::{module_name, protocol_token};
 pub use node::node_directory;
 pub use walk::{module_dirs, protocol_crate_dir};
-#[cfg(test)]
-pub(in crate::broker) use {node::holds_a_module, rules::PLUGIN_POD, walk::module_roots};

@@ -111,3 +111,7 @@ pub fn select(root: &Path, args: &crate::cli::Args, host_from_operator: bool) ->
         reachable(endpoint, PUBLIC_PROBE_TIMEOUT)
     })
 }
+
+#[cfg(test)]
+#[path = "select_tests.rs"]
+mod tests;

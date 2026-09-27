@@ -99,3 +99,7 @@ pub(in crate::broker) fn holds_a_module(directory: &Path) -> bool {
         is_module(&path) || is_module(&path.join(crate::STACK_SOURCE))
     })
 }
+
+#[cfg(test)]
+#[path = "node_tests.rs"]
+mod tests;

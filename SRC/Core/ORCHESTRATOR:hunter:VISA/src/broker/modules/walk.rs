@@ -162,3 +162,7 @@ pub fn protocol_crate_dir(root: &Path, proto: &str) -> Option<PathBuf> {
     }
     legacy
 }
+
+#[cfg(test)]
+#[path = "walk_tests.rs"]
+mod tests;
