@@ -73,8 +73,8 @@ services:
     # granted NET_RAW, NET_ADMIN and NET_BIND_SERVICE to the whole node because
     # the orchestrator ran the AVB/Milan and PTP agents as threads — and so every
     # hunter, the VISA stack and the HTTP API held raw sockets with them. Those
-    # two agents are their own containers now (PODS/POD:THICK/plugin/plugin:MILAN
-    # and plugin:PTP), and they are the only services in the pod that add a
+    # two agents are their own containers now (PODS/POD:THICK/plugin/PLUGIN:MILAN
+    # and PLUGIN:PTP), and they are the only services in the pod that add a
     # capability back. The Dockerfile's setcap on the orchestrator went with it.
 
     # Run as the invoking host user, so anything written through a bind mount is
@@ -86,8 +86,8 @@ services:
 
     # NO SERIAL WIRING (dialout, device_cgroup_rules, the /dev bind, APK_SERIAL_*)
     # SINCE PLAN-3316.01 step 6.6: it was for the VISA scan's serial_hunter, and
-    # the VISA agent is plugin:VISA's container now — the wiring moved there,
-    # comments and all (plugin:VISA/Docker/docker-compose.yml).
+    # the VISA agent is PLUGIN:VISA's container now — the wiring moved there,
+    # comments and all (PLUGIN:VISA/Docker/docker-compose.yml).
 
     environment:
       # WHERE THE BUS IS — the one line a new terminal machine edits, and it is

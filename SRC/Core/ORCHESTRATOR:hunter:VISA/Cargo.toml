@@ -20,11 +20,11 @@ config = "0.14"
 # services/bridges.rs for binaries in those crates (apk-osc, apk-midi,
 # apk-aes70), each its own container. AES70 is a dev-dependency below for the
 # one test in mqtt.rs that still reads its compiled-in topic.
-# NO apkaudio-visa SINCE PLAN-3316.01 step 6.6: the VISA agent is plugin:VISA's
+# NO apkaudio-visa SINCE PLAN-3316.01 step 6.6: the VISA agent is PLUGIN:VISA's
 # own container (`apk-visa`). What the panel builder still reads of the bench —
 # the device document, the declared sheets, the trigger rule — is lib:BENCH.
 apkaudio-bench = { path = "../../../../LIBRARY/lib:BENCH/SRC" }
-apkaudio-sql = { path = "../../../../plugin/plugin:SQL/SRC" }
+apkaudio-sql = { path = "../../../../plugin/PLUGIN:SQL/SRC" }
 # The rest of the workspace, linked for ONE reason: `self_test::REGISTRY`.
 # Eleven of these speak no MQTT and three are placeholders, so nothing else
 # here calls into them — but a self-test input that reaches only the crates
@@ -64,7 +64,7 @@ regex = "1.10"
 
 [dev-dependencies]
 # mqtt.rs::the_aes70_bridge_publishes_where_the_retained_config_says_it_does.
-apkaudio-aes70 = { path = "../../../../plugin/plugin:AES70/SRC" }
+apkaudio-aes70 = { path = "../../../../plugin/PLUGIN:AES70/SRC" }
 
 [build-dependencies]
 cc = "1.0"

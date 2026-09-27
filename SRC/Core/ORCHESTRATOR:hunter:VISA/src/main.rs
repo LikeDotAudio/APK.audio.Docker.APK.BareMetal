@@ -19,7 +19,7 @@
 //! Discovered mirror and its rebuilds; `services::data_migration` the importers'
 //! inbox; `services::bridges` starts the SPOG translator. Every plugin this
 //! process used to run is a container since PLAN-3316.01 — the OSC, MIDI and
-//! AES70 pumps, every hunter, and last the VISA agent (`plugin:VISA`,
+//! AES70 pumps, every hunter, and last the VISA agent (`PLUGIN:VISA`,
 //! `apk-visa`), whose scan-state announcements are the panel builder's cue. Each
 //! boundary was derived from the compiler rather than drawn by eye
 //! (PLAN-45.02, PLAN-19.05).
@@ -323,7 +323,7 @@ pub fn library_root(root: &Path) -> PathBuf {
 /// first; the node spellings stay behind it for a staged fixture or an image.
 ///
 /// `POD:THICK/plugin` on today's checkout: the plugins are grouped one level
-/// down in their pod (`PODS/POD:THICK/plugin/plugin:DANTE/SRC/gui`), and it is
+/// down in their pod (`PODS/POD:THICK/plugin/PLUGIN:DANTE/SRC/gui`), and it is
 /// the only group there that carries a `gui/`.
 pub fn baremetal_root(root: &Path) -> PathBuf {
     ["POD:THICK/plugin", "POD:APK", "APK:PODS/APK:BareMetal/SRC", "APK:BareMetal"]
@@ -444,7 +444,7 @@ async fn main() {
 
     // Discovered-device panels and live tables: one mirror, its watcher, and a
     // rebuild on every live VISA scan-state announcement -- see
-    // services::discovered_panels. NO VISA SCAN HERE: it is plugin:VISA's
+    // services::discovered_panels. NO VISA SCAN HERE: it is PLUGIN:VISA's
     // container (`apk-visa`) since PLAN-3316.01 step 6.6, and talks to the panel
     // builder over the bus only.
     services::discovered_panels::spawn(root.clone(), &mqtt_host, mqtt_port);

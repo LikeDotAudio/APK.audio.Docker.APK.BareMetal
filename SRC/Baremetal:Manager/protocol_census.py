@@ -134,7 +134,7 @@ KIND_PREFIXES = {
 # THE STACK PLANES, the second half of the taxonomy. Every plugin and library is
 # its own repository now, named `APK:<plane>:<NAME>` with its crate in `SRC/`, and
 # that name has no `<Kind><sep>` prefix at all -- split at the first colon it is
-# `APK` and a token of `plugin:DANTE`, which no kind names. So the plane is the
+# `APK` and a token of `PLUGIN:DANTE`, which no kind names. So the plane is the
 # kind and the token follows the SECOND colon. `broker.rs::STACK_PLANES` is the
 # set of record; `module_walk_rules` reads it and the difference is reported.
 STACK_PLANES = {

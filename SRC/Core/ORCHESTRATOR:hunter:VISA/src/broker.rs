@@ -244,7 +244,7 @@ pub fn node_directory(root: &Path) -> PathBuf {
 pub(crate) const PLUGIN_POD: &str = "POD:APK";
 
 /// Folders inside a pod that GROUP stacks rather than being one: today's
-/// `PODS/POD:THICK/plugin/plugin:DANTE/SRC` and `PODS/POD:THICK/LIBRARY/lib:MQTT/SRC`.
+/// `PODS/POD:THICK/plugin/PLUGIN:DANTE/SRC` and `PODS/POD:THICK/LIBRARY/lib:MQTT/SRC`.
 /// Closed, like `STACK_PLANES`: the pod also holds `audio:komand` and
 /// `clock:Heartbeat`, whose names read as `<Kind>:<token>` and which carry a
 /// `config.ini`, and neither is a module.
@@ -446,7 +446,7 @@ const STACK_PLANES: [&str; 2] = ["plugin", "lib"];
 
 /// `APK:plugin:DANTE` -> `DANTE`, or `None` when the name is not a module stack.
 ///
-/// The `APK:` in front is optional since the stacks dropped it (`plugin:DANTE`,
+/// The `APK:` in front is optional since the stacks dropped it (`PLUGIN:DANTE`,
 /// `lib:MQTT`); the plane list is what keeps `audio:komand` out either way.
 fn stack_token(dir_name: &str) -> Option<&str> {
     let (plane, token) = dir_name.strip_prefix("APK:").unwrap_or(dir_name).split_once(':')?;
@@ -983,7 +983,7 @@ mod ini_reading_tests {
         assert_eq!(protocol_token("APK:web:Frontend-Assets"), None);
         assert_eq!(protocol_token("APK:plugin:"), None);
         // Without the prefix, as today's stacks are named.
-        assert_eq!(protocol_token("plugin:DANTE"), Some("DANTE"));
+        assert_eq!(protocol_token("PLUGIN:DANTE"), Some("DANTE"));
         assert_eq!(protocol_token("lib:MQTT"), Some("MQTT"));
         assert_eq!(protocol_token("plugins:Build"), None);
     }

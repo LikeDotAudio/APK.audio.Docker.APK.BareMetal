@@ -138,7 +138,7 @@ pub struct Args {
     #[arg(
         long,
         help = "Accepted and IGNORED since PLAN-3316.01: the VISA scan is the \
-                plugin:VISA container's. Set APK_VISA_NO_SCAN=1 there instead."
+                PLUGIN:VISA container's. Set APK_VISA_NO_SCAN=1 there instead."
     )]
     pub no_scan: bool,
 

@@ -51,6 +51,9 @@ mod panel_template;
 // The roster, carved out under PLAN-343.01 — a CHILD module; see its header.
 #[path = "roster.rs"]
 mod roster;
+
+// Every device presents its own panel, retained on the bus — see its header.
+pub mod present;
 use roster::{merge_roster, roster_path, state_path};
 
 use panel_template::{

@@ -1809,6 +1809,10 @@ pub struct Mirror {
     /// awaited by [`Mirror::rebuild_requested`]. A `Notify` coalesces: three
     /// announcements during one build are one more build, not three.
     rebuild: Arc<tokio::sync::Notify>,
+    /// `{panel key: payload}` as last retained under
+    /// `instruments::present::PANELS_TOPIC_ROOT`. `None` until the first
+    /// build, which loads the keys a previous run left on the broker.
+    presented: Arc<Mutex<Option<BTreeMap<String, String>>>>,
 }
 
 /// Only one watcher task may run, however many scans have finished.
@@ -1941,7 +1945,7 @@ impl Mirror {
             }
         });
 
-        Self { state, client, root, rebuild }
+        Self { state, client, root, rebuild, presented: Arc::new(Mutex::new(None)) }
     }
 
     /// Wait for the next live scan-state announcement (see
@@ -2012,6 +2016,17 @@ impl Mirror {
         let instruments = crate::instruments::devices_from_collected(&self.root, &collected);
         let (panels, built) = crate::instruments::build(&self.root, &instruments);
         println!("[discovered-gui] instrument panels: {built} device(s), {panels} file(s)");
+
+        // And each device presents it: the stamped folders are this node's
+        // working copy, and the bus is how the panel reaches a browser. Only
+        // what changed goes out; a device whose folder was pruned has its
+        // retained panel emptied, so its tab leaves every shell at once.
+        if let Ok(mut presented) = self.presented.lock() {
+            let (sent, cleared) =
+                crate::instruments::present::present(&self.client, &self.root, &mut presented);
+            println!("[discovered-gui] presented {sent} panel(s), cleared {cleared} \
+                      -> {}/<device>", crate::instruments::present::PANELS_TOPIC_ROOT);
+        }
 
         // The static /api fallbacks are deliberately NOT refreshed here. They are
         // committed files — tree.json alone is 2.5 MB — so writing them on every

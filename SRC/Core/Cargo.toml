@@ -66,15 +66,15 @@ rumqttc = "0.24"
 
 # Protocol crates now own their pyo3 submodules (oa_*_rs). oaRustCore pulls them
 # in with the `python` feature and re-registers them in its #[pymodule] (lib.rs).
-apkaudio-aes70 = { path = "../../../plugin/plugin:AES70/SRC", features = ["python"] }
+apkaudio-aes70 = { path = "../../../plugin/PLUGIN:AES70/SRC", features = ["python"] }
 apkaudio-ember = { path = "../../../LIBRARY/lib:EMBER/SRC", features = ["python"] }
-apkaudio-midi = { path = "../../../plugin/plugin:MIDI/SRC", features = ["python"] }
+apkaudio-midi = { path = "../../../plugin/PLUGIN:MIDI/SRC", features = ["python"] }
 apkaudio-mqtt = { path = "../../../LIBRARY/lib:MQTT/SRC", features = ["python"] }
-apkaudio-osc = { path = "../../../plugin/plugin:OSC/SRC", features = ["python"] }
-apkaudio-ptp = { path = "../../../plugin/plugin:PTP/SRC", features = ["python"] }
+apkaudio-osc = { path = "../../../plugin/PLUGIN:OSC/SRC", features = ["python"] }
+apkaudio-ptp = { path = "../../../plugin/PLUGIN:PTP/SRC", features = ["python"] }
 apkaudio-snmp = { path = "../../../LIBRARY/lib:SNMP/SRC", features = ["python"] }
 apkaudio-smpte2138 = { path = "../../../LIBRARY/lib:SMPTE2138/SRC", features = ["python"] }
-apkaudio-visa = { path = "../../../plugin/plugin:VISA/SRC", features = ["python"] }
+apkaudio-visa = { path = "../../../plugin/PLUGIN:VISA/SRC", features = ["python"] }
 
 [build-dependencies]
 prost-build = "0.12"

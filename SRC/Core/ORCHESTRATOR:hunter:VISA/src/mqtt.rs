@@ -8,11 +8,11 @@ use serde_json::json;
 
 /// The modules whose container runs on `apk-plugin-runner` and so publishes its
 /// own `<topic>/config` and `/status` — one entry per `main!` token in
-/// PODS/POD:THICK/plugin/plugin:*/SRC/src/bin/apk-*.rs. The bus tokens, not the folders:
+/// PODS/POD:THICK/plugin/PLUGIN:*/SRC/src/bin/apk-*.rs. The bus tokens, not the folders:
 /// MILAN's section is `[avb]`. `aes70`, `midi` and `osc` joined with step 6.4;
 /// `aes67` and `ping` are runner containers too (their `main!` tokens). They
 /// were missing and it did not show, because until 2026-09-25 the image's walk
-/// recognised no `plugin:*` folder as a module at all and published 4 configs.
+/// recognised no `PLUGIN:*` folder as a module at all and published 4 configs.
 /// `visa` joined with step 6.6 (`apk-visa`); the four vendor agents with step 7,
 /// when they moved onto the runner.
 const CONTAINER_MODULES: [&str; 21] = [
@@ -431,11 +431,11 @@ mod tests {
         let root = crate::repository_root();
         let folder = crate::broker::module_dirs(&root)
             .into_iter()
-            .find(|path| crate::broker::module_name(path) == Some("plugin:AES70"))
-            .expect("plugin:AES70 is not among the module crates");
+            .find(|path| crate::broker::module_name(path) == Some("PLUGIN:AES70"))
+            .expect("PLUGIN:AES70 is not among the module crates");
         let configuration = Ini::load_from_file(folder.join("config.ini")).unwrap();
         let (_token, retained) = module_topic(&configuration, "AES70")
-            .expect("plugin:AES70/SRC/config.ini declares no section this folder names");
+            .expect("PLUGIN:AES70/SRC/config.ini declares no section this folder names");
 
         // What `bridges.rs` prefixes every event with. Compiled in from the same
         // file, so a change to it moves both or neither.
@@ -461,9 +461,9 @@ mod tests {
         // read. Found beside this crate's manifest, not under the repo root.
         let bridges = std::fs::read_to_string(concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/../../../../plugin/plugin:AES70/SRC/src/bin/apk-aes70.rs"
+            "/../../../../plugin/PLUGIN:AES70/SRC/src/bin/apk-aes70.rs"
         ))
-        .expect("PODS/POD:THICK/plugin/plugin:AES70/SRC/src/bin/apk-aes70.rs is not where this test looked for it");
+        .expect("PODS/POD:THICK/plugin/PLUGIN:AES70/SRC/src/bin/apk-aes70.rs is not where this test looked for it");
         assert!(
             bridges.contains("apkaudio_aes70::configured_topic()"),
             "apk-aes70 no longer takes the AES70 prefix from the crate's config.ini"
