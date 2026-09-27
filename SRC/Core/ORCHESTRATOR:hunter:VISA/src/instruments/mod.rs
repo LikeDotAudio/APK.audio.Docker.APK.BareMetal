@@ -71,13 +71,12 @@ use panel_template::{
 mod identity;
 #[allow(unused_imports)]
 use identity::*;
-
-/// Marker file identifying a generated device folder.
-///
-/// Pruning only ever deletes directories carrying this, so a hand-authored panel
-/// dropped into the same tree survives — deleting someone's authored work
-/// because it sat in a generated directory is not a recoverable mistake.
-const STAMP: &str = ".generated-by-apkaudio";
+mod trees;
+#[allow(unused_imports)]
+use trees::*;
+mod stamps;
+#[allow(unused_imports)]
+use stamps::*;
 
 /// Every root a family's authored files may live under, VISA bench first.
 ///
@@ -178,53 +177,6 @@ fn komand_root(root: &Path) -> PathBuf {
     crate::library_root(root)
 }
 
-/// Output root for by-type instrument panels: the Instruments tab.
-///
-/// `left_100`, not `left_50` — an instrument gets the FULL tab width, because a
-/// bench panel reads better across the whole window than squeezed into a column.
-/// See `WindowManager.parseSplitName` — `/^(left|right|top|bottom)_(\d+)$/`,
-/// the number being percent of the parent.
-fn out_root(root: &Path) -> PathBuf {
-    tree_root(root, INSTRUMENT_TREE)
-}
-
-/// The frame tree the bench's own panels are written into.
-const INSTRUMENT_TREE: &str = "1_Instruments/left_100";
-
-/// The frame tree behind the Device Consoles display — ONE TAB PER DEVICE.
-///
-/// This tree is deliberately FLAT: a device folder sits directly in it, so the
-/// tab strip's tier 1 is the device and tier 2 is that device's own panels.
-/// Every other tree in this module nests the device one level down under a
-/// family or type tab. This one must not: a tier-1 strip of
-/// RAVENNA / SAP / NMOS / GOOGLE CAST makes finding one box depend on knowing
-/// which protocol found it first, and the nine VISA types name no `tree` at all,
-/// so they would fall to `INSTRUMENT_TREE` and leave the bench off a display
-/// that promises everything the scan found.
-///
-/// So there is no family tab here and every device is stamped in, VISA
-/// included. See `build` for the two placements a bench instrument gets.
-const CONSOLE_TREE: &str = "7_Device_Consoles";
-
-/// Which frame tree a family's consoles land in, and therefore which OS display
-/// shows them.
-///
-/// A bench instrument belongs on the Instruments tab (`out_root`). A Cast
-/// speaker in the next room does not — filing it there would put a television in
-/// the rack and the Instruments tab would stop meaning "the bench". So a
-/// family's manifest entry may name its own tree with `"tree"`, and every
-/// network family does.
-///
-/// `"tree"` names a family's SECOND home, not its only one: every device is on
-/// Device Consoles regardless, and this says whether it is ALSO filed by type on
-/// the bench.
-fn tree_root(root: &Path, tree: &str) -> PathBuf {
-    let mut path = crate::frontend_root(root).join("Gui_Frames");
-    for segment in tree.split('/') {
-        path = path.join(segment);
-    }
-    path
-}
 // ── Instrument facts ─────────────────────────────────────────────────────────
 
 /// What each model IS, from `Instruments/<Family>/<Model>/model.json`.
@@ -357,32 +309,6 @@ fn template(root: &Path, itype: &str, suffix: &str) -> PathBuf {
     template_root_for(root, itype)
         .map(leaf)
         .unwrap_or_else(|| leaf(crate::library_root(root)))
-}
-
-/// Load one authored panel, or None if it isn't one.
-fn read_panel(path: &Path) -> Option<Value> {
-    let body = std::fs::read_to_string(path).ok()?;
-    match serde_json::from_str(&body) {
-        Ok(v) => Some(v),
-        Err(e) => {
-            println!("[instrument-gui] skipping malformed {}: {e}", path.display());
-            None
-        }
-    }
-}
-
-fn write_panel(path: &Path, document: &Value) {
-    if let Some(parent) = path.parent() {
-        let _ = std::fs::create_dir_all(parent);
-    }
-    match serde_json::to_string_pretty(document) {
-        Ok(body) => {
-            if let Err(e) = std::fs::write(path, body) {
-                println!("[instrument-gui] could not write {}: {e}", path.display());
-            }
-        }
-        Err(e) => println!("[instrument-gui] could not serialize {}: {e}", path.display()),
-    }
 }
 
 /// `(repeating block, {deck name: deck block})` from `<Type>_N.json`.
@@ -797,66 +723,6 @@ fn build_group_panels(
     (written, built, wanted)
 }
 
-fn write_stamp(directory: &Path, body: &Value) {
-    let _ = std::fs::create_dir_all(directory);
-    if let Ok(text) = serde_json::to_string_pretty(body) {
-        let _ = std::fs::write(directory.join(STAMP), text);
-    }
-}
-
-/// Every device the console tree already remembers — the inverse of `write_stamp`.
-///
-/// `write_stamp` records the whole of a `Device` beside the panels it produced,
-/// so the console tree IS the device list and no broker is needed to say what
-/// was on the bench. This reads it back, which is what makes an offline rebuild
-/// possible: `build` is a pure function of its slice, and the slice is on disk.
-///
-/// `CONSOLE_TREE` and not the instrument tree, because every device is stamped
-/// there regardless of the family's declared home — see `build`. The group
-/// stamps under `INSTRUMENT_TREE` carry `group`/`members` rather than the four
-/// device fields, and would decode to nothing here anyway; reading one tree
-/// keeps that from being an accident.
-///
-/// Sorted by slug so a rebuild is reproducible: `walkdir` yields directory
-/// order, and a device list whose order depends on the filesystem would make
-/// the `Dev<n>` index a fact about the inode table.
-pub fn devices_from_stamps(root: &Path) -> Vec<Device> {
-    let out = tree_root(root, CONSOLE_TREE);
-    let mut found: BTreeMap<String, Device> = BTreeMap::new();
-    for entry in walkdir::WalkDir::new(&out).into_iter().flatten() {
-        if !entry.file_type().is_dir() {
-            continue;
-        }
-        let stamp = entry.path().join(STAMP);
-        if !stamp.is_file() {
-            continue;
-        }
-        let Some(body) = read_panel(&stamp) else { continue };
-        let field = |key: &str| body.get(key).and_then(|v| v.as_str()).map(str::to_string);
-        // All four or none. A stamp missing one is a group marker or a hand-made
-        // file, and inventing an empty write topic for it would stamp a console
-        // bound to nothing — the failure the four-field check exists to refuse.
-        let (Some(dtype), Some(model), Some(resource), Some(write_topic)) = (
-            field("type"),
-            field("model"),
-            field("resource"),
-            field("write_topic"),
-        ) else {
-            continue;
-        };
-        let key = entry
-            .path()
-            .strip_prefix(&out)
-            .map(|r| r.to_string_lossy().replace('\\', "/"))
-            .unwrap_or_else(|_| model.clone());
-        // A FIFTH FIELD AND NOT A FIFTH REQUIREMENT: stamps written before
-        // PLAN-787.01 have no serial, and refusing those would empty the tree.
-        let serial = roster::real_serial(&field("serial").unwrap_or_default());
-        found.insert(key, Device { dtype, model, resource, write_topic, serial });
-    }
-    found.into_values().collect()
-}
-
 /// Rebuild the console tree from the stamps already on disk, with no bus.
 ///
 /// The tree is tracked generated data, so a template change is only landable
@@ -1040,56 +906,6 @@ pub fn rebuild_from_stamps_into(root: &Path, into: &Path) -> Result<(usize, usiz
         );
     }
     Ok((panels, built))
-}
-
-/// Delete generated folders that no longer match a live device or group.
-///
-/// `wanted` holds paths relative to the output root. Matching on the stamp file
-/// rather than on a fixed depth, because a device panel sits at `<tab>/<slug>`
-/// and a group panel one level deeper at `<tab>/<group>/<slug>`. Only stamped
-/// directories are removed — see `STAMP`.
-fn prune(root: &Path, tree: &str, wanted: &BTreeSet<String>) {
-    let out = tree_root(root, tree);
-    if !out.is_dir() {
-        return;
-    }
-
-    let mut stale = Vec::new();
-    for entry in walkdir::WalkDir::new(&out).into_iter().flatten() {
-        if !entry.file_type().is_dir() || !entry.path().join(STAMP).is_file() {
-            continue;
-        }
-        let Ok(rel) = entry.path().strip_prefix(&out) else {
-            continue;
-        };
-        let rel = rel.to_string_lossy().replace('\\', "/");
-        if !wanted.contains(&rel) {
-            stale.push((rel, entry.path().to_path_buf()));
-        }
-    }
-    for (rel, path) in stale {
-        let _ = std::fs::remove_dir_all(&path);
-        println!("[instrument-gui] pruned {rel}");
-    }
-
-    // Empty tab/group folders go with them, so a type that vanished from the
-    // bench does not leave a dead tab behind. Deepest-first, so a group folder
-    // emptied by its own pruning is collected in the same pass.
-    let mut dirs: Vec<PathBuf> = walkdir::WalkDir::new(&out)
-        .into_iter()
-        .flatten()
-        .filter(|e| e.file_type().is_dir())
-        .map(|e| e.path().to_path_buf())
-        .collect();
-    dirs.sort_by_key(|p| std::cmp::Reverse(p.components().count()));
-    for directory in dirs {
-        if directory == out {
-            continue;
-        }
-        if std::fs::read_dir(&directory).map(|mut e| e.next().is_none()).unwrap_or(false) {
-            let _ = std::fs::remove_dir(&directory);
-        }
-    }
 }
 
 pub fn build(root: &Path, devices: &[Device]) -> (usize, usize) {
