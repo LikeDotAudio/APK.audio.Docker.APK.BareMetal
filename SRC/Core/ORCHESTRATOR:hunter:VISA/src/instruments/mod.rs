@@ -120,3 +120,7 @@ use {
 // that has never existed, which failed the whole crate to compile under `cfg(test)`.
 #[path = "../instruments_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "fixtures_tests.rs"]
+mod fixtures;

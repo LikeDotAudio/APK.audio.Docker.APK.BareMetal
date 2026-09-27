@@ -8,16 +8,7 @@
 //! still `instruments::tests` and `use super::*` resolves exactly as before.
 
 use super::*;
-
-fn device(model: &str, resource: &str) -> Device {
-    Device {
-        serial: String::new(),
-        dtype: "Power".into(),
-        model: model.into(),
-        resource: resource.into(),
-        write_topic: "APK.audio/System/Protocols/visa/Device/Power/66104A/Dev0/Write".into(),
-    }
-}
+use crate::instruments::fixtures::{device, cast_device, generator, repository_root, stage_baremetal};
 
 #[test]
 fn a_secondary_address_is_a_slot_but_a_primary_one_is_not() {
@@ -38,97 +29,6 @@ fn modules_of_one_mainframe_share_a_chassis_key() {
     assert_ne!(a, chassis_of("TCPIP::44.44.44.111::gpib7,6::INSTR"));
     // Eight meters behind one gateway group by host instead.
     assert_eq!(host_of("TCPIP::44.44.44.111::gpib7,4::INSTR"), "44.44.44.111");
-}
-
-
-/// The repository's own instrument library, for tests that need real
-/// authored templates rather than a fixture that can drift from them.
-///
-/// The crate's own resolver, not a count of `..`. Four parents up was the
-/// repository until `APK:DOCKERS/` was introduced, after which it named
-/// `APK:DOCKERS/APK:BareMetal` — which holds no instrument library, so
-/// `build` returned early and these tests reported `left: 0, right: 1`
-/// (PLAN-302.01). A symlink to a library that is not there is indistinguishable
-/// from a broken binder, which is why they must resolve it the way the binary
-/// does rather than restate it.
-fn repository_root() -> PathBuf {
-    crate::compiled_repository_root()
-        .expect("these tests read the repository this crate was compiled out of")
-}
-
-/// The instrument library that ships, resolved the way the binary resolves it.
-///
-/// Not a restated `<root>/…/Instruments:VISA`: the tree is a stack across the
-/// `APK:PODS/` split from the root, and a symlink built by restating the
-/// path pointed at nothing — which reads here as a device that produced no
-/// console, not as a link that could not be followed.
-fn shipped_library() -> PathBuf {
-    crate::library_root(&repository_root())
-}
-
-/// Stage every shipped control surface under a temporary root, and return it.
-///
-/// Every surface, not just the VISA bench: a family's panel lives in the crate
-/// that speaks its protocol, so a fixture holding only `Instruments:VISA` sees
-/// thirteen families where the binary sees twenty-five, and every console test
-/// passes by having nothing to build.
-///
-/// The `gui/` DIRECTORIES ALONE, not the crates around them, and this is the
-/// point of the function rather than an optimisation. Linking whole crates puts
-/// a `config.ini` in the staged tree, `broker::node_directory` then recognises
-/// it as the node, and `merge_roster` reads the bench's real 55 devices into a
-/// fixture that asserts on a count of one. A test that builds the shipped
-/// templates must not also inherit the shipped ROSTER.
-///
-/// Symlinked rather than copied so the test reads the templates that ship.
-fn stage_baremetal(temporary: &Path) -> PathBuf {
-    let source = crate::baremetal_root(&repository_root());
-    let staged = temporary.join("APK:PODS").join("APK:BareMetal").join("SRC");
-    std::fs::create_dir_all(&staged).unwrap();
-    std::os::unix::fs::symlink(shipped_library(), staged.join("Instruments:VISA")).unwrap();
-
-    let mut link = |relative: &Path| {
-        let target = staged.join(relative);
-        std::fs::create_dir_all(target.parent().unwrap()).unwrap();
-        std::os::unix::fs::symlink(source.join(relative), target).unwrap();
-    };
-    // THE SAME WALK `template_roots` DOES, and it has to be: this stages the
-    // tree that function will then be pointed at, so a crate it stages and a
-    // crate the walk finds must be the same set. It was a one-level scan plus
-    // `Vendors/`, which is what the walk itself was until 2026-09-07 -- and
-    // when the walk learned about group folders, this fixture went on staging
-    // seven crates while the manifest read from the real tree declared
-    // thirteen. `build` then found no template for six families and the test
-    // failed naming the manifest, which was the one thing that was right.
-    fn stage_crates(directory: &Path, relative: &Path, depth: usize,
-                    link: &mut impl FnMut(&Path)) {
-        let Ok(entries) = std::fs::read_dir(directory) else { return };
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if !path.is_dir() { continue }
-            let here = relative.join(entry.file_name());
-            if path.join("gui").is_dir() {
-                link(&here.join("gui"));
-                continue;
-            }
-            if depth + 1 < MAX_TEMPLATE_DEPTH {
-                stage_crates(&path, &here, depth + 1, link);
-            }
-        }
-    }
-    stage_crates(&source, Path::new(""), 0, &mut link);
-    staged
-}
-
-fn cast_device() -> Device {
-    Device {
-        serial: String::new(),
-        dtype: "chromecast".into(),
-        model: "Chromecast".into(),
-        resource: "44.44.44.50".into(),
-        write_topic:
-            "APK.audio/System/Protocols/chromecast/Device/Video_Cast/Living_Room/Write".into(),
-    }
 }
 
 #[test]
@@ -1206,7 +1106,6 @@ fn one_box_at_a_second_address_is_one_device_and_a_placeholder_serial_joins_noth
     let _ = std::fs::remove_dir_all(&temporary);
 }
 
-
 #[test]
 fn a_bank_bar_is_named_for_its_slot_not_its_model_counter() {
     let mk = |model: &str, slot: u32, devn: u32| {
@@ -1680,7 +1579,6 @@ fn a_binary_older_than_its_own_sources_says_so() {
     assert_eq!(super::stale_binary_note(None, Some(built)), None);
 }
 
-
 /// A roster fixture node with `rows`, returning its root.
 fn roster_fixture(tag: &str, rows: Value) -> PathBuf {
     let temporary = std::env::temp_dir().join(format!("apkaudio-roster-{tag}-{}", std::process::id()));
@@ -1693,14 +1591,6 @@ fn roster_fixture(tag: &str, rows: Value) -> PathBuf {
         serde_json::to_string_pretty(&json!({"schemaVersion": 1, "devices": rows})).unwrap(),
     ).unwrap();
     temporary
-}
-
-fn generator(resource: &str, serial: &str) -> Device {
-    Device {
-        dtype: "Generator".into(), model: "33210A".into(),
-        resource: resource.into(), serial: serial.into(),
-        write_topic: "APK.audio/System/Protocols/visa/Device/Generator/33210A/Dev0/Write".into(),
-    }
 }
 
 /// DHCP moved the 33210A from .155 to .152 and gave .155 to a Chromecast. The
