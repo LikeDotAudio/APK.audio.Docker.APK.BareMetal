@@ -157,3 +157,7 @@ pub(super) fn instantiate(
     }
     (panels, counts)
 }
+
+#[cfg(test)]
+#[path = "binding_tests.rs"]
+mod binding_tests;
