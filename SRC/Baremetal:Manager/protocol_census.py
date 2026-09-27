@@ -172,6 +172,7 @@ PUBLISHER_TOPICS = ("config", "status", "host")
 # `broker.rs`, returned `from: None`, and walked UNBOUNDED without a word. Current
 # name first.
 BROKER_RS_CANDIDATES = (
+    os.path.join("Core", "ORCHESTRATOR:hunter:VISA", "src", "broker", "modules", "rules.rs"),
     os.path.join("Core", "ORCHESTRATOR:hunter:VISA", "src", "broker.rs"),
     os.path.join("Core", "orchestrator", "src", "broker.rs"),
 )
