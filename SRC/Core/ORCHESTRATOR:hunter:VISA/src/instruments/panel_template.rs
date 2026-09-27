@@ -20,6 +20,10 @@
 //! reached only from inside this module and stay private to it.
 
 // One walk per file; see each child's header.
+mod bind_control;
+mod bind_node;
+mod bind_readout;
+mod bind_state;
 mod domains;
 mod tokens;
 mod units;
@@ -31,6 +35,14 @@ pub(crate) use tokens::{token_re, substitute, expand_tokens};
 pub(crate) use units::unit_ratio;
 #[allow(unused_imports)]
 pub(crate) use domains::apply_domains;
+#[allow(unused_imports)]
+pub(crate) use bind_readout::bind_readout;
+#[allow(unused_imports)]
+pub(crate) use bind_control::bind_control;
+#[allow(unused_imports)]
+pub(crate) use bind_state::bind_state;
+#[allow(unused_imports)]
+pub(crate) use bind_node::bind_node;
 
 #[allow(unused_imports)]
 use regex::Regex;
@@ -40,192 +52,6 @@ use serde_json::{Map, Value};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 #[allow(unused_imports)]
 use std::path::Path;
-
-/// Point display widgets at the device's SCPI reply topic.
-///
-/// A query is only half a readout: KOMAND sends `:READ?` to the Write topic, the
-/// VISA daemon executes it and publishes the answer (retained) to `/Read`. A
-/// widget marked `"komand_readout": true` gets `topic` set to that reply topic, so
-/// the meter shows what the instrument said instead of a dash. Without this the
-/// panel can command an instrument but never hear it.
-///
-/// The template cannot hardcode the topic — it is per device — which is why this
-/// is a marker the builder resolves rather than a literal.
-pub(crate) fn bind_readout(node: &mut Value, read_topic: &str) -> usize {
-    let mut bound = 0;
-    match node {
-        Value::Object(map) => {
-            if map.get("komand_readout") == Some(&Value::Bool(true)) {
-                map.insert("topic".to_string(), Value::String(read_topic.to_string()));
-                bound += 1;
-            }
-            // A HYDRATING control keeps its own topic — that is where the
-            // operator's commands go — and gains a second, read-only source it
-            // listens to for where the instrument actually is. Two topics, two
-            // directions: `topic` is what this control says, `komand_hydrate_topic`
-            // is what it is told. Stamped here for the same reason as the
-            // readout: the template cannot know a per-device topic.
-            if map.get("komand_hydrate") == Some(&Value::Bool(true)) {
-                map.insert("komand_hydrate_topic".to_string(), Value::String(read_topic.to_string()));
-                bound += 1;
-            }
-            // `komand_listen: "<command>/<field>"` names the reading this control
-            // takes its value from. Bound by NAME, so it survives a reply gaining
-            // a field — unlike an index into the joined string.
-            // `komand_listen_all: {"<command>/<field>": "<expected>"}` — a control
-            // whose state is DERIVED from several readings at once. High
-            // Sensitivity is not a setting the instrument reports; it is the
-            // combination preamp-on AND zero attenuation. Binding it to one
-            // field would make it disagree with the two controls it shares
-            // hardware with.
-            if let Some(Value::Object(spec)) = map.get("komand_listen_all").cloned() {
-                if let Some(dev_base) = read_topic.strip_suffix("/Read") {
-                    let mut stamped = Map::new();
-                    for (name, expected) in &spec {
-                        stamped.insert(format!("{dev_base}/Reading/{name}"), expected.clone());
-                    }
-                    map.insert("komand_listen_all_topics".to_string(), Value::Object(stamped));
-                    bound += 1;
-                }
-            }
-            if let Some(Value::String(name)) = map.get("komand_listen") {
-                if let Some(dev_base) = read_topic.strip_suffix("/Read") {
-                    let topic = format!("{dev_base}/Reading/{name}");
-                    map.insert("komand_listen_topic".to_string(), Value::String(topic));
-                    bound += 1;
-                }
-            }
-            // `komand_awaits: "<command>/<field>"` — the reading a polling loop
-            // watches for to know its last request has landed. Same naming as
-            // `komand_listen` and bound the same way; the difference is that
-            // nothing DISPLAYS it. A loop that fires on a fixed timer either
-            // undershoots the instrument or queues work behind it, and a scope
-            // capture is 1.4 seconds of GPIB — a rate no author can guess and
-            // the bus can simply report.
-            if let Some(Value::String(name)) = map.get("komand_awaits") {
-                if let Some(dev_base) = read_topic.strip_suffix("/Read") {
-                    let topic = format!("{dev_base}/Reading/{name}");
-                    map.insert("komand_awaits_topic".to_string(), Value::String(topic));
-                    bound += 1;
-                }
-            }
-            for (_, v) in map.iter_mut() {
-                bound += bind_readout(v, read_topic);
-            }
-        }
-        Value::Array(items) => {
-            for item in items {
-                bound += bind_readout(item, read_topic);
-            }
-        }
-        _ => {}
-    }
-    bound
-}
-
-/// Point a control at the topic its device's own agent is listening on.
-///
-/// `"device_control": "Volume"` on a widget becomes
-/// `topic: "<device prefix>/Control/Volume"`, and the protocol agent that owns
-/// that device subscribes to `<its prefix>/Control/#` and executes what lands.
-///
-/// This is the non-VISA half of `komand_handler`, and it is deliberately much
-/// smaller. A bench instrument needs KOMAND in the middle because SCPI is a
-/// per-MODEL vocabulary: two DMMs answer the same question in different words,
-/// so something has to look the words up. A Cast speaker does not have that
-/// problem — every Google Cast device on earth takes the same `SET_VOLUME`, and
-/// so does every AirPlay receiver. Routing that through a per-model command
-/// table would mean authoring one table per piece of consumer hardware anybody
-/// ever plugs in, to translate a verb into itself.
-///
-/// So the console publishes the operator's value straight onto the device's own
-/// control topic, and the agent that speaks the protocol is the only thing that
-/// needs to know what the protocol is. The template cannot write that topic
-/// itself — it is per device — which is why this is a marker the builder
-/// resolves, exactly like `komand_readout` above.
-pub(crate) fn bind_control(node: &mut Value, base: &str) -> usize {
-    let mut bound = 0;
-    match node {
-        Value::Object(map) => {
-            if let Some(Value::String(verb)) = map.get("device_control") {
-                // THE LEAF IS THE CONTRACT'S, not a literal. `base` is the
-                // device prefix the caller already resolved, so the whole
-                // address cannot be composed here — but the one word the two
-                // vendor agents match on can come from the same place they
-                // read it from, which is what stops the third spelling drifting
-                // from the other two. PLAN-914.01.
-                let leaf = apkaudio_contracts::topics::DEVICE_CONTROL_LEAF;
-                let topic = format!("{base}/{leaf}/{verb}");
-                map.insert("topic".to_string(), Value::String(topic));
-                bound += 1;
-            }
-            for (_, v) in map.iter_mut() {
-                bound += bind_control(v, base);
-            }
-        }
-        Value::Array(items) => {
-            for item in items {
-                bound += bind_control(item, base);
-            }
-        }
-        _ => {}
-    }
-    bound
-}
-
-/// Does this prefix carry the device as one retained JSON object rather than a
-/// leaf per field? Only VISA so far; every other agent still publishes leaves.
-fn is_device_object(base: &str) -> bool {
-    base.contains("/Protocols/visa/Device/")
-}
-
-/// Point a readout at a field the discovery agent already publishes.
-///
-/// `"device_state": "status"` becomes `topic: "<device prefix>/status"` — the
-/// very topic the browse agent retained when it found the device. A VISA device
-/// is instead ONE retained JSON object at its prefix, so there it becomes
-/// `topic: "<device prefix>", field: "status"` and the widget reads that key
-/// (see `window.oaFieldOf` in comMQTT/MqttProvider.jsx). Nothing new
-/// has to be published for a console to show what a device IS: its name, model,
-/// address and online state are already on the bus, retained, and a panel that
-/// re-derived them from a snapshot would only be able to go stale.
-///
-/// It is also what makes a console honest about a device it cannot drive. A
-/// discovery-only family gets a real panel showing live truth rather than a
-/// mock-up of controls that would do nothing if pressed.
-pub(crate) fn bind_state(node: &mut Value, base: &str) -> usize {
-    let mut bound = 0;
-    match node {
-        Value::Object(map) => {
-            if let Some(Value::String(field)) = map.get("device_state").cloned() {
-                if is_device_object(base) {
-                    map.insert("topic".to_string(), Value::String(base.to_string()));
-                    map.insert("field".to_string(), Value::String(field));
-                } else {
-                    map.insert("topic".to_string(), Value::String(format!("{base}/{field}")));
-                }
-                bound += 1;
-            }
-            // `"device_doc": true` — the device IS one JSON document at its
-            // prefix (avb, sap), with no leaf per field to point at, so the
-            // widget reads the prefix itself.
-            if map.get("device_doc") == Some(&Value::Bool(true)) {
-                map.insert("topic".to_string(), Value::String(base.to_string()));
-                bound += 1;
-            }
-            for (_, v) in map.iter_mut() {
-                bound += bind_state(v, base);
-            }
-        }
-        Value::Array(items) => {
-            for item in items {
-                bound += bind_state(item, base);
-            }
-        }
-        _ => {}
-    }
-    bound
-}
 
 /// The key `with_komand_names` writes into a model's capability sheet.
 ///
@@ -378,54 +204,6 @@ fn strike(node: &mut Value, vocabulary: &BTreeSet<&str>, model: &str) {
 
 /// What a control asks the instrument to say back — one name, or several.
 const KOMAND_READBACK: &str = "readback";
-
-/// Recursively stamp device binding onto every `komand_handler` in a panel.
-///
-/// `target` is the topic the VISA daemon executes SCPI on; without it KOMAND
-/// publishes every command to its global pub topic, which nothing subscribes to
-/// — the reason the panels never actually drove an instrument. `model` narrows
-/// KOMAND's SCPI lookup to this instrument's command table instead of "first
-/// command of that name found in any model".
-///
-/// `params` are the constants this instance addresses itself with — `chan` for a
-/// mainframe slot or a scope channel. The command table is per model, and four
-/// of the eight modules here are 66104As, so the slot cannot live in the table:
-/// it read `INST:NSEL 1` for every one of them. KOMAND substitutes these before the
-/// widget value (`apkaudio-komand/src/verbs/mod.rs`, `apply_params`).
-pub(crate) fn bind_node(
-    node: &mut Value,
-    write_topic: &str,
-    model: &str,
-    params: &BTreeMap<String, String>,
-) -> usize {
-    let mut stamped = 0;
-    match node {
-        Value::Object(map) => {
-            if let Some(Value::Object(handler)) = map.get_mut("komand_handler") {
-                handler.insert("target".to_string(), Value::String(write_topic.to_string()));
-                handler.insert("model".to_string(), Value::String(model.to_string()));
-                if !params.is_empty() {
-                    let mut p = Map::new();
-                    for (k, v) in params {
-                        p.insert(k.clone(), Value::String(v.clone()));
-                    }
-                    handler.insert("params".to_string(), Value::Object(p));
-                }
-                stamped += 1;
-            }
-            for (_, v) in map.iter_mut() {
-                stamped += bind_node(v, write_topic, model, params);
-            }
-        }
-        Value::Array(items) => {
-            for item in items {
-                stamped += bind_node(item, write_topic, model, params);
-            }
-        }
-        _ => {}
-    }
-    stamped
-}
 
 /// How many analog channels this model declares, or None if it says nothing.
 pub(crate) fn channel_count(caps: &HashMap<String, Value>, model: &str) -> Option<u64> {
