@@ -804,3 +804,7 @@ mod roster_dev_names_tests;
 #[cfg(test)]
 #[path = "roster_state_tests.rs"]
 mod roster_state_tests;
+
+#[cfg(test)]
+#[path = "roster_network_tests.rs"]
+mod roster_network_tests;
