@@ -6,4 +6,9 @@
 # thirteen sessions share. roster.rs says "Not tracked — see .gitignore". This rule
 # used to live in the superproject's .gitignore under a pre-pod path, where it
 # could not reach this repository. PLAN-3325.01.
-/Core/Database/state.json
+/SRC/Core/Database/state.json
+
+# Python bytecode caches: rewritten by every run of the protocol testers
+# (PLAN-3379.01).
+__pycache__/
+*.pyc

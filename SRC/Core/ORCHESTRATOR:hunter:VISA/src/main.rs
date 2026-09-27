@@ -31,9 +31,6 @@ mod cli;
 mod discovered;
 mod instruments;
 mod mqtt;
-/// The bus side of every module's self test — the two inputs, the withdrawal
-/// the first performs and the roster of all twenty-eight. PLAN-459.01.
-mod self_test;
 
 // The same line `services::` draws for a task, drawn for the ROUTER: the front
 // end is this file's fallback `ServeDir` and stays here; the three repository
@@ -345,6 +342,19 @@ async fn main() {
     let root = repository_root();
 
     // A generator, not a server: write the static /api fallbacks and stop.
+    if args.write_api_snapshot && args.check {
+        // Compare, write nothing, and say so in the exit code (LOOSE-api-snapshot).
+        let stale = api::check_static_snapshots(&root);
+        if stale.is_empty() {
+            println!("✅ [API] FrontEnd/api/tree.json and FrontEnd/api/grabbag are current");
+            return;
+        }
+        for reason in &stale {
+            eprintln!("🛑 [API] stale: {reason}");
+        }
+        eprintln!("        regenerate with: apkaudio-orchestrator --write-api-snapshot");
+        std::process::exit(1);
+    }
     if args.write_api_snapshot {
         api::write_static_snapshots(&root);
         println!("✅ [API] wrote FrontEnd/api/tree.json and FrontEnd/api/grabbag");
@@ -385,8 +395,18 @@ async fn main() {
     // One broker address for every agent, decided once and said out loud:
     // the operator's flag, else the declared public broker if it answers, else
     // the local one. broker.rs is the whole of the policy and the reasoning.
+    //
+    // `bus` is the other half of that: which agents in THIS process talk to
+    // it at all. `--no-mqtt` turns every one of them off, the public probe
+    // included, so a --no-mqtt run opens no broker socket (LOOSE-no-mqtt).
+    let bus = args.bus_agents();
     let broker = broker::select(&root, &args, host_named_by_operator);
-    broker.announce();
+    if bus.any() {
+        broker.announce();
+    } else {
+        println!("📡 [BROKER] --no-mqtt: this run opens no broker connection — no probe, no publish, \
+                  no pulse, no SPOG bridge, no Discovered mirror, no Data Migration inbox.");
+    }
     let mqtt_host = broker.host().to_string();
     let mqtt_port = broker.port();
 
@@ -396,13 +416,13 @@ async fn main() {
     let disclose_host = mqtt::broker_is_local(&mqtt_host) || args.public_telemetry;
 
     // MQTT Config Publisher
-    mqtt::publish_protocol_configs(&root, args.no_mqtt, &broker, disclose_host);
+    mqtt::publish_protocol_configs(&root, !bus.config_publish, &broker, disclose_host);
 
     // The pulse. Every agent below publishes when the network gives it
     // something to say; this one publishes because the process is alive, which
     // is the only way the roster and the street can tell a running orchestrator
     // from a retained memory of one.
-    if !args.no_mqtt {
+    if bus.pulse {
         beat::spawn(mqtt_host.clone(), mqtt_port, disclose_host);
     }
 
@@ -414,24 +434,21 @@ async fn main() {
     // is its own container now, APK:PODS/POD:APK_THICK/APK:plugin:DESKTOP_MONITOR, and
     // it keeps the no-public-broker rule this block enforced.
 
-    // Every module can be withdrawn onto the workbench and tested from the bus.
-    //
-    // NOT behind `disclose_host`: this publishes
-    // nothing about the machine. It answers questions asked of the twenty-eight
-    // modules, and the eleven that have no thread of their own are exactly the
-    // ones with no other way to be asked — so gating it on the broker being
-    // local would leave most of the workspace untestable on any bench that
-    // points at a shared one. PLAN-459.01.
-    if !args.no_mqtt {
-        self_test::spawn(mqtt_host.clone(), mqtt_port);
-    }
+    // NO BUS SELF-TEST LISTENER HERE SINCE PLAN-3316.01 (owner decision (c),
+    // 2026-09-27). Only a running process answers a bus self test: every plugin
+    // answers its own `selftest_run` from its container on apk-plugin-runner.
+    // The six libraries (ember, maclookup, mqtt, ncp, smpte2138, snmp) and SQL
+    // run nowhere in this process, so their self tests are `cargo test` only,
+    // each in its own crate — the node no longer links them to answer for them.
 
     // Everything below starts now. Read the note above the imports for why the
     // gate that used to stand between these agents and the VISA sweep is gone.
 
     // The SPOG translator. The OSC, MIDI and AES70 event pumps that started here
     // too are their own containers since PLAN-3316.01 — see services::bridges.
-    services::bridges::spawn_all(&root, mqtt_host.clone(), mqtt_port);
+    if bus.spog_bridge {
+        services::bridges::spawn_all(&root, mqtt_host.clone(), mqtt_port);
+    }
 
     // NO DISCOVERY WORKERS. Chromecast, RAVENNA, SAP, SQL capture, Dante, PTP,
     // AVB/Milan, Printers, AppleTV, NMOS + IS-04 and DNS-SD were threads spawned
@@ -447,13 +464,38 @@ async fn main() {
     // services::discovered_panels. NO VISA SCAN HERE: it is PLUGIN:VISA's
     // container (`apk-visa`) since PLAN-3316.01 step 6.6, and talks to the panel
     // builder over the bus only.
-    services::discovered_panels::spawn(root.clone(), &mqtt_host, mqtt_port);
+    //
+    // NOT ON A `--no-mqtt` RUN, and NOT INTO A CHECKOUT (PLAN-3391.01): the
+    // mirror is a broker connection like the ones gated above, and what it
+    // writes is `discovered_panels::panel_output`'s decision — nowhere on a source checkout unless
+    // `--panels-into` names a scratch directory.
+    if !bus.discovered_mirror {
+        println!("ℹ️  [DISCOVERED-GUI] --no-mqtt: no Discovered mirror, no panel files written.");
+    } else {
+        match services::discovered_panels::panel_output(&root, args.panels_into.as_deref()) {
+            Some(out) => {
+                if out != root {
+                    println!("📁 [DISCOVERED-GUI] panel files go under {} — {} is only read",
+                             out.display(), root.display());
+                }
+                services::discovered_panels::spawn(root.clone(), out, &mqtt_host, mqtt_port);
+            }
+            None => println!(
+                "ℹ️  [DISCOVERED-GUI] {} is a source checkout: its Gui_Frames is the thin client's \
+                 committed tree, so no panel files are written (panels are on the bus; \
+                 --panels-into DIR to see them on disk).",
+                root.display()
+            ),
+        }
+    }
     if args.no_scan {
         println!("ℹ️  [VISA] --no-scan is the VISA plugin's now: set APK_VISA_NO_SCAN=1 on Plugin-VISA.");
     }
     // The Data Migration importers' inbox. Was started from inside the VISA
     // write daemon, which it shares nothing with (PLAN-3316.01 step 6.6).
-    services::data_migration::spawn(mqtt_host.clone(), mqtt_port);
+    if bus.data_migration {
+        services::data_migration::spawn(mqtt_host.clone(), mqtt_port);
+    }
 
     // Sub-router for API endpoints
     let api_state = api::ApiState { root_dir: root.clone() };
@@ -513,7 +555,8 @@ use axum::response::Redirect;
     // SECURITY: binds loopback unless --bind is given explicitly. This server
     // exposes POST /api/frames/save (a file write) with no authentication, so exposing
     // it on the network is an opt-in decision, not the default. See cli.rs.
-    let listeners = bind_listeners(&args.bind, args.port).await;
+    let binds = cli::resolve_binds(&args.bind, &cli::host_interfaces());
+    let listeners = bind_listeners(&binds, args.port).await;
     let Some((primary, _)) = listeners.first() else {
         eprintln!("        Another instance might be running. Stop it or change port.");
         return;

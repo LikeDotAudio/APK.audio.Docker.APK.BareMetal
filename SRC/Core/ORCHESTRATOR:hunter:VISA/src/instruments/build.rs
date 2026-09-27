@@ -14,10 +14,13 @@ use super::device_panels::instantiate;
 use super::groups::build_group_panels;
 use super::identity::{device_folder_slug, Device, VISA_TOPIC_ROOT};
 use super::library::{load_capabilities, read_manifest};
-use super::roster::merge_roster;
+use super::roster::merge_roster_into;
 use super::stamps::write_stamp;
 use super::trees::{prune, tree_root, CONSOLE_TREE, INSTRUMENT_TREE};
 
+// The tests' spelling; the mirror calls `build_into` so a checkout run can
+// write somewhere other than the tree it reads (PLAN-3391.01).
+#[cfg_attr(not(test), allow(dead_code))]
 pub fn build(root: &Path, devices: &[Device]) -> (usize, usize) {
     build_into(root, root, devices)
 }
@@ -42,7 +45,9 @@ pub fn build_into(root: &Path, into: &Path, devices: &[Device]) -> (usize, usize
         .iter()
         .cloned()
         .partition(|d| d.write_topic.starts_with(VISA_TOPIC_ROOT));
-    let mut roster = merge_roster(root, &visa);
+    // Read from `root`, written under `into`: a scratch build does not
+    // rewrite the node's bench.json or state.json (LOOSE-state-json).
+    let mut roster = merge_roster_into(root, into, &visa);
     roster.extend(others);
     let devices = &roster[..];
     let Some(manifest) = read_manifest(root) else {

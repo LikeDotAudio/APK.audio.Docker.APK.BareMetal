@@ -101,10 +101,27 @@ fn the_resolved_root_carries_every_tree_this_process_serves() {
 #[test]
 fn the_bind_list_is_comma_separated_and_defaults_to_loopback_alone() {
     use clap::Parser;
+    use crate::cli::BindTarget;
     let default = crate::cli::Args::parse_from(["apkaudio-orchestrator"]);
-    assert_eq!(default.bind, vec![ip("127.0.0.1")]);
+    assert_eq!(default.bind, vec![BindTarget::Ip(ip("127.0.0.1"))]);
     let two = crate::cli::Args::parse_from(["apkaudio-orchestrator", "--bind", "127.0.0.1,172.17.0.1"]);
-    assert_eq!(two.bind, vec![ip("127.0.0.1"), ip("172.17.0.1")]);
+    assert_eq!(two.bind, vec![BindTarget::Ip(ip("127.0.0.1")), BindTarget::Ip(ip("172.17.0.1"))]);
+}
+
+/// THE BRIDGE GATEWAY IS READ, NOT TYPED (PLAN-3361.01). `docker0` resolves to
+/// whatever address the daemon gave it, and a host without one keeps loopback.
+#[test]
+fn an_interface_name_binds_whatever_address_that_interface_has() {
+    use clap::Parser;
+    use crate::cli::{resolve_binds, BindTarget};
+    let args = crate::cli::Args::parse_from(["apkaudio-orchestrator", "--bind", "127.0.0.1,docker0"]);
+    assert_eq!(args.bind[1], BindTarget::Interface("docker0".into()));
+    let moved = [("lo".to_string(), ip("127.0.0.1")),
+                 ("docker0".to_string(), ip("fe80::1")),
+                 ("docker0".to_string(), ip("10.9.0.1"))];
+    assert_eq!(resolve_binds(&args.bind, &moved), vec![ip("127.0.0.1"), ip("10.9.0.1")]);
+    let no_docker = [("lo".to_string(), ip("127.0.0.1"))];
+    assert_eq!(resolve_binds(&args.bind, &no_docker), vec![ip("127.0.0.1")]);
 }
 
 /// An optional door that cannot open (TEST-NET-1 is never a local address,

@@ -132,8 +132,25 @@ fn agent_rows(facts: &Fields) -> Vec<Fields> {
 /// `state=listening` when it opened one and heard nothing — two opposite
 /// findings behind the same empty table. Persisting the agent's own report is
 /// what lets a panel tell the reader which of the two it is looking at.
+// The read root and the written one are the same tree: the tests' spelling.
+// The mirror calls `write_panels_into` (PLAN-3391.01).
+#[cfg_attr(not(test), allow(dead_code))]
 pub fn write_panels(
     root: &Path,
+    collected: &Collected,
+    agents: &Agents,
+    scanning: bool,
+) -> std::io::Result<usize> {
+    write_panels_into(root, root, collected, agents, scanning)
+}
+
+/// The same write, into another tree: `root` is READ (the template manifest
+/// that names the always-present tabs), `into` is WRITTEN (every table and the
+/// leftover sweep). Same directory on the node; a scratch directory on a
+/// checkout run, whose own frame tree belongs to the thin client — PLAN-3391.01.
+pub fn write_panels_into(
+    root: &Path,
+    into: &Path,
     collected: &Collected,
     agents: &Agents,
     scanning: bool,
@@ -150,12 +167,12 @@ pub fn write_panels(
         let blocks = collected.get(category).unwrap_or(&empty);
         let (folder, doc_name, cat_dir) = match top_level_tab(category) {
             Some((folder, doc_name)) => {
-                clear_grouped_leftover(root, category, doc_name, &categories);
-                (folder, doc_name.to_string(), out_dir(root).join(folder))
+                clear_grouped_leftover(into, category, doc_name, &categories);
+                (folder, doc_name.to_string(), out_dir(into).join(folder))
             }
             None => {
                 let folder = group_for(category);
-                (folder, category.to_string(), out_dir(root).join(folder).join(category))
+                (folder, category.to_string(), out_dir(into).join(folder).join(category))
             }
         };
         std::fs::create_dir_all(&cat_dir)?;

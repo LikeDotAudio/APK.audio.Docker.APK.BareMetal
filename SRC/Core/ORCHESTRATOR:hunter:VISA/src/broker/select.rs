@@ -106,7 +106,10 @@ pub fn select(root: &Path, args: &crate::cli::Args, host_from_operator: bool) ->
         .map(|h| Endpoint::new(h, args.public_port))
         .or(public);
 
-    decide(operator, public, local, args.local_only, |endpoint| {
+    // `--no-mqtt` opens no broker socket, and the probe is one: decided as a
+    // local-only run, so nothing is dialled just to be ignored (LOOSE-no-mqtt).
+    let probe_allowed = args.bus_agents().probe_public_broker;
+    decide(operator, public, local, !probe_allowed, |endpoint| {
         println!("🔎 [BROKER] probing the public broker {endpoint} …");
         reachable(endpoint, PUBLIC_PROBE_TIMEOUT)
     })

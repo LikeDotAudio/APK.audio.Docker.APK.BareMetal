@@ -31,6 +31,7 @@ mod panels;
 mod pivots;
 mod publishing;
 mod rows;
+mod send;
 mod snapshots;
 mod state;
 mod tabs;

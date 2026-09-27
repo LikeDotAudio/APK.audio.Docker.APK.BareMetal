@@ -62,6 +62,35 @@ pub(super) fn state_path(root: &Path) -> PathBuf {
     crate::broker::node_directory(root).join(STATE)
 }
 
+/// Where a merge READING `root` for a build WRITING `into` puts `state.json`,
+/// or `None` for nowhere. LOOSE-state-json.
+///
+/// THE NODE'S LIVENESS IS THE NODE'S. A run pointed at a scratch directory
+/// (`--panels-into`, `--rebuild-consoles-into`) writes its state there, at
+/// `DIR/Core/Database/state.json` beside `DIR/FrontEnd/Gui_Frames`: it read
+/// the bench, it did not become it. And a SOURCE CHECKOUT writing into itself
+/// writes none — the only such run is `--rebuild-consoles`, whose devices come
+/// from stamps on disk, so "identified" there would be a claim no instrument
+/// made. The node (`/app`, into == root) writes where it always has.
+fn state_output(root: &Path, into: &Path) -> Option<PathBuf> {
+    if into != root {
+        Some(into.join(STATE))
+    } else if crate::services::discovered_panels::is_checkout(root) {
+        None
+    } else {
+        Some(state_path(root))
+    }
+}
+
+/// Where the same merge writes `bench.json` back when it appended or renamed
+/// a row. The roster is always READ from `root`; a build into a scratch
+/// directory writes its copy there, so `--panels-into` and
+/// `--rebuild-consoles-into` leave the checkout's tracked roster alone — which
+/// is what `main` already says they do ("… is only read").
+fn roster_output(root: &Path, into: &Path) -> PathBuf {
+    if into != root { into.join(ROSTER) } else { roster_path(root) }
+}
+
 /// The read-only probe that can tell a switched-off box from a missing one.
 ///
 /// Not a lane and never will be — its own header rules that out, and the rule
@@ -216,10 +245,15 @@ fn probe_detail(root: &Path) -> HashMap<String, String> {
 /// rule has to be written down somewhere rather than reused.
 fn write_state(
     root: &Path,
+    to: Option<&Path>,
     out: &[Device],
     by_resource: &HashMap<String, Device>,
     unaddressable: &BTreeSet<String>,
 ) {
+    // Nowhere to write, so nothing to work out: the probe runs a script.
+    let Some(path) = to else {
+        return;
+    };
     let detail = probe_detail(root);
     let devices: Vec<Value> = out
         .iter()
@@ -270,7 +304,6 @@ fn write_state(
                      PLAN-2080.01.",
         "devices": devices,
     });
-    let path = state_path(root);
     if let Some(parent) = path.parent() {
         let _ = std::fs::create_dir_all(parent);
     }
@@ -496,8 +529,17 @@ pub(super) fn current_resource_for(
         .map(|d| d.resource.clone())
 }
 
+// The tests' spelling; `build_into` calls `merge_roster_into`.
+#[cfg_attr(not(test), allow(dead_code))]
 pub(super) fn merge_roster(root: &Path, found: &[Device]) -> Vec<Device> {
+    merge_roster_into(root, root, found)
+}
+
+/// `merge_roster`, reading `root` and writing under `into` — see
+/// `state_output` and `roster_output` for where each file lands.
+pub(super) fn merge_roster_into(root: &Path, into: &Path, found: &[Device]) -> Vec<Device> {
     let path = roster_path(root);
+    let state = state_output(root, into);
     let mut document = read_panel(&path).unwrap_or_else(|| json!({
         "schemaVersion": 1,
         "devices": [],
@@ -771,6 +813,7 @@ pub(super) fn merge_roster(root: &Path, found: &[Device]) -> Vec<Device> {
         let mut all = rows;
         all.extend(appended);
         document["devices"] = Value::Array(all);
+        let path = roster_output(root, into);
         if let Some(parent) = path.parent() {
             let _ = std::fs::create_dir_all(parent);
         }
@@ -784,10 +827,10 @@ pub(super) fn merge_roster(root: &Path, found: &[Device]) -> Vec<Device> {
 
     if out.is_empty() {
         let fallback = found.to_vec();
-        write_state(root, &fallback, &by_resource, &unaddressable);
+        write_state(root, state.as_deref(), &fallback, &by_resource, &unaddressable);
         return fallback;
     }
-    write_state(root, &out, &by_resource, &unaddressable);
+    write_state(root, state.as_deref(), &out, &by_resource, &unaddressable);
     println!("[instrument-gui] roster: {} instrument(s) known, {} answered this scan",
              out.len(), found.len());
     out

@@ -10,7 +10,8 @@
 //! Nothing here decides WHAT a row says; `rows_for`, `build_connection_map_rows`
 //! and `build_hunter_rows` do. This decides what reaches the bus
 //! and when, and its one rule is that the state lock is never held across a
-//! `client.publish`.
+//! publish. How a publish reaches the queue without parking the thread that
+//! asked is `send`'s (PLAN-3369.01).
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -18,12 +19,19 @@ use std::sync::{Arc, Mutex};
 
 use super::pivots::{build_connection_map_rows, build_controllable_rows, build_hunter_rows};
 use super::rows::{row_state, rows_for, status::unix_now};
+use super::send::send_retained;
 use super::state::{Agents, Collected, State};
 use super::topics::{
     CONTROLLABLE_DIGEST_KEY, CONTROLLABLE_TOPIC, HUNTERS_DIGEST_KEY, HUNTERS_TOPIC, LIVE_TABLE_PREFIX,
 };
 
 /// Publish each category's rows to its live topic. Returns categories sent.
+///
+/// Called from the watcher's `tokio::spawn` task as well as from `build()`,
+/// so every send goes through [`send_retained`]: a full queue waits off the
+/// runtime worker, never on it. A table that could not be queued at all keeps
+/// its old digest, so the next pass sends it again instead of believing the
+/// bus has it.
 ///
 /// `root` is here for the Controllable table alone: whether a device can be
 /// driven is settled by an authored console on disk, so that one table cannot
@@ -133,9 +141,10 @@ pub fn publish_live_tables(
     let mut sent = 0;
     let mut published: Vec<(String, u64)> = Vec::new();
     for (key, topic, payload, digest) in pending {
-        let _ = client.publish(topic, rumqttc::QoS::AtLeastOnce, true, payload);
-        published.push((key, digest));
-        sent += 1;
+        if send_retained(client, &topic, payload) {
+            published.push((key, digest));
+            sent += 1;
+        }
     }
 
     if let Ok(mut guard) = state.lock() {
@@ -195,12 +204,10 @@ pub(super) fn device_states(collected: &Collected, scanning: bool) -> BTreeMap<(
 ///
 /// Here rather than in `mirror` because this file is where this module
 /// publishes; PLAN-343.01 moved it, and it is `pub(super)` so its reach is what
-/// it was.
-pub(super) fn client_publish_empty(
-    client: &rumqttc::Client,
-    topic: &str,
-) -> Result<(), rumqttc::ClientError> {
-    client.publish(topic, rumqttc::QoS::AtLeastOnce, true, Vec::<u8>::new())
+/// it was. Through [`send_retained`] like every other send here (PLAN-3369.01).
+/// Returns whether the delete was queued.
+pub(super) fn client_publish_empty(client: &rumqttc::Client, topic: &str) -> bool {
+    send_retained(client, topic, Vec::new())
 }
 
 #[cfg(test)]

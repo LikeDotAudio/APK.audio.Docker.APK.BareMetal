@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use super::panels::{write_panels, write_scan_panel};
+use super::panels::{write_panels_into, write_scan_panel};
 use super::publishing::{self, device_states, publish_live_tables, watch_fingerprint};
 use super::state::{Agents, Collected, State};
 use super::topics::LIVE_TABLE_PREFIX;
@@ -29,7 +29,12 @@ const MAX_SETTLE_SECONDS: u64 = 30;
 pub struct Mirror {
     state: Arc<Mutex<State>>,
     client: rumqttc::Client,
+    /// READ: templates, manifests, the roster.
     root: PathBuf,
+    /// WRITTEN: every panel file, the stamps, the presented ledger, and the
+    /// warm-start snapshots read back from them. `root` on the node; never a
+    /// checkout's thin-client tree (PLAN-3391.01 — see `crate::panel_output`).
+    out: PathBuf,
     /// Raised by the eventloop thread on every live scan-state announcement;
     /// awaited by [`Mirror::rebuild_requested`]. A `Notify` coalesces: three
     /// announcements during one build are one more build, not three.
@@ -98,14 +103,14 @@ impl Mirror {
             println!("[discovered-gui] received by protocol: {}", arrived.join(" "));
         }
 
-        let written = match write_panels(&self.root, &collected, &agents, scanning) {
+        let written = match write_panels_into(&self.root, &self.out, &collected, &agents, scanning) {
             Ok(n) => n,
             Err(e) => {
                 println!("⚠️  [DISCOVERED-GUI] panel write failed: {e}");
                 return;
             }
         };
-        if let Err(e) = write_scan_panel(&self.root, &collected, devices, scanning) {
+        if let Err(e) = write_scan_panel(&self.out, &collected, devices, scanning) {
             println!("⚠️  [DISCOVERED-GUI] scan panel write failed: {e}");
         }
 
@@ -114,7 +119,7 @@ impl Mirror {
         // re-reading the bus, and in-process rather than as a second writer, so
         // it cannot race the panel tree this just wrote.
         let instruments = crate::instruments::devices_from_collected(&self.root, &collected);
-        let (panels, built) = crate::instruments::build(&self.root, &instruments);
+        let (panels, built) = crate::instruments::build_into(&self.root, &self.out, &instruments);
         println!("[discovered-gui] instrument panels: {built} device(s), {panels} file(s)");
 
         // And each device presents it: the stamped folders are this node's
@@ -123,7 +128,7 @@ impl Mirror {
         // retained panel emptied, so its tab leaves every shell at once.
         if let Ok(mut presented) = self.presented.lock() {
             let (sent, cleared) =
-                crate::instruments::present::present(&self.client, &self.root, &mut presented);
+                crate::instruments::present::present(&self.client, &self.out, &mut presented);
             println!("[discovered-gui] presented {sent} panel(s), cleared {cleared} \
                       -> {}/<device>", crate::instruments::present::PANELS_TOPIC_ROOT);
         }
@@ -145,7 +150,7 @@ impl Mirror {
             .map(|mut g| std::mem::take(&mut g.stale_gui_config).into_iter().collect())
             .unwrap_or_default();
         for topic in &stale {
-            let _ = publishing::client_publish_empty(&self.client, topic);
+            publishing::client_publish_empty(&self.client, topic);
         }
         if !stale.is_empty() {
             println!("[discovered-gui] cleared {} stale /config topic(s)", stale.len());

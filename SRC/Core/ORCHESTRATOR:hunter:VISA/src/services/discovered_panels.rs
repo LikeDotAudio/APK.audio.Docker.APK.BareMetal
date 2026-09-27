@@ -16,16 +16,49 @@
 //! the rebuild is woken BY the state it renders, so a table cannot be drawn
 //! as current while the announcement that invalidates it is still in flight.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use crate::discovered;
+
+/// Whether `root` is a SOURCE CHECKOUT rather than the image's `/app`: it holds
+/// the pods (`PODS/`, or the older `APK:PODS/`). The image stages only
+/// `APK:DOCKERS/` beside `FrontEnd/`, so `crate::SPLITS` as a whole would not
+/// tell the two apart.
+pub(crate) fn is_checkout(root: &Path) -> bool {
+    [crate::CHECKOUT_SPLIT, crate::LEGACY_CHECKOUT_SPLIT].iter().any(|split| root.join(split).is_dir())
+}
+
+/// Where the Discovered mirror WRITES — its tables, the device consoles and
+/// their stamps, `.presented-panels.json` — or `None` for nowhere.
+///
+/// A CHECKOUT'S FRAME TREE IS THE THIN CLIENT'S SOURCE. `frontend_root` on a
+/// checkout is `PODS/POD:THIN/web:Frontend-Assets/SRC/FrontEnd`, a committed
+/// tree, and a 12-second local run rewrote 27 tracked `0_discovered` tables and
+/// stamped 165 files under `1_Instruments/left_100` and `7_Device_Consoles`
+/// there — which the next `npm run manifests` then baked into
+/// `OS/system/trees/*.json`. Device panels reach a browser on the bus
+/// (`APK.audio/System/Gui/Panels/<device>`), so a checkout run writes nowhere
+/// unless the operator names a scratch directory. The node is untouched: its
+/// root is `/app`, whose `FrontEnd/Gui_Frames` is the `gui-frames` volume.
+/// PLAN-3391.01.
+pub(crate) fn panel_output(root: &Path, named: Option<&Path>) -> Option<PathBuf> {
+    match named {
+        Some(dir) => Some(dir.to_path_buf()),
+        None if is_checkout(root) => None,
+        None => Some(root.to_path_buf()),
+    }
+}
 
 /// Start the mirror and its rebuild loop. Returns immediately.
 ///
 /// The mirror is spawned synchronously, before the task, so its subscription
 /// is already replaying the retained tree while the task starts.
-pub(crate) fn spawn(root: PathBuf, mqtt_host: &str, mqtt_port: u16) {
-    let mirror = discovered::Mirror::spawn(root, mqtt_host, mqtt_port);
+///
+/// `root` is read (templates, manifests, roster); `out` is where every panel
+/// file goes — the same directory on the node, a scratch one when a checkout
+/// run was pointed at one (`panel_output`, PLAN-3391.01).
+pub(crate) fn spawn(root: PathBuf, out: PathBuf, mqtt_host: &str, mqtt_port: u16) {
+    let mirror = discovered::Mirror::spawn(root, out, mqtt_host, mqtt_port);
     tokio::spawn(async move {
         // Let the retained tree land before anything is written: a build against
         // an empty mirror does not merely write empty tables, it PRUNES every
@@ -47,3 +80,7 @@ pub(crate) fn spawn(root: PathBuf, mqtt_host: &str, mqtt_port: u16) {
         }
     });
 }
+
+#[cfg(test)]
+#[path = "discovered_panels_tests.rs"]
+mod tests;

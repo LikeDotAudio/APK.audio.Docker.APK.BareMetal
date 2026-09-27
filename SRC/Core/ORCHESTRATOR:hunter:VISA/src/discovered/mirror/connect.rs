@@ -19,7 +19,7 @@ impl Mirror {
     /// The connection lives on its own OS thread because rumqttc's sync
     /// `Connection::iter()` blocks, and this is called from inside the tokio
     /// runtime.
-    pub fn spawn(root: PathBuf, host: &str, port: u16) -> Self {
+    pub fn spawn(root: PathBuf, out: PathBuf, host: &str, port: u16) -> Self {
         let mut opts = rumqttc::MqttOptions::new("apkaudio-discovered-gui", host, port);
         opts.set_keep_alive(Duration::from_secs(30));
         if let Some((username, password)) = apkaudio_contracts::broker_auth::credentials() {
@@ -37,7 +37,7 @@ impl Mirror {
 
         let state = Arc::new(Mutex::new(State::default()));
         if let Ok(mut g) = state.lock() {
-            load_snapshots_from_disk(&root, &mut g);
+            load_snapshots_from_disk(&out, &mut g);
         }
         let thread_state = state.clone();
         let sub_client = client.clone();
@@ -136,6 +136,6 @@ impl Mirror {
             }
         });
 
-        Self { state, client, root, rebuild, presented: Arc::new(Mutex::new(None)) }
+        Self { state, client, root, out, rebuild, presented: Arc::new(Mutex::new(None)) }
     }
 }

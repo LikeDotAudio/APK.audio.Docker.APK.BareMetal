@@ -236,3 +236,27 @@ fn matches_the_panel_the_python_builder_wrote() {
 
     assert_eq!(ours, golden);
 }
+
+/// PLAN-3391.01: pointed at another tree, the write lands THERE and nothing
+/// is written under the root it reads from — that root is a checkout's
+/// thin-client source when the orchestrator runs from one.
+#[test]
+fn panels_written_into_another_tree_leave_the_read_root_alone() {
+    let base = std::env::temp_dir()
+        .join(format!("apkaudio-panels-into-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    let (root, into) = (base.join("checkout"), base.join("scratch"));
+    std::fs::create_dir_all(&root).unwrap();
+
+    write_panels_into(&root, &into, &Collected::new(), &Agents::new(), false)
+        .expect("panels written");
+    write_scan_panel(&into, &Collected::new(), 0, false).expect("scan panel written");
+
+    let wrote_into = into.join("FrontEnd/Gui_Frames/0_discovered/5_PTP/PTP.json").is_file();
+    let scan_into = into.join("FrontEnd/Gui_Frames/0_discovered/0_Scan").is_dir();
+    let root_untouched = std::fs::read_dir(&root).map(|mut d| d.next().is_none()).unwrap_or(false);
+    let _ = std::fs::remove_dir_all(&base);
+    assert!(wrote_into, "the tables land in the named tree");
+    assert!(scan_into, "and the scan panel with them");
+    assert!(root_untouched, "nothing is written under the root that is only read");
+}

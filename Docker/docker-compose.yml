@@ -119,13 +119,15 @@ services:
       # bridge gateway, never the LAN. The web gateway (POD:THIN/web:Traffic-Router)
       # is a bridge container that dials `host.docker.internal:8000`, which is
       # this address; with loopback alone every /api/frames/* through it was a
-      # 502 (PLAN-3314.01). 172.17.0.1 is docker0 on a default daemon — set this
-      # to the host's `host-gateway` address if the daemon's `bip` differs. An
-      # extra address that cannot bind is skipped, so loopback always serves.
+      # 502 (PLAN-3314.01). `docker0` is an interface NAME, read for its address
+      # at start (PLAN-3361.01): `host-gateway` is docker0's address unless the
+      # daemon sets `host-gateway-ip`, so a daemon with another `bip` needs
+      # nothing here. An entry that cannot resolve or bind is skipped, so
+      # loopback always serves.
       # ⚠️ Every container on this host can reach it there, and POST
       #    /api/frames/save has no auth of its own — the gateway supplies it.
       #    Do not add 0.0.0.0 here; publish through the gateway instead.
-      - APK_FRAMES_BIND=${APK_FRAMES_BIND:-127.0.0.1,172.17.0.1}
+      - APK_FRAMES_BIND=${APK_FRAMES_BIND:-127.0.0.1,docker0}
       # The supervisor status surface. Loopback — see the network_mode note.
       - APK_STATUS_BIND=127.0.0.1
       - APK_STATUS_PORT=8100
@@ -178,7 +180,8 @@ services:
       # would report the BROKER health as this node.
       test: ["CMD", "python3", "-c",
              "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8100/status',timeout=3)"]
-      interval: 30s
+      interval: 60s   # PLAN-3385.01: was 30s; a probe is a docker exec, most of an idle container's CPU
+      start_interval: 5s   # fast while starting, so depends_on: service_healthy is not slowed
       timeout: 5s
       retries: 3
       start_period: 20s

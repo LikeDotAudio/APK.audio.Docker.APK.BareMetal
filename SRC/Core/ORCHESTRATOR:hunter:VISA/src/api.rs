@@ -480,8 +480,15 @@ pub fn build_grabbag(root: &Path) -> Value {
 ///
 /// `index.html` fetches the live endpoints first and falls back to these, so a
 /// snapshot that drifts is a UI that renders yesterday's panels with no error.
-/// Regenerated on every panel build for exactly that reason — the Python script
-/// this replaces had to be remembered and run by hand.
+/// NOT regenerated on a panel build: the one writer is `--write-api-snapshot`
+/// (`main.rs`), a run-and-exit mode, so it still has to be run by hand after a
+/// `Gui_Frames` change (PLAN-3364.01). What keeps that from being forgotten is
+/// `--write-api-snapshot --check` (`check_static_snapshots` below), which
+/// writes nothing and exits 1 when either file is stale, and
+/// `PODS/POD:THIN/web:Frontend-Assets/.apk.scripts/check_api_snapshot.py`,
+/// which builds this binary and runs it that way (`--write` to regenerate).
+/// Neither is wired to a commit hook, deliberately: a 2.5 MB file regenerated
+/// on every commit is a diff nobody asked for (LOOSE-api-snapshot).
 ///
 /// Compact separators, matching what is committed: this is a 2.5 MB file, and
 /// pretty-printing it would triple the size of every diff that touches a panel.
@@ -491,10 +498,7 @@ pub fn write_static_snapshots(root: &Path) {
         println!("⚠️  [API] could not create {}: {e}", api_dir.display());
         return;
     }
-    for (name, value) in [
-        ("tree.json", build_tree(root)),
-        ("grabbag", build_grabbag(root)),
-    ] {
+    for (name, value) in static_snapshots(root) {
         match serde_json::to_string(&value) {
             Ok(body) => {
                 if let Err(e) = fs::write(api_dir.join(name), ascii_escaped(&body)) {
@@ -504,6 +508,37 @@ pub fn write_static_snapshots(root: &Path) {
             Err(e) => println!("⚠️  [API] could not serialize {name}: {e}"),
         }
     }
+}
+
+/// The two snapshots, as `write_static_snapshots` would write them.
+fn static_snapshots(root: &Path) -> [(&'static str, Value); 2] {
+    [("tree.json", build_tree(root)), ("grabbag", build_grabbag(root))]
+}
+
+/// Which snapshot files on disk no longer match what `write_static_snapshots`
+/// would write now — missing, unreadable or different — with a reason each.
+/// Writes nothing. Empty means current.
+///
+/// Compared as PARSED JSON, not bytes: the committed copies may still carry
+/// Python's float spelling (`1e-06` where serde writes `1e-6`, see
+/// `ascii_escaped`), which no consumer can observe and must not read as stale.
+pub fn check_static_snapshots(root: &Path) -> Vec<String> {
+    let api_dir = crate::frontend_root(root).join("api");
+    static_snapshots(root)
+        .into_iter()
+        .filter_map(|(name, wanted)| {
+            let path = api_dir.join(name);
+            let text = match fs::read_to_string(&path) {
+                Ok(text) => text,
+                Err(e) => return Some(format!("{}: {e}", path.display())),
+            };
+            match serde_json::from_str::<Value>(&text) {
+                Ok(on_disk) if on_disk == wanted => None,
+                Ok(_) => Some(format!("{}: differs from a fresh build", path.display())),
+                Err(e) => Some(format!("{}: not JSON ({e})", path.display())),
+            }
+        })
+        .collect()
 }
 
 /// Escape every non-ASCII character as `\uXXXX`, matching the escape convention
@@ -544,6 +579,10 @@ fn ascii_escaped(json: &str) -> String {
 #[cfg(test)]
 #[path = "api_readme_tests.rs"]
 mod api_readme_tests;
+
+#[cfg(test)]
+#[path = "api_snapshot_tests.rs"]
+mod api_snapshot_tests;
 
 #[cfg(test)]
 mod path_safety_tests {

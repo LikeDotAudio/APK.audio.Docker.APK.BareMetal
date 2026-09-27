@@ -47,9 +47,10 @@ services:
       - APKAUDIO_LOG_DIR=/logs/Node-BareMetal-Broker
     healthcheck:
       test: ["CMD", "mosquitto_sub", "-h", "localhost", "-t", "$$SYS/#", "-C", "1", "-W", "3"]
-      interval: 5s
+      interval: 60s   # PLAN-3385.01: was 5s; a probe is a docker exec, most of an idle container's CPU
+      start_interval: 5s   # fast while starting, so depends_on: service_healthy is not slowed
       timeout: 5s
-      retries: 5
+      retries: 3
       start_period: 5s
 
   baremetal:

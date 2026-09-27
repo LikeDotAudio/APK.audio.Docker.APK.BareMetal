@@ -166,38 +166,25 @@ def run_discover(args) -> int:
     """Run/trigger device discovery and launch a Docker container in the pod for each discovered instrument."""
     import paho.mqtt.client as mqtt
     import instrument_launcher
+    from discovered import Discovered
 
     mgr = instrument_launcher.get_pod_manager(broker_host=args.host, broker_port=args.port)
     print(f"🔍 Initiating discovery on broker {args.host}:{args.port}...")
 
     discovered_now = []
+    # A PRESENCE DOCUMENT CARRIES NO IDENTITY (PLAN-3318.01): it is only
+    # lastOnline / lastOffline / lastDiscovered. What a device IS comes from
+    # the Protocols subtree through its presence_topic link, so every message
+    # is folded into the join and the Discovery topics are acted on only
+    # after the observation window, once both halves have arrived.
+    joined = Discovered()
 
     def on_msg(_c, _u, msg):
         topic = msg.topic
         payload = msg.payload.decode("utf-8", "replace")
         try:
-            if topic.startswith("APK.audio/Discovery/"):
-                parts = topic.split("/")
-                if len(parts) >= 4:
-                    proto, dev_id = parts[2], parts[3]
-                    if proto.startswith("_") or dev_id.startswith("_") or proto.lower() in {"engine", "lifecycle", "events"}:
-                        return
-                    if dev_id.lower() in {"event", "status", "lifecycle", "channels", "n-a", "state", "device", ""} or dev_id.isdigit():
-                        return
-                    if instrument_launcher.is_ignored_device(dev_id, proto):
-                        return
-                    data = json.loads(payload) if payload else {}
-                    if isinstance(data, dict):
-                        data.setdefault("id", dev_id)
-                        data.setdefault("protocol", proto)
-                        # See agent_supervision.py: the presence topic is
-                        # how an identified device is matched to the
-                        # Discovery message that first saw it.
-                        data.setdefault("presence_topic", topic)
-                        inst = mgr.on_device_discovered(data)
-                        if inst is not None:
-                            discovered_now.append(inst)
-            elif "/Device/" in topic and topic.startswith("APK.audio/System/Protocols/"):
+            joined.ingest(topic, payload)
+            if topic.startswith("APK.audio/System/Protocols/") and "/Device/" in topic:
                 parts = topic.split("/")
                 # VISA device object — see agent_supervision.py.
                 visa = instrument_launcher.visa_device_object(parts, payload)
@@ -271,6 +258,35 @@ def run_discover(args) -> int:
         client.disconnect()
     except Exception as exc:
         print(f"  Note: Broker connection ({args.host}:{args.port}): {exc}", file=sys.stderr)
+
+    # IDENTITY FROM THE LINK, LIVENESS FROM PRESENCE. A device whose join says
+    # nothing about what it is (a link and nothing beside it, or no link) is
+    # not created: that is the identity-less "chromecast/" record this replaces.
+    for presence_topic in joined.presence_topics():
+        seen = joined.sighting(presence_topic)
+        if seen is None or not seen["registerable"]:
+            continue
+        proto, dev_id = seen["protocol"], seen["device_id"]
+        if proto.startswith("_") or instrument_launcher.is_ignored_device(dev_id, proto):
+            continue
+        who = seen["identity"]
+        info = {
+            # The name the protocol layer already filed this device under, if
+            # it did (a VISA object), so the two roads land on one record.
+            "id": mgr.presence_aliases.get(presence_topic, dev_id),
+            "protocol": proto,
+            "presence_topic": presence_topic,
+            "make": who["make"],
+            "model": who["model"],
+            "class": who["class"],
+            "name": who["name"],
+            "serial": who["serial"],
+            "resource": who["address"],
+            "status": "online" if seen["online"] else "offline",
+        }
+        inst = mgr.on_device_discovered({k: v for k, v in info.items() if v})
+        if inst is not None:
+            discovered_now.append(inst)
 
     report = mgr.report()
     if args.json:

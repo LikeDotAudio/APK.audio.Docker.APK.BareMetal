@@ -102,13 +102,25 @@ pub fn publish_protocol_configs(
     // A thread (not inline) because Connection::iter() blocks internally and
     // this fn is called from within the tokio runtime.
     let (client, mut connection) = Client::new(mqttoptions, 64);
+    // Counts what the BROKER acknowledged, so the report below says what happened
+    // rather than what was queued: `client.publish` succeeds into rumqttc's queue
+    // whether or not a broker is there, and this used to print "Published 8
+    // protocol configs" with every connection refused.
     let drain = std::thread::spawn(move || {
         let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        let (mut connected, mut acked, mut refused) = (false, 0usize, None::<String>);
         for event in connection.iter() {
+            match &event {
+                Ok(rumqttc::Event::Incoming(rumqttc::Packet::ConnAck(_))) => connected = true,
+                Ok(rumqttc::Event::Incoming(rumqttc::Packet::PubAck(_))) => acked += 1,
+                Err(why) => refused = Some(why.to_string()),
+                _ => {}
+            }
             if event.is_err() || std::time::Instant::now() > deadline {
                 break;
             }
         }
+        (connected, acked, refused)
     });
 
     // The orchestrator's heartbeat is NOT published here any more. This client
@@ -195,24 +207,28 @@ pub fn publish_protocol_configs(
         published.push((topic, status));
     }
 
+    // Flush: disconnect ends the drain thread's iterator once every queued
+    // packet (and its QoS-1 ack) has been processed; the thread's own
+    // deadline bounds a dead-broker hang. The report waits for it.
+    let _ = client.disconnect();
+    let (connected, acked, refused) = drain.join().unwrap_or((false, 0, None));
+
     if published.is_empty() {
         // The same rule as the guard above, one level in. A tree that holds
         // module folders and publishes none of them means every config.ini in
         // it named a section for some other module, which is a finding rather
         // than a quiet zero.
         println!("🛑 [MQTT] every module folder was skipped; published nothing.");
+    } else if !connected {
+        println!("🛑 [MQTT] {} protocol configs NOT published: no broker at {}:{} ({})",
+                 published.len(), host, port, refused.as_deref().unwrap_or("no answer"));
     } else {
-        println!("📡 [MQTT] Published {} protocol configs (retained) to {}:{}:", published.len(), host, port);
+        println!("📡 [MQTT] Published {} protocol configs (retained) to {}:{} — {} message(s) acknowledged:",
+                 published.len(), host, port, acked);
         for (t, status) in published {
             println!("   • {}/config  (+ /status={})", t, status);
         }
     }
-
-    // Flush: disconnect ends the drain thread's iterator once every queued
-    // packet (and its QoS-1 ack) has been processed; the thread's own
-    // deadline bounds a dead-broker hang.
-    let _ = client.disconnect();
-    let _ = drain.join();
 }
 
 /// The name a module publishes under, and the topic it hangs from — or `None`
