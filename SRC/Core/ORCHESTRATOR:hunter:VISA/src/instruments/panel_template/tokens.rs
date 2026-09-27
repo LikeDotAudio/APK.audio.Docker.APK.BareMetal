@@ -51,3 +51,7 @@ pub(crate) fn expand_tokens(s: &str, tokens: &BTreeMap<String, String>) -> Strin
         })
         .into_owned()
 }
+
+#[cfg(test)]
+#[path = "tokens_tests.rs"]
+mod tokens_tests;

@@ -34,40 +34,14 @@ mod tokens;
 mod units;
 
 // The façade: every name a sibling imports resolves unchanged.
-#[allow(unused_imports)]
-pub(crate) use tokens::{token_re, substitute, expand_tokens};
-#[allow(unused_imports)]
-pub(crate) use units::unit_ratio;
-#[allow(unused_imports)]
+pub(crate) use tokens::substitute;
 pub(crate) use domains::apply_domains;
-#[allow(unused_imports)]
 pub(crate) use bind_readout::bind_readout;
-#[allow(unused_imports)]
 pub(crate) use bind_control::bind_control;
-#[allow(unused_imports)]
 pub(crate) use bind_state::bind_state;
-#[allow(unused_imports)]
 pub(crate) use bind_node::bind_node;
-#[allow(unused_imports)]
 pub(crate) use komand_names::with_komand_names;
-#[allow(unused_imports)]
 pub(crate) use prune::prune_unbindable;
-#[allow(unused_imports)]
 pub(crate) use group_stamps::{stamp_link_veto, stamp_bank_names};
-#[allow(unused_imports)]
 pub(crate) use chunk::chunk;
-#[allow(unused_imports)]
 pub(crate) use channels::{channel_count, channel_tokens, repeat_channels};
-
-#[allow(unused_imports)]
-use regex::Regex;
-#[allow(unused_imports)]
-use serde_json::{Map, Value};
-#[allow(unused_imports)]
-use std::collections::{BTreeMap, BTreeSet, HashMap};
-#[allow(unused_imports)]
-use std::path::Path;
-
-#[cfg(test)]
-#[path = "panel_template_tests.rs"]
-mod panel_template_tests;

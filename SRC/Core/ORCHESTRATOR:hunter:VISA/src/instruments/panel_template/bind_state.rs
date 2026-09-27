@@ -59,3 +59,7 @@ pub(crate) fn bind_state(node: &mut Value, base: &str) -> usize {
     }
     bound
 }
+
+#[cfg(test)]
+#[path = "bind_state_tests.rs"]
+mod bind_state_tests;

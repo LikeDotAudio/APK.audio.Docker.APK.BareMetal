@@ -55,3 +55,7 @@ pub(crate) fn bind_control(node: &mut Value, base: &str) -> usize {
     }
     bound
 }
+
+#[cfg(test)]
+#[path = "bind_control_tests.rs"]
+mod bind_control_tests;

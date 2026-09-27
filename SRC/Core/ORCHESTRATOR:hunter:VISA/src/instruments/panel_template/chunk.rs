@@ -21,3 +21,7 @@ pub(crate) fn chunk<T: Clone>(items: &[T], size: &Value) -> Vec<Vec<T>> {
     }
     items.chunks(n).map(|c| c.to_vec()).collect()
 }
+
+#[cfg(test)]
+#[path = "chunk_tests.rs"]
+mod chunk_tests;

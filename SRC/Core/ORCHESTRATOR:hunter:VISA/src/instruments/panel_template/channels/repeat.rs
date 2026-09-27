@@ -75,3 +75,7 @@ pub(crate) fn repeat_channels(doc: &mut Value, model: &str, channels: Option<u64
     }
     repeat_arrays(panel, n);
 }
+
+#[cfg(test)]
+#[path = "repeat_tests.rs"]
+mod repeat_tests;
