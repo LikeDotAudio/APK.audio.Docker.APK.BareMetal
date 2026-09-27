@@ -15,9 +15,14 @@
 //! function WP-18 / PLAN-45.02 is splitting.
 //!
 //! The dependency surface was derived by the compiler rather than chosen: cut
-//! the block, build, and read the E0425s. Twelve of the twenty functions here
-//! are called from `instruments.rs` and are `pub(crate)`; the other eight are
-//! reached only from inside this module and stay private to it.
+//! the block, build, and read the E0425s.
+//!
+//! ONE WALK PER FILE (PLAN-3383.01). Each child owns one rewrite of the tree and
+//! says so in its header; `channels/` is the six walks that together repeat a
+//! tab once per channel. This file is the header, the `mod` lines and the
+//! façade below — the names the instruments siblings import — and nothing else.
+//! A walk only ever reached from another child is imported sibling-to-sibling
+//! and is not re-exported here.
 
 // One walk per file; see each child's header.
 mod bind_control;
