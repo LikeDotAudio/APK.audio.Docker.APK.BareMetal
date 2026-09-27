@@ -175,3 +175,11 @@ pub(super) fn template(root: &Path, itype: &str, suffix: &str) -> PathBuf {
         .map(leaf)
         .unwrap_or_else(|| leaf(crate::library_root(root)))
 }
+
+#[cfg(test)]
+#[path = "library_tests.rs"]
+mod library_tests;
+
+#[cfg(test)]
+#[path = "capabilities_tests.rs"]
+mod capabilities_tests;
