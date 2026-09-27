@@ -240,3 +240,7 @@ pub(super) fn repeat_unit(
     });
     (Some(document), counts)
 }
+
+#[cfg(test)]
+#[path = "repeat_tests.rs"]
+mod repeat_tests;
