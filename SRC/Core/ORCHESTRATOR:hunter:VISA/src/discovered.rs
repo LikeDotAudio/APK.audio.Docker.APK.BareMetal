@@ -639,10 +639,8 @@ fn ingest_document(state: &mut State, proto: &str, topic: &str, segment: &str, p
 /// nothing else reads it, and because `main.rs` is a god file three sessions are
 /// splitting at once — a `mod` line added there is a merge conflict for a fact
 /// that belongs in this file.
-#[path = "discovered_presence.rs"]
 pub(crate) mod presence_status;
 
-#[path = "families.rs"]
 pub(crate) mod families;
 
 // ── Rows and columns ─────────────────────────────────────────────────────────
@@ -1792,7 +1790,6 @@ pub fn write_panels(
 // spelled exactly as every caller already spells it, and the plain `use` puts
 // the two private ones back in this
 // scope — which is also what `discovered_tests.rs` reaches them through.
-#[path = "discovered_publishing.rs"]
 mod publishing;
 pub use publishing::publish_live_tables;
 use publishing::{device_states, watch_fingerprint};
