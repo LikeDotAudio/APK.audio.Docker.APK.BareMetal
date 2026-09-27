@@ -792,3 +792,7 @@ pub(super) fn merge_roster(root: &Path, found: &[Device]) -> Vec<Device> {
              out.len(), found.len());
     out
 }
+
+#[cfg(test)]
+#[path = "roster_merge_tests.rs"]
+mod roster_merge_tests;
