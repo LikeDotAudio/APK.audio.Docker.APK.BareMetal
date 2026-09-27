@@ -163,3 +163,7 @@ pub(super) fn device_folder_slug(device: &Device) -> String {
     }
     device_slug(&device.model, &device.resource)
 }
+
+#[cfg(test)]
+#[path = "identity_tests.rs"]
+mod identity_tests;
