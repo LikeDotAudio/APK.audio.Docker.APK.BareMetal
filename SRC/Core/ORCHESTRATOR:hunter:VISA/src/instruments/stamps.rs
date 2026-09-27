@@ -80,3 +80,7 @@ pub fn devices_from_stamps(root: &Path) -> Vec<Device> {
     }
     found.into_values().collect()
 }
+
+#[cfg(test)]
+#[path = "stamps_tests.rs"]
+mod stamps_tests;

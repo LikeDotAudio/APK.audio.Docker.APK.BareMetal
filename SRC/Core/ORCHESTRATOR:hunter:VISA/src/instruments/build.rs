@@ -167,3 +167,7 @@ pub fn build_into(root: &Path, into: &Path, devices: &[Device]) -> (usize, usize
     }
     (written, built)
 }
+
+#[cfg(test)]
+#[path = "build_tests.rs"]
+mod build_tests;

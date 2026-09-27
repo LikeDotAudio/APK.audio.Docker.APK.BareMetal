@@ -156,3 +156,7 @@ pub fn devices_from_collected(root: &Path, collected: &Collected) -> Vec<Device>
     }
     devices
 }
+
+#[cfg(test)]
+#[path = "collected_tests.rs"]
+mod collected_tests;
