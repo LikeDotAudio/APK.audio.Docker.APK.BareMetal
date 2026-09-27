@@ -4,7 +4,6 @@
 
 use super::*;
 use crate::instruments::identity::device_slug;
-use crate::instruments::library::template;
 use crate::instruments::stamps::STAMP;
 use crate::instruments::fixtures::{cast_device, repository_root, stage_baremetal};
 

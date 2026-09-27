@@ -80,8 +80,6 @@ pub use identity::Device;
 pub use library::Declared;
 #[allow(unused_imports)]
 pub(crate) use library::{family_directory, FAMILY_PREFIX};
-#[cfg(test)]
-pub use library::declared_devices;
 #[allow(unused_imports)]
 pub use rebuild::{rebuild_from_stamps, rebuild_from_stamps_into};
 #[allow(unused_imports)]
@@ -91,36 +89,8 @@ pub use stamps::devices_from_stamps;
 use stamps::STAMP;
 use trees::{tree_root, CONSOLE_TREE, INSTRUMENT_TREE};
 
-// What `instruments_tests.rs` reached through `use super::*` while these were
-// private items of this file. PLAN-3346.01 moves each test beside its subject
-// and deletes this shim.
-#[cfg(test)]
-use {
-    crate::discovered::Collected,
-    device_panels::prepare,
-    identity::{
-        chassis_of, device_folder_slug, device_slug, group_key, host_of, slot_of, VISA_TOPIC_ROOT,
-    },
-    library::{read_manifest, template, MAX_TEMPLATE_DEPTH},
-    panel_template::{bind_control, bind_state, chunk, repeat_channels, substitute},
-    rebuild::stale_binary_note,
-    repeat::bank_names,
-    roster::{merge_roster, roster_path, state_path},
-    serde_json::{json, Value},
-    std::collections::{BTreeMap, BTreeSet, HashMap},
-    std::path::{Path, PathBuf},
-    trees::read_panel,
-};
-
-#[cfg(test)]
-// `../` because this is the only module here that is a DIRECTORY: `#[path]`
-// resolves against `src/instruments/`, while every other `_tests.rs` in this
-// crate sits flat in `src/` beside a flat subject. Splitting `instruments.rs`
-// into `instruments/mod.rs` moved the anchor and left this pointing at a file
-// that has never existed, which failed the whole crate to compile under `cfg(test)`.
-#[path = "../instruments_tests.rs"]
-mod tests;
-
+// Each child's tests sit beside it as `<child>_tests.rs`; these are the
+// helpers they share.
 #[cfg(test)]
 #[path = "fixtures_tests.rs"]
 mod fixtures;
