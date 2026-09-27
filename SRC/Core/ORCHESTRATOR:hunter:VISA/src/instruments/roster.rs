@@ -808,3 +808,7 @@ mod roster_state_tests;
 #[cfg(test)]
 #[path = "roster_network_tests.rs"]
 mod roster_network_tests;
+
+#[cfg(test)]
+#[path = "roster_serial_tests.rs"]
+mod roster_serial_tests;
