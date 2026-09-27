@@ -77,5 +77,5 @@ use {
 };
 
 #[cfg(test)]
-#[path = "discovered_tests.rs"]
+#[path = "../discovered_tests.rs"]
 mod tests;
