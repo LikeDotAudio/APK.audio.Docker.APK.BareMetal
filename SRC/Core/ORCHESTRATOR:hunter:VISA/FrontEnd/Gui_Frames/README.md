@@ -4,8 +4,8 @@
 `api.rs:83` lists this tree for the frames API, and `api.rs:193` resolves a
 write against it — with an explicit containment check on the next line, because
 a path that escapes this directory is a write anywhere on the bench.
-`discovered_tests.rs` reads two files under `0_discovered/` directly as
-fixtures.
+No test reads this tree: the `discovered/` panel tests write their own
+`0_discovered/` under `std::env::temp_dir()`.
 
 ## Why this is a third manifest vocabulary
 
