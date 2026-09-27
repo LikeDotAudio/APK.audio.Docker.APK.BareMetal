@@ -3,19 +3,25 @@
 //! Everything `discovered.rs` puts ON the bus — live table rows, the narration
 //! feed, and the change token that decides whether either is worth sending.
 //!
-//! A child module of `discovered`, attached with `#[path]` for the same reason
-//! `discovered_tests.rs` is: that file is one of the seven the line-count ratchet
-//! holds shut, and this is a whole concern rather than a god function's insides.
-//! Child rather than sibling so `use super::*` still reaches the private
-//! constants and row builders it publishes from — moving this out widened no
-//! visibility, which is what makes it a move and not a redesign.
+//! A child module of `discovered`. It names what it publishes from — the row
+//! builders in `rows` and `pivots`, the topics in `topics` — rather than
+//! reaching them through a glob.
 //!
 //! Nothing here decides WHAT a row says; `rows_for`, `build_connection_map_rows`
-//! and `build_hunter_rows` in the parent do. This decides what reaches the bus
+//! and `build_hunter_rows` do. This decides what reaches the bus
 //! and when, and its one rule is that the state lock is never held across a
 //! `client.publish`.
 
-use super::*;
+use std::collections::BTreeMap;
+use std::path::Path;
+use std::sync::{Arc, Mutex};
+
+use super::pivots::{build_connection_map_rows, build_controllable_rows, build_hunter_rows};
+use super::rows::{row_state, rows_for, status::unix_now};
+use super::state::{Agents, Collected, State};
+use super::topics::{
+    CONTROLLABLE_DIGEST_KEY, CONTROLLABLE_TOPIC, HUNTERS_DIGEST_KEY, HUNTERS_TOPIC, LIVE_TABLE_PREFIX,
+};
 
 /// Publish each category's rows to its live topic. Returns categories sent.
 ///
@@ -187,7 +193,7 @@ pub(super) fn device_states(collected: &Collected, scanning: bool) -> BTreeMap<(
 
 /// Delete a retained topic: MQTT does this with an empty retained payload.
 ///
-/// Here rather than in `discovered.rs` because this file is where this module
+/// Here rather than in `mirror` because this file is where this module
 /// publishes; PLAN-343.01 moved it, and it is `pub(super)` so its reach is what
 /// it was.
 pub(super) fn client_publish_empty(
