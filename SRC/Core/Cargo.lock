@@ -367,6 +367,7 @@ dependencies = [
  "apkaudio-bench",
  "apkaudio-contracts",
  "futures",
+ "libc",
  "mdns-sd",
  "pyo3",
  "regex",
