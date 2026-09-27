@@ -19,157 +19,27 @@
 //! are called from `instruments.rs` and are `pub(crate)`; the other eight are
 //! reached only from inside this module and stay private to it.
 
+// One walk per file; see each child's header.
+mod domains;
+mod tokens;
+mod units;
+
+// The façade: every name a sibling imports resolves unchanged.
+#[allow(unused_imports)]
+pub(crate) use tokens::{token_re, substitute, expand_tokens};
+#[allow(unused_imports)]
+pub(crate) use units::unit_ratio;
+#[allow(unused_imports)]
+pub(crate) use domains::apply_domains;
+
+#[allow(unused_imports)]
 use regex::Regex;
+#[allow(unused_imports)]
 use serde_json::{Map, Value};
+#[allow(unused_imports)]
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+#[allow(unused_imports)]
 use std::path::Path;
-
-/// `${name}`, and deliberately not `<name>`: panel templates carry SCPI
-/// fragments (`"command_value": "VOLT <value>"`) and KOMAND's own command tables
-/// use `<chan>`, `<n>`, `<slot>`. Two substitution passes run over this data —
-/// this one at build time, KOMAND's at send time — and giving them the same
-/// delimiter is how a slot number ends up where a voltage belongs.
-pub(crate) fn token_re() -> &'static Regex {
-    static RE: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
-    RE.get_or_init(|| Regex::new(r"\$\{(\w+)\}").unwrap())
-}
-
-/// Replace `${...}` through a copied template — in values AND in key names.
-///
-/// Key names matter as much as values: a panel's identity in the frontend tree
-/// is its top-level key, so eight copies of one module template all named
-/// `Power_Module_1` would be eight panels claiming to be the same panel. That
-/// single differing line is the only thing the eight hand-maintained module
-/// files ever encoded.
-pub(crate) fn substitute(node: &Value, tokens: &BTreeMap<String, String>) -> Value {
-    match node {
-        Value::Object(map) => {
-            let mut out = Map::new();
-            for (k, v) in map {
-                out.insert(expand_tokens(k, tokens), substitute(v, tokens));
-            }
-            Value::Object(out)
-        }
-        Value::Array(items) => Value::Array(items.iter().map(|v| substitute(v, tokens)).collect()),
-        Value::String(s) => Value::String(expand_tokens(s, tokens)),
-        other => other.clone(),
-    }
-}
-
-/// One string's `${...}`, filled from `tokens`. An unknown token is left as
-/// written, so a pass that does not know `n` yet hands `${n}` on intact to the
-/// pass that does — which is what lets a channel strip survive `prepare` and be
-/// repeated afterwards.
-pub(crate) fn expand_tokens(s: &str, tokens: &BTreeMap<String, String>) -> String {
-    token_re()
-        .replace_all(s, |c: &regex::Captures| {
-            tokens.get(&c[1]).cloned().unwrap_or_else(|| c[0].to_string())
-        })
-        .into_owned()
-}
-
-/// Resolve `"komand_domain": "volt"` against the model's capability sheet.
-///
-/// The template names the quantity; the model supplies units and limits. A
-/// template cannot hardcode them and stay one template — this bench runs four
-/// module models spanning 8V/16A to 60V/2.5A off the same panel.
-/// How many `to` there are in one `from`, within a single quantity.
-///
-/// Conversion is defined only inside a family: Hz→MHz is arithmetic, Hz→dBm is
-/// not, and `None` means "leave the number alone" rather than guess.
-pub(crate) fn unit_ratio(from: &str, to: &str) -> Option<f64> {
-    const FAMILIES: [&[(&str, f64)]; 4] = [
-        &[("hz", 1.0), ("khz", 1e3), ("mhz", 1e6), ("ghz", 1e9)],
-        &[("uv", 1e-6), ("mv", 1e-3), ("v", 1.0), ("kv", 1e3)],
-        &[("ns", 1e-9), ("us", 1e-6), ("ms", 1e-3), ("s", 1.0)],
-        &[("ua", 1e-6), ("ma", 1e-3), ("a", 1.0)],
-    ];
-    let f = from.trim().to_lowercase();
-    let t = to.trim().to_lowercase();
-    if f == t {
-        return Some(1.0);
-    }
-    for fam in FAMILIES {
-        let fv = fam.iter().find(|(u, _)| *u == f).map(|(_, v)| *v);
-        let tv = fam.iter().find(|(u, _)| *u == t).map(|(_, v)| *v);
-        if let (Some(a), Some(b)) = (fv, tv) {
-            return Some(a / b);
-        }
-    }
-    None
-}
-
-pub(crate) fn apply_domains(node: &mut Value, caps: &Value) -> usize {
-    let mut resolved = 0;
-    match node {
-        Value::Object(map) => {
-            if let Some(Value::String(key)) = map.get("komand_domain").cloned() {
-                match caps.get("domains").and_then(|d| d.get(&key)) {
-                    Some(Value::Object(spec)) => {
-                        let entry = map
-                            .entry("domain".to_string())
-                            .or_insert_with(|| Value::Object(Map::new()));
-                        if let Value::Object(existing) = entry {
-                            // The model declares the limit in the INSTRUMENT's
-                            // units; the widget displays in its own. Copying the
-                            // numbers across verbatim clamped a MHz fader to
-                            // 3000000000 — the right limit, three orders of
-                            // magnitude wrong. Scale into the widget's units and
-                            // leave its `units` alone; only fall back to the
-                            // model's unit when the widget declares none.
-                            let widget_unit = existing
-                                .get("units")
-                                .and_then(|u| u.as_str())
-                                .map(|u| u.to_string());
-                            let spec_unit = spec.get("units").and_then(|u| u.as_str()).map(|u| u.to_string());
-                            let factor = match (&spec_unit, &widget_unit) {
-                                (Some(f), Some(t)) => unit_ratio(f, t),
-                                _ => None,
-                            };
-                            for (k, v) in spec {
-                                if k == "units" && widget_unit.is_some() {
-                                    continue;
-                                }
-                                let scaled = match (factor, v.as_f64()) {
-                                    (Some(r), Some(n)) if k == "min" || k == "max" => {
-                                        // Round to 12 significant figures: 100000 Hz / 1e6
-                                        // is 0.09999999999999999 in binary floating point,
-                                        // and a limit renders on screen.
-                                        let scaled = n * r;
-                                        let scaled = format!("{scaled:.12e}")
-                                            .parse::<f64>()
-                                            .unwrap_or(scaled);
-                                        serde_json::Number::from_f64(scaled)
-                                            .map(Value::Number)
-                                            .unwrap_or_else(|| v.clone())
-                                    }
-                                    _ => v.clone(),
-                                };
-                                existing.insert(k.clone(), scaled);
-                            }
-                        }
-                        resolved += 1;
-                    }
-                    // Silence here would look identical to a clamped widget.
-                    _ => println!(
-                        "[instrument-gui] no '{key}' domain for model {} — widget left unclamped",
-                        caps.get("model").and_then(|m| m.as_str()).unwrap_or("?")
-                    ),
-                }
-            }
-            for (_, v) in map.iter_mut() {
-                resolved += apply_domains(v, caps);
-            }
-        }
-        Value::Array(items) => {
-            for item in items {
-                resolved += apply_domains(item, caps);
-            }
-        }
-        _ => {}
-    }
-    resolved
-}
 
 /// Point display widgets at the device's SCPI reply topic.
 ///
