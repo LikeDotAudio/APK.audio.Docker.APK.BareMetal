@@ -258,7 +258,7 @@ def crate_name(folder: str) -> str:
     """The name a crate folder is known by: its own, or its stack's for a `SRC/`.
 
     `APK:plugin:DANTE/SRC` is `APK:plugin:DANTE` — the same rule
-    `broker.rs::module_name` applies, so the two read one tree the same way.
+    `broker::module_name` applies, so the two read one tree the same way.
     """
     name = os.path.basename(folder)
     if name == "SRC":

@@ -49,5 +49,5 @@ pub use modules::{module_dirs, module_name, node_directory, protocol_crate_dir, 
 pub use select::select;
 
 #[cfg(test)]
-#[path = "broker/fixtures_tests.rs"]
+#[path = "fixtures_tests.rs"]
 mod fixtures;

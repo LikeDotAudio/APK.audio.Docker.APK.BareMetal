@@ -40,7 +40,7 @@ Non-obvious constraints:
     takes the spelling from the config.ini SECTION as of 2026-09-05. Tokens
     are grouped case-folded and every spelling kept, to catch it coming back.
 
-  · A MODULE IS AT A DEPTH, NOT IN A NAMED TREE. `broker.rs::module_dirs`
+  · A MODULE IS AT A DEPTH, NOT IN A NAMED TREE. `broker::module_dirs`
     descends through group folders to `MAX_MODULE_DEPTH` and this file reads
     that constant, and `KIND_PREFIXES` beside it, OUT OF THAT FILE. Naming the
     trees instead went wrong twice: one level found 20 of 22 and called
@@ -79,7 +79,7 @@ except ImportError:
 # NOT ONE, because this tree moves: `ComProtocols/` was under `backend/` until
 # 2026-09-04, then beside it, and then dissolved entirely with its crates
 # lifted to the top of `APK:BareMetal/`. Each of those was a silent
-# breakage for something -- see `broker.rs::protocol_token`, which still names
+# breakage for something -- see `broker::protocol_token`, which still names
 # three prefixes and loses a folder the moment one is renamed out of the set.
 # A path here that no longer exists costs one `isdir` and is skipped; a path
 # missing from here costs the whole plane, so the list is long on purpose and
@@ -125,7 +125,7 @@ KIND_PREFIXES = {
     "discovery": "discovery",
     "audio": "audio",
     "clock": "clock",
-    # The two spellings `broker.rs::protocol_token` still accepts. Kept so a
+    # The two spellings `broker::protocol_token` still accepts. Kept so a
     # bench that has not taken the rename reads the same as one that has.
     "apkaudio": "protocol",
     "oacom": "protocol",
@@ -135,7 +135,7 @@ KIND_PREFIXES = {
 # its own repository now, named `APK:<plane>:<NAME>` with its crate in `SRC/`, and
 # that name has no `<Kind><sep>` prefix at all -- split at the first colon it is
 # `APK` and a token of `PLUGIN:DANTE`, which no kind names. So the plane is the
-# kind and the token follows the SECOND colon. `broker.rs::STACK_PLANES` is the
+# kind and the token follows the SECOND colon. `broker::STACK_PLANES` is the
 # set of record; `module_walk_rules` reads it and the difference is reported.
 STACK_PLANES = {
     "plugin": "plugin",
@@ -143,17 +143,17 @@ STACK_PLANES = {
 }
 
 # The half of a stack its sources are in. A module folder named this is known by
-# its stack's name, as `broker.rs::module_name` has it.
+# its stack's name, as `broker::module_name` has it.
 STACK_SOURCE = "SRC"
 
 # The three the config publisher writes about every folder it can read. Named
 # here once; see the contract above for why they are not evidence.
 PUBLISHER_TOPICS = ("config", "status", "host")
 
-# THE WALK RULES ARE READ OUT OF `broker.rs`, NOT COPIED INTO THIS FILE.
+# THE WALK RULES ARE READ OUT OF `broker/modules/rules.rs`, NOT COPIED INTO THIS FILE.
 #
 # `Vendors` used to be named here, and the walk was `the node root, plus the one
-# folder called Vendors`. `broker.rs::module_dirs` stopped being that on
+# folder called Vendors`. `broker::module_dirs` stopped being that on
 # 2026-09-07 -- it became a descent through GROUP folders to `MAX_MODULE_DEPTH`
 # -- and this file did not move with it, so the 15 crates under `Protocol/`, the
 # 3 under `AUDIO/` and the 1 under `CLOCK/` became invisible here. Not reported
@@ -171,6 +171,10 @@ PUBLISHER_TOPICS = ("config", "status", "host")
 # one-name constant here still said `Core/orchestrator/` -- which found no
 # `broker.rs`, returned `from: None`, and walked UNBOUNDED without a word. Current
 # name first.
+#
+# AND THE FILE MOVED TOO (PLAN-3347.01): `broker.rs` became the `broker/` module
+# and the three constants read here live in `broker/modules/rules.rs`. That path
+# is first; the two `broker.rs` spellings stay as fallbacks for an older checkout.
 BROKER_RS_CANDIDATES = (
     os.path.join("Core", "ORCHESTRATOR:hunter:VISA", "src", "broker", "modules", "rules.rs"),
     os.path.join("Core", "ORCHESTRATOR:hunter:VISA", "src", "broker.rs"),
@@ -185,7 +189,8 @@ NEVER_A_GROUP = ("target", "node_modules", "__pycache__")
 
 
 def broker_rs_paths(root: str = ""):
-    """Where `broker.rs` might be, nearest first.
+    """Where the walk rules' Rust file might be (`broker/modules/rules.rs`, or
+    `broker.rs` in an older checkout), nearest first.
 
     Beside this file in a checkout; under the tree being scanned otherwise. The
     census is run from both.
@@ -199,14 +204,14 @@ def broker_rs_paths(root: str = ""):
 
 
 def module_walk_rules(root: str = ""):
-    """`broker.rs`'s two walk constants, read from the Rust.
+    """The Rust walk constants (`broker/modules/rules.rs`), read from the Rust.
 
     HARD-FAILS ON A SHAPE THAT NO LONGER PARSES rather than defaulting. A
     default here would be this file quietly walking by its own rules again,
     which is the whole defect: the two instruments are read against each other,
     so a difference between them has to be loud or it is worthless.
 
-    Returns `from: None` when no `broker.rs` can be found at all -- an image
+    Returns `from: None` when no rules file can be found at all -- an image
     that ships no Rust sources -- and the walk is then UNBOUNDED. That errs
     towards a superset on purpose: a folder this file reports and the
     orchestrator does not is a visible disagreement, and a folder it silently
@@ -374,7 +379,7 @@ def read_tree():
                 "error": "no directory holding `<Kind><sep><token>/config.ini` modules"}, []
 
     # `modules` is every crate this walk found; `modulesPublishable` is the
-    # subset with a `config.ini`, which is what `broker.rs::module_dirs` counts
+    # subset with a `config.ini`, which is what `broker::module_dirs` counts
     # and therefore the number the two instruments must agree on. The difference
     # is the kind-prefixed folders that have fallen out of the publish set --
     # reported here on purpose, and invisible to the orchestrator by definition.
@@ -383,7 +388,7 @@ def read_tree():
               "modulesPublishable": publishable,
               "searched": searched, "kindPrefixes": sorted(set(KIND_PREFIXES)),
               # Where the walk came from, so a reader of the document can tell a
-              # census that followed `broker.rs` from one that could not find it.
+              # census that followed the Rust walk rules from one that could not find it.
               "walkRules": rules}
     # THE PREFIX SETS ARE READ AGAINST EACH OTHER, which is the claim both files'
     # headers make about each other in as many words. A prefix in one and not the
@@ -416,9 +421,9 @@ def read_tree():
 
 
 def scan_root(root: str, rules: dict = None):
-    """Every module `root` carries, at every depth `broker.rs` walks.
+    """Every module `root` carries, at every depth `broker::module_dirs` walks.
 
-    A DEPTH, NOT A LIST OF NAMED TREES -- the rule `broker.rs::module_dirs`
+    A DEPTH, NOT A LIST OF NAMED TREES -- the rule `broker::module_dirs`
     holds, taken from that file at run time by `module_walk_rules` rather than
     written out again here. A directory with a recognised kind prefix AND a
     `config.ini` is a module; every other directory is a GROUP and is descended
@@ -452,13 +457,13 @@ def scan_directory(root: str, modules: list, unclassified: list):
 
     Returns the GROUPS beside them, in sorted order, for the caller to descend
     into: everything that is not a module, which is the same partition
-    `broker.rs::module_dirs` makes. A kind-prefixed folder with no `config.ini`
+    `broker::module_dirs` makes. A kind-prefixed folder with no `config.ini`
     is both -- reported here as a module that fell out of the publish set, and
     handed back as a group, because that is what `is_module` calls it.
     """
     groups = []
     # A POD IS READ ONLY THROUGH ITS MODULE STACKS -- the filter
-    # `broker.rs::module_dirs` applies. The pod also holds the static site, whose
+    # `broker::module_dirs` applies. The pod also holds the static site, whose
     # `APK:OS/Footer/clock-faces` is a kind-prefixed name inside the depth bound,
     # and `APK:audio:komand` / `APK:YoControl`, which are not modules by plane.
     in_pod = os.path.basename(root).startswith("POD:")
@@ -469,7 +474,7 @@ def scan_directory(root: str, modules: list, unclassified: list):
         if in_pod and split_folder(listed)[2] not in ["APK:" + plane for plane in STACK_PLANES]:
             continue
         # A stack's `SRC/` is known by the stack's name -- `APK:plugin:DANTE/SRC`
-        # is the module `APK:plugin:DANTE` -- which is `broker.rs::module_name`.
+        # is the module `APK:plugin:DANTE` -- which is `broker::module_name`.
         name = os.path.basename(root) if listed == STACK_SOURCE else listed
         if not (listed.startswith(".") or listed in NEVER_A_GROUP):
             ini = os.path.join(folder, "config.ini")
