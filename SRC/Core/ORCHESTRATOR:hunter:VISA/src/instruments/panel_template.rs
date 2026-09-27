@@ -966,3 +966,7 @@ mod prune_tests {
         assert_eq!(names, ["A", "B", "C", "D"]);
     }
 }
+
+#[cfg(test)]
+#[path = "panel_template_tests.rs"]
+mod panel_template_tests;
