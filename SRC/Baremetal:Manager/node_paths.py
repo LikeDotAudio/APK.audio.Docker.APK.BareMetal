@@ -172,10 +172,30 @@ MQTT_DIRECTORY = _first_directory(
 # folder left `Vendors/` under PLAN-336.01 and this went on naming a path that
 # was not there. Declared down here because the helper has to exist first.
 #
-# The checkout's spelling since the stacks became repositories is a data stack
-# in the pod, `APK:data:INSTRUMENTS/SRC`; the image's is still `Instruments:VISA`.
+# The checkout's spelling is `INSTRUMENTS`, a stack in the pod beside
+# `BareMetal/` (PODS/POD:THICK/INSTRUMENTS); the image's is still
+# `Instruments:VISA`. The older data-stack spellings are kept.
 INSTRUMENTS_DIRECTORY = _first_directory(
-    "APK:INSTRUMENTS", "Instruments:VISA", "APK:data:INSTRUMENTS/SRC", "Vendors/Visa Instruments")
+    "INSTRUMENTS", "APK:INSTRUMENTS", "Instruments:VISA", "APK:data:INSTRUMENTS/SRC",
+    "Vendors/Visa Instruments")
+
+# A bench family's FOLDER is `INSTRUMENT:<Family>`; its NAME is `<Family>`, and
+# the name is what everything else (type, topic, manifest key) uses.
+FAMILY_PREFIX = "INSTRUMENT:"
+
+
+def family_name(directory_name):
+    """`INSTRUMENT:DMM` -> `DMM`; a bare folder name comes back unchanged."""
+    if directory_name.startswith(FAMILY_PREFIX):
+        return directory_name[len(FAMILY_PREFIX):]
+    return directory_name
+
+
+def family_directory(family, library=None):
+    """`<library>/INSTRUMENT:<family>` if it exists, else `<library>/<family>`."""
+    library = library or INSTRUMENTS_DIRECTORY
+    prefixed = os.path.join(library, FAMILY_PREFIX + family)
+    return prefixed if os.path.isdir(prefixed) else os.path.join(library, family)
 
 # The plugin tree in the pod holding protocol & discovery plugins.
 PLUGINS_DIRECTORY = _first_directory(

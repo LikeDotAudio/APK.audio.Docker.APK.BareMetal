@@ -32,13 +32,27 @@ import urllib.parse
 from datetime import datetime, timezone
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
+# A bench family's FOLDER is `INSTRUMENT:<Family>`; its NAME — the type, the
+# topic, the container name — is `<Family>`. Kept here rather than imported
+# from node_paths because this module also runs where node_paths is absent.
+FAMILY_PREFIX = "INSTRUMENT:"
+
+
+def family_name(directory_name: str) -> str:
+    """`INSTRUMENT:DMM` -> `DMM`; a bare folder name comes back unchanged."""
+    if directory_name.startswith(FAMILY_PREFIX):
+        return directory_name[len(FAMILY_PREFIX):]
+    return directory_name
+
 logger = logging.getLogger("instrument_launcher")
 
 DOCKER_SOCKET_PATH = os.environ.get("DOCKER_SOCKET", "/var/run/docker.sock")
+# apk-plugins:local, the one plugin image: apk-plugins-python is gone (every
+# plugin is a Rust runner binary now), and the worker below needs only `sh`.
 DEFAULT_INSTRUMENT_IMAGE = os.environ.get(
-    "APK_INSTRUMENT_IMAGE", "apk-plugins-python:local"
+    "APK_INSTRUMENT_IMAGE", "apk-plugins:local"
 )
-FALLBACK_IMAGES = ("apk-plugins-python:local", "node-baremetal:local", "python:3.12-slim")
+FALLBACK_IMAGES = ("apk-plugins:local", "node-baremetal:local")
 CONTAINER_PREFIX = "apk"
 POD_NAME = "POD:APK_THICK"
 
@@ -986,6 +1000,9 @@ class InstrumentPodManager:
                     type_path = os.path.join(root, type_name)
                     if not os.path.isdir(type_path):
                         continue
+                    # `INSTRUMENT:Generator/` is the folder; `Generator` is the
+                    # type. The prefix never leaves the directory name.
+                    type_name = family_name(type_name)
                     for model_name in sorted(os.listdir(type_path)):
                         if model_name.startswith(("_", ".")) or model_name.lower() == "gui":
                             continue
@@ -1399,7 +1416,7 @@ class InstrumentPodManager:
         mod_norm = model.strip().lower()
         try:
             for fam_name in os.listdir(search_root):
-                if fam_name.lower() == fam_norm:
+                if family_name(fam_name).lower() == fam_norm:
                     fam_path = os.path.join(search_root, fam_name)
                     if os.path.isdir(fam_path):
                         for mod_name in os.listdir(fam_path):
@@ -1560,17 +1577,16 @@ class InstrumentPodManager:
         }
 
         # The worker command executed inside container
+        # POSIX sh, not python: the plugin image carries no interpreter. The
+        # sleep runs in the background and is `wait`ed on so the TERM trap
+        # fires at once — a foreground sleep as PID 1 would sit out `docker
+        # stop`'s whole grace period.
         worker_cmd = [
-            "python3", "-u", "-c",
-            "import os, sys, time, signal, socket, json\n"
-            "dev = os.environ.get('APK_INSTRUMENT_ID', 'dev')\n"
-            "res = os.environ.get('APK_INSTRUMENT_RESOURCE', '')\n"
-            "inst_dir = os.environ.get('APK_INSTRUMENT_DIR', '')\n"
-            "print(f'[INSTRUMENT-CONTAINER] Started for {dev} on {res} (dir: {inst_dir or \"all\"})', flush=True)\n"
-            "def stop(*_): sys.exit(0)\n"
-            "signal.signal(signal.SIGTERM, stop)\n"
-            "signal.signal(signal.SIGINT, stop)\n"
-            "while True: time.sleep(10)\n"
+            "sh", "-c",
+            'echo "[INSTRUMENT-CONTAINER] Started for ${APK_INSTRUMENT_ID:-dev} '
+            'on ${APK_INSTRUMENT_RESOURCE} (dir: ${APK_INSTRUMENT_DIR:-all})"; '
+            "trap 'exit 0' TERM INT; "
+            "while :; do sleep 10 & wait $!; done",
         ]
 
         cid = self.docker.create_container(

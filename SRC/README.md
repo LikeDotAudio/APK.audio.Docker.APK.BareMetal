@@ -269,14 +269,13 @@ curl -s 127.0.0.1:8100/plugins/ptp/liveness
 curl -X POST 127.0.0.1:8100/plugins/dante/refresh                # press api_get
 ```
 
-The document is the same twelve keys in either language — `token`, `kind`,
-`pod`, `siblings`, `build`, `process`, `liveness`, `broker`, `config`,
-`presence`, `selftest`, `topics` — because one gateway reads both and a reader
-should not have to ask what a plugin was written in before it can find `config`.
-Twenty-three plugins get it from `apk-plugin-runner` (`RUNNER/src/api.rs`) by
-being rebuilt, with no edit of their own; the Python probes get it from
-`RUNNER/python/apk_plugin_api.py`. `RUNNER/python/check-api-shape.py` fails if
-the two ever stop agreeing.
+The document is twelve keys — `token`, `kind`, `pod`, `siblings`, `build`,
+`process`, `liveness`, `broker`, `config`, `presence`, `selftest`, `topics` —
+and there is ONE writer of it: every plugin gets it from `apk-plugin-runner`
+(`RUNNER/src/api.rs`) by being rebuilt, with no edit of its own. The Python
+half (`RUNNER/python/apk_plugin_api.py`) and the check that kept the two in
+step went with the last Python probe; DESKTOP_MONITOR, SERIAL_COM and
+SPACENAVIGATOR are runner binaries now.
 
 **`config` is the config as LOADED**, not the file on disk — the compiled-in
 `config.ini`, or whatever `APK_PLUGIN_CONFIG` pointed at, with `source` saying

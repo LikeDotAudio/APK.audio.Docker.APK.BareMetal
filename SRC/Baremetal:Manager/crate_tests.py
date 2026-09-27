@@ -77,7 +77,7 @@ def discover_protocols():
 
 PROTOCOLS = discover_protocols()
 
-# Supported instrument categories under Instruments/
+# Supported instrument categories: `INSTRUMENTS/INSTRUMENT:<name>/gui/<name>.json`
 INSTRUMENT_TYPES = [
     "DMM", "Oscilloscope", "Generator", "Power", "Spectrum",
     "LCR", "DAQ", "VNA", "SMU", "Load", "Router", "Counter", "Distortion"
@@ -116,13 +116,13 @@ def test_instrument(inst_type):
     """Run standalone test mode for a specific instrument category."""
     print(f"\n🧪 [TEST MODE] Instrument Type: {inst_type}")
     print("=" * 60)
-    inst_directory = INSTRUMENTS_DIRECTORY / inst_type
+    inst_directory = Path(node_paths.family_directory(inst_type, str(INSTRUMENTS_DIRECTORY)))
 
     if not inst_directory.exists():
         print(f"❌ Instrument directory not found: {inst_directory}")
         return False
 
-    json_file = inst_directory / f"{inst_type}.json"
+    json_file = inst_directory / "gui" / f"{inst_type}.json"
     if json_file.exists():
         try:
             with open(json_file, 'r', encoding='utf-8') as f:
@@ -134,7 +134,8 @@ def test_instrument(inst_type):
             return False
 
     # List subdirectories (individual instrument models)
-    models = [d.name for d in inst_directory.iterdir() if d.is_dir() and not d.name.startswith('_')]
+    models = [d.name for d in inst_directory.iterdir()
+              if d.is_dir() and not d.name.startswith('_') and d.name != 'gui']
     print(f"📋 Verified {len(models)} model definition(s) for {inst_type}: {', '.join(models[:6])}{'...' if len(models) > 6 else ''}")
     return True
 
@@ -337,11 +338,11 @@ def verify():
     if not INSTRUMENTS_DIRECTORY.is_dir():
         problems.append(f"Instruments is not there: {INSTRUMENTS_DIRECTORY}")
     for inst in INSTRUMENT_TYPES:
-        directory = INSTRUMENTS_DIRECTORY / inst
+        directory = Path(node_paths.family_directory(inst, str(INSTRUMENTS_DIRECTORY)))
         if not directory.is_dir():
             problems.append(f"instrument target does not resolve: {inst}")
             continue
-        schema = directory / f"{inst}.json"
+        schema = directory / "gui" / f"{inst}.json"
         if not schema.is_file():
             continue          # the short form is legitimate -- see manifest.json's _note
         try:

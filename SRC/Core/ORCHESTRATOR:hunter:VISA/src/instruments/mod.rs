@@ -9,25 +9,31 @@
 //! 34401As on the bench become eight tabs, each bound to its own VISA resource,
 //! rather than one hand-placed tab bound to no instrument in particular.
 //!
-//! An instrument type is TWO authored files and no folders:
+//! An instrument type is TWO authored files, in the family's `gui/`:
 //!
 //! ```text
-//! <Type>/<Type>.json     the instrument      — stamped once per device
-//! <Type>/<Type>_N.json   N of the instrument — the block that repeats
+//! INSTRUMENT:<Type>/gui/<Type>.json     the instrument      — stamped once per device
+//! INSTRUMENT:<Type>/gui/<Type>_N.json   N of the instrument — the block that repeats
 //! ```
+//!
+//! The `INSTRUMENT:` prefix belongs to the FOLDER in the bench library and to
+//! nothing else — the device type, the topic, the manifest key and `${family}`
+//! all stay `<Type>`. `family_directory` is the one place that spells it; a
+//! crate root (`gui/dante/dante.json`) and a pre-prefix tree resolve bare.
 //!
 //! A device panel's sub-tab structure comes from the instrument file's
 //! top-level keys, so the tree the author edits is flat and the tree the UI
 //! renders is not. That makes key ORDER load-bearing throughout this module —
 //! see the `preserve_order` note in Cargo.toml.
 //!
-//! Generated output is data, and pruned when a device disappears. It is NOT
-//! gitignored: 394 files under `7_Device_Consoles` alone are tracked, across
-//! 151 stamped device folders. So a layout change here lands as a diff of
-//! hundreds of generated files, and the tree on disk must be rebuilt in the
-//! same commit as the code that changes its shape — the display reads
-//! `APK:OS/system/trees/<display>.json`, written by
-//! `.apk.scripts/build_os_manifests.py` and not by a scan.
+//! Generated output is data, and pruned when a device disappears. It is this
+//! node's WORKING COPY and nobody else's: it lives on the node's own volume and
+//! is not in any repository. A browser never reads it — after every build,
+//! `present` publishes each stamped device's panel retained at
+//! `APK.audio/System/Gui/Panels/<device>` and empties the topic when its folder
+//! is pruned, so the device presents its own interface (see present.rs). The
+//! 394 files once committed under the thin client's `7_Device_Consoles` were a
+//! frozen copy of this tree, and were deleted when the bus took over.
 //!
 //! THAT REBUILD DOES NOT NEED A BROKER. `build` is a pure function of its
 //! `&[Device]` slice — it holds no client and reads no bus; only its production
@@ -149,9 +155,21 @@ fn template_roots(root: &Path) -> Vec<PathBuf> {
     roots
 }
 
+/// The folder prefix a bench family carries: `INSTRUMENTS/INSTRUMENT:DMM/`.
+pub(crate) const FAMILY_PREFIX: &str = "INSTRUMENT:";
+
+/// A family's folder under one root: `<base>/INSTRUMENT:<itype>` when that
+/// exists, else `<base>/<itype>`. The prefix is the directory's only — the
+/// family NAME everywhere it is data stays bare — and the bare fallback is
+/// what every crate root (`gui/dante/`) and any pre-prefix tree still use.
+pub(crate) fn family_directory(base: &Path, itype: &str) -> PathBuf {
+    let prefixed = base.join(format!("{FAMILY_PREFIX}{itype}"));
+    if prefixed.is_dir() { prefixed } else { base.join(itype) }
+}
+
 /// Where a family's own files are, or None if no root declares it.
 fn template_root_for(root: &Path, itype: &str) -> Option<PathBuf> {
-    template_roots(root).into_iter().find(|r| r.join(itype).is_dir())
+    template_roots(root).into_iter().find(|r| family_directory(r, itype).is_dir())
 }
 
 /// Every family declaration, merged across the roots in `template_roots` order.
@@ -475,12 +493,15 @@ fn prepare(
 
 /// Path of one of an instrument's two authored files.
 fn template(root: &Path, itype: &str, suffix: &str) -> PathBuf {
+    // `INSTRUMENT:<itype>/gui/<itype><suffix>.json` on the bench; a crate root
+    // is already a `gui/` and holds `<itype>/<itype><suffix>.json` directly.
     let leaf = |base: PathBuf| {
-        let nested_gui = base.join(itype).join("gui").join(format!("{itype}{suffix}.json"));
+        let family = family_directory(&base, itype);
+        let nested_gui = family.join("gui").join(format!("{itype}{suffix}.json"));
         if nested_gui.is_file() {
             nested_gui
         } else {
-            base.join(itype).join(format!("{itype}{suffix}.json"))
+            family.join(format!("{itype}{suffix}.json"))
         }
     };
     // The fallback keeps the RETURN TYPE a path rather than an Option: callers
@@ -1389,7 +1410,12 @@ fn first_field(fields: &Fields, keys: &[&str]) -> Option<String> {
         // `addresses` is a LIST — "44.44.44.155, fe80::4ad6:...%enp12s0". The
         // first entry is the routable one the agents put first, and a comma in
         // a folder name helps nobody.
-        let one = raw.split(',').next().unwrap_or(raw.as_str()).trim();
+        //
+        // ONLY `addresses`. A VISA resource has commas of its own —
+        // `TCPIP::gw::gpib7,11::INSTR` — and cutting it there turned every
+        // instrument on a gateway's bus into `TCPIP::gw::gpib7`: one address,
+        // so the roster knew 3 instruments where 14 answered.
+        let one = if *key == "addresses" { raw.split(',').next().unwrap_or(raw.as_str()) } else { raw.as_str() }.trim();
         if one.is_empty() || one == "N/A" {
             continue;
         }

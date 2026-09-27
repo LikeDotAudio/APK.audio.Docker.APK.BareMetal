@@ -301,15 +301,6 @@ pub(super) fn real_serial(raw: &str) -> String {
     trimmed.to_string()
 }
 
-/// What this device IS, for the purpose of holding a `Dev<n>`.
-///
-/// Its serial when it gave a real one, its VISA resource otherwise. See
-/// `real_serial` for why the fallback is not optional.
-fn identity_of(serial: &str, resource: &str) -> String {
-    let serial = real_serial(serial);
-    if serial.is_empty() { resource.to_string() } else { serial }
-}
-
 /// Everything the bench has, whether or not this scan found it — see the module
 /// header for what that cost when it was not so.
 ///
@@ -517,15 +508,11 @@ pub(super) fn merge_roster(root: &Path, found: &[Device]) -> Vec<Device> {
     let mut out: Vec<Device> = Vec::new();
     let mut listed: BTreeSet<String> = BTreeSet::new();
 
-    // `(type, model)` -> the indices already spoken for, and by which identity.
-    // Identity is the serial where the row declares one and the VISA resource
-    // otherwise, so three addresses on one serial hold ONE index between them
-    // and two boxes can never hold the same one.
-    let mut claimed: HashMap<(String, String), BTreeMap<u64, String>> = HashMap::new();
-    // The inverse, and the thing that makes a second address free: identity ->
-    // the index that identity already holds. A found device whose serial is
-    // already on the bench takes THAT index rather than a fresh one.
-    let mut held: HashMap<(String, String, String), u64> = HashMap::new();
+    // NO INDICES TO HAND OUT. `Dev<id>` is read off each instrument — its
+    // GPIB address, its serial port, or its LAN serial — by
+    // `apkaudio_bench::dev_id`, the same function the VISA agent names its
+    // topics with. Two boxes cannot share one, the order a sweep heard them in
+    // cannot swap them, and there is nothing to claim or to collide over.
     // Resources `bench.json` says have no address at all. Filled from the roster
     // rows below and read only by `write_state`.
     let mut unaddressable: BTreeSet<String> = BTreeSet::new();
@@ -584,8 +571,6 @@ pub(super) fn merge_roster(root: &Path, found: &[Device]) -> Vec<Device> {
         if row.get("addressable").and_then(|v| v.as_bool()) == Some(false) {
             unaddressable.insert(resource.to_string());
         }
-        let device = row.get("dev").and_then(|v| v.as_u64()).unwrap_or(0);
-
         // The instrument is the authority on what it IS; the roster is the
         // authority on where it sits and what to call its topic.
         // Only the box that IS this row's instrument may speak for it: with a
@@ -625,29 +610,16 @@ pub(super) fn merge_roster(root: &Path, found: &[Device]) -> Vec<Device> {
                 }
             }
         }
-        let identity = identity_of(&serial, resource);
-        let key = (dtype.replace(' ', "_"), model.replace(' ', "_"));
-        held.entry((key.0.clone(), key.1.clone(), identity.clone())).or_insert(device);
-        match claimed.entry(key.clone()).or_default().entry(device) {
-            std::collections::btree_map::Entry::Vacant(slot) => {
-                slot.insert(identity);
-            }
-            std::collections::btree_map::Entry::Occupied(slot) if *slot.get() != identity => {
-                // Never repaired here — the roster is curated and renumbering a
-                // listed row moves a panel's topic under it. Reported, because
-                // the alternative is two consoles quietly driving one box.
-                println!("[instrument-gui] roster: {}/{} Dev{device} is claimed by both \
-                          '{}' and '{identity}' — both consoles will drive one instrument; \
-                          give one of them a free index in bench.json",
-                         key.0, key.1, slot.get());
-            }
-            _ => {}
-        }
-
         // ONE BOX, ONE DEVICE. A further row on a serial already emitted is an
         // older address of the same instrument; it stays in the file (rows are
         // never deleted) and is not a second console.
         if !serial.is_empty() && !emitted.insert(serial.to_ascii_uppercase()) {
+            // Still migrated: an older address's row keeps no old counter.
+            let device = apkaudio_bench::dev_id::dev_id(resource, &serial);
+            if row.get("dev").and_then(|v| v.as_str()) != Some(device.as_str()) {
+                row["dev"] = json!(device);
+                rows_changed = true;
+            }
             continue;
         }
 
@@ -679,6 +651,14 @@ pub(super) fn merge_roster(root: &Path, found: &[Device]) -> Vec<Device> {
             }
             _ => resource.to_string(),
         };
+        // Its `Dev<id>`, from where it is now. Written back when the file
+        // still carries an old counter (`"dev": 0`) — the one-time migration —
+        // or the instrument moved to an address that names it differently.
+        let device = apkaudio_bench::dev_id::dev_id(&resource_now, &serial);
+        if row.get("dev").and_then(|v| v.as_str()) != Some(device.as_str()) {
+            row["dev"] = json!(device);
+            rows_changed = true;
+        }
 
         out.push(Device {
             dtype: dtype.replace(' ', "_"),
@@ -686,7 +666,7 @@ pub(super) fn merge_roster(root: &Path, found: &[Device]) -> Vec<Device> {
             resource: resource_now,
             serial: serial.clone(),
             write_topic: format!(
-                "APK.audio/System/Protocols/visa/Device/{}/{}/Dev{device}/Write",
+                "APK.audio/System/Protocols/visa/Device/{}/{}/{device}/Write",
                 dtype.replace(' ', "_"),
                 model.replace(' ', "_")
             ),
@@ -733,50 +713,13 @@ pub(super) fn merge_roster(root: &Path, found: &[Device]) -> Vec<Device> {
         if !serial.is_empty() {
             emitted.insert(serial.to_ascii_uppercase());
         }
-        let key = (d.dtype.clone(), d.model.clone());
-        let identity = identity_of(&serial, &d.resource);
-        let suggested = d
-            .write_topic
-            .rsplit('/')
-            .nth(1)
-            .and_then(|s| s.strip_prefix("Dev"))
-            .and_then(|s| s.parse::<u64>().ok())
-            .unwrap_or(0);
-        // THE SERIAL IS ASKED FIRST, and it is the only question that can hand
-        // back an index that is already taken. A box the record knows under one
-        // address answering at a second is not a new instrument, so it joins
-        // rather than allocates — one identity, one `Dev<n>`, one Write topic,
-        // with nobody typing a serial into two rows to make it so.
-        let joined = held.get(&(key.0.clone(), key.1.clone(), identity.clone())).copied();
-        let taken = claimed.entry(key.clone()).or_default();
-        // The scan's index if it is free, else the lowest that is. See the
-        // header: the sweep counts from zero per model and two sweeps collide.
-        let device = match joined {
-            Some(n) => {
-                println!("[instrument-gui] {} {} at {} is serial {serial}, already on the \
-                          bench as Dev{n} — filed as a second address for it, not a second box",
-                         d.dtype, d.model, d.resource);
-                n
-            }
-            None if taken.contains_key(&suggested) => {
-                let mut n = 0;
-                while taken.contains_key(&n) {
-                    n += 1;
-                }
-                println!("[instrument-gui] {} {} at {} arrived as Dev{suggested}, which \
-                          {} already holds — filed as Dev{n}",
-                         d.dtype, d.model, d.resource, taken[&suggested]);
-                n
-            }
-            None => suggested,
-        };
-        taken.insert(device, identity.clone());
-        held.entry((key.0, key.1, identity)).or_insert(device);
+        // Named for where it is — see `apkaudio_bench::dev_id`.
+        let device = apkaudio_bench::dev_id::dev_id(&d.resource, &serial);
 
         let mut placed = d.clone();
         placed.serial = serial.clone();
         placed.write_topic = format!(
-            "APK.audio/System/Protocols/visa/Device/{}/{}/Dev{device}/Write",
+            "APK.audio/System/Protocols/visa/Device/{}/{}/{device}/Write",
             d.dtype, d.model
         );
         out.push(placed);
