@@ -200,3 +200,7 @@ pub fn rebuild_from_stamps_into(root: &Path, into: &Path) -> Result<(usize, usiz
     }
     Ok((panels, built))
 }
+
+#[cfg(test)]
+#[path = "rebuild_tests.rs"]
+mod rebuild_tests;
