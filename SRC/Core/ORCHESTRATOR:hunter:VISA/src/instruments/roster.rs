@@ -796,3 +796,7 @@ pub(super) fn merge_roster(root: &Path, found: &[Device]) -> Vec<Device> {
 #[cfg(test)]
 #[path = "roster_merge_tests.rs"]
 mod roster_merge_tests;
+
+#[cfg(test)]
+#[path = "roster_dev_names_tests.rs"]
+mod roster_dev_names_tests;
