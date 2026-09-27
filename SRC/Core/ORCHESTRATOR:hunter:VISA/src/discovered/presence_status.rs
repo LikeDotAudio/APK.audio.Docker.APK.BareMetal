@@ -111,3 +111,7 @@ pub fn fold(collected: &mut Collected, state: &State) {
 pub fn unix_secs(iso: &str) -> Option<f64> {
     unix_ms_from_iso(iso).map(|ms| ms as f64 / 1000.0)
 }
+
+#[cfg(test)]
+#[path = "presence_status_tests.rs"]
+mod tests;

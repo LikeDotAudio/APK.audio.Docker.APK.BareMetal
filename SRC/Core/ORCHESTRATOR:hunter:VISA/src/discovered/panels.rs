@@ -243,3 +243,7 @@ pub fn write_panels(
     }
     Ok(written)
 }
+
+#[cfg(test)]
+#[path = "panels_tests.rs"]
+mod tests;

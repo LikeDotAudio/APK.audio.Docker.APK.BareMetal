@@ -55,22 +55,6 @@ pub use mirror::Mirror;
 pub(crate) use rows::family_of;
 pub use state::{Blocks, Collected, Fields, State};
 
-// The monolith test file still reaches its subjects through `use super::*`;
-// this names the ones it needs — the private ones, and the public ones nothing
-// outside the tests calls by this path — until PLAN-3344.01 moves each test
-// beside its subject and deletes this block.
-#[cfg(test)]
-use {
-    apkaudio_contracts::presence,
-    panels::write_panels,
-    rows::{row_state, rows_for, status::unix_now},
-    state::Agents,
-};
-
-#[cfg(test)]
-#[path = "../discovered_tests.rs"]
-mod tests;
-
 #[cfg(test)]
 #[path = "fixtures_tests.rs"]
 mod fixtures;
