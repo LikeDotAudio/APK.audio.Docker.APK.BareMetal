@@ -93,3 +93,7 @@ pub(super) const CONTROLLABLE_TOPIC: &str = "APK.audio/Gui/Controllable";
 /// one — `live_table_digests` is keyed by category, and no category can spell
 /// this.
 pub(super) const CONTROLLABLE_DIGEST_KEY: &str = "\u{0}Controllable";
+
+#[cfg(test)]
+#[path = "topics_tests.rs"]
+mod tests;

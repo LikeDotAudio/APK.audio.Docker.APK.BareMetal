@@ -133,3 +133,7 @@ pub fn rows_for(category: &str, blocks: &Blocks, scanning: bool) -> (Vec<String>
 
     ([preferred, rest].concat(), rows)
 }
+
+#[cfg(test)]
+#[path = "rows_tests.rs"]
+mod tests;

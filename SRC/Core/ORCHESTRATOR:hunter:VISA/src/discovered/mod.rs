@@ -65,17 +65,18 @@ use {
     panels::write_panels,
     pivots::{build_connection_map_rows, build_controllable_rows, build_hunter_rows},
     publishing::{device_states, watch_fingerprint},
-    rows::{collapse::collapse_by_identity, row_state, rows_for, status::unix_now, HIDDEN_COLUMNS},
+    rows::{row_state, rows_for, status::unix_now},
     snapshots::load_snapshots_from_disk,
     state::Agents,
     std::collections::BTreeMap,
     tabs::{group_for, top_level_tab},
-    topics::{
-        announces_a_rebuild, CLEAR_TOPIC, CONTROLLABLE_TOPIC, HUNTERS_DIGEST_KEY, HUNTERS_TOPIC,
-        LIVE_TABLE_PREFIX,
-    },
+    topics::{CONTROLLABLE_TOPIC, HUNTERS_TOPIC},
 };
 
 #[cfg(test)]
 #[path = "../discovered_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "fixtures_tests.rs"]
+mod fixtures;

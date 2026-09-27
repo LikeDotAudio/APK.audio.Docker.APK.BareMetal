@@ -137,3 +137,7 @@ pub(in crate::discovered) fn ingest_document(state: &mut State, proto: &str, top
         blocks.insert(block, fields);
     }
 }
+
+#[cfg(test)]
+#[path = "documents_tests.rs"]
+mod tests;

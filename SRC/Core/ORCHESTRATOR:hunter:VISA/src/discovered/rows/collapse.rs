@@ -86,3 +86,7 @@ pub(in crate::discovered) fn collapse_by_identity(rows: Vec<Fields>) -> Vec<Fiel
     }
     kept
 }
+
+#[cfg(test)]
+#[path = "collapse_tests.rs"]
+mod tests;

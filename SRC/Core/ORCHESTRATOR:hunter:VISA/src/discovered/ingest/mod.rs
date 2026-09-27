@@ -317,3 +317,7 @@ pub fn ingest(state: &mut State, topic: &str, payload: &str, retained: bool) {
             .insert("_topic_prefix".to_string(), prefix);
     }
 }
+
+#[cfg(test)]
+#[path = "ingest_tests.rs"]
+mod tests;

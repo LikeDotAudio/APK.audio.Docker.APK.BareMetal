@@ -148,3 +148,7 @@ pub(in crate::discovered) fn unix_now() -> f64 {
         .map(|d| d.as_secs_f64())
         .unwrap_or(0.0)
 }
+
+#[cfg(test)]
+#[path = "status_tests.rs"]
+mod tests;
