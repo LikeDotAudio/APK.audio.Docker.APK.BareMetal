@@ -254,6 +254,63 @@ class CensusLedger:
         except (sqlite3.Error, OSError):
             return []
 
+    def tmog_log(self, num_cols: int = 30, t_min_sec: float = 60.0, t_max_sec: float = 2592000.0) -> list:
+        """The TMOG LOG — logarithmic compression going backwards in time.
+        Credit: David Plummer (Dave's Garage / TaskMgr history scale concept).
+        Rightmost column = fine detail (last 60s); Leftmost column = 30 days ago.
+        """
+        if not self.ready:
+            return []
+        try:
+            now = time.time()
+            ratio = t_max_sec / t_min_sec
+            bounds = [0.0]
+            for k in range(1, num_cols + 1):
+                bounds.append(t_min_sec * (ratio ** ((k - 1) / (num_cols - 1))))
+
+            cols = []
+            with self._connect() as connection:
+                # Get max rate overall to compute height percentage
+                max_rate_row = connection.execute("SELECT MAX(rate_per_minute) FROM census_rate").fetchone()
+                peak_rate = float(max_rate_row[0]) if max_rate_row and max_rate_row[0] else 1.0
+
+                for k in range(num_cols):
+                    inv = num_cols - 1 - k
+                    t_newer = now - bounds[inv]
+                    t_older = now - bounds[inv + 1]
+                    row = connection.execute(
+                        "SELECT AVG(rate_per_minute), MAX(rate_per_minute), COUNT(*) "
+                        "FROM census_rate WHERE at >= ? AND at < ?",
+                        (t_older, t_newer)).fetchone()
+                    avg_rate = float(row[0]) if row and row[0] is not None else 0.0
+                    max_rate = float(row[1]) if row and row[1] is not None else 0.0
+                    count = int(row[2]) if row and row[2] else 0
+                    sec_span = bounds[inv + 1] - bounds[inv]
+
+                    # Format human readable label
+                    sec = bounds[inv + 1]
+                    if sec < 60:
+                        label = "%ds" % int(sec)
+                    elif sec < 3600:
+                        label = "%dm" % int(sec / 60)
+                    elif sec < 86400:
+                        label = "%dh" % int(sec / 3600)
+                    else:
+                        label = "%dd" % int(sec / 86400)
+
+                    pct = min(100.0, max(0.0, (avg_rate / peak_rate) * 100.0)) if peak_rate > 0 else 0.0
+                    cols.append({
+                        "label": label,
+                        "avg_rate": round(avg_rate, 1),
+                        "max_rate": round(max_rate, 1),
+                        "count": count,
+                        "span_sec": round(sec_span, 1),
+                        "pct": round(pct, 1),
+                    })
+            return cols
+        except (sqlite3.Error, OSError):
+            return []
+
     def report(self) -> dict:
         """What the ledger is, for the `sources` block of the document."""
         document = {"path": self.path, "ready": self.ready, "writes": self.writes,

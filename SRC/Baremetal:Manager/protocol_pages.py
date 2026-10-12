@@ -87,6 +87,20 @@ overflow:hidden}
 .rise i{display:block;height:100%;background:var(--accent)}
 .flip td:first-child{color:var(--dim);white-space:nowrap;width:190px}
 .gone{color:var(--dim);font-size:12px}
+
+/* TMOG LOG: Logarithmic scale history graph (Dave Plummer TaskMgr tribute) */
+.tmog-block{position:relative;background:#141420;border:1px solid #2d2d48;border-radius:6px;padding:16px 18px;margin-bottom:16px}
+.tmog-header{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:12px}
+.tmog-title{font-size:14px;color:var(--accent);text-transform:uppercase;letter-spacing:1px;font-weight:bold}
+.tmog-credit{font-size:11px;color:var(--dim);letter-spacing:0.5px}
+.tmog-credit b{color:#f4c24c;font-weight:normal}
+.tmog-chart{display:flex;align-items:flex-end;gap:3px;height:110px;padding:8px 0 4px;border-bottom:1px solid #2d2d48;background:rgba(0,0,0,0.2);border-radius:4px}
+.tmog-col{flex:1;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;height:100%;position:relative;cursor:pointer}
+.tmog-col:hover .tmog-bar{background:#00ffff;box-shadow:0 0 8px rgba(0,229,255,0.7)}
+.tmog-bar{width:100%;border-radius:2px 2px 0 0;background:#00e5ff;min-height:2px;transition:height 0.2s ease}
+.tmog-bar.zero{background:#2a2a40;min-height:2px}
+.tmog-labels{display:flex;justify-content:space-between;gap:3px;margin-top:6px;color:var(--dim);font-size:10px}
+.tmog-scale-hint{display:flex;justify-content:space-between;font-size:10px;color:var(--dim);margin-top:8px;padding-top:4px;border-top:1px dashed #242438}
 """
 
 
@@ -252,6 +266,51 @@ def dough_block(document) -> str:
             ledger_line(document)))
 
 
+def tmog_block(document) -> str:
+    """THE TMOG LOG — Logarithmic scale going backwards in time.
+    Credit: David Plummer (Dave's Garage / Windows TaskMgr).
+    Fine resolution on the right (Now / last 60 seconds),
+    logarithmically compressed back to 30 days ago on the left.
+    """
+    cols = document.get("tmog_log") or []
+    if not cols:
+        return ""
+
+    bars = []
+    labels = []
+    step = max(1, len(cols) // 6)
+    for idx, col in enumerate(cols):
+        pct = col.get("pct", 0.0)
+        avg = col.get("avg_rate", 0.0)
+        cnt = col.get("count", 0)
+        lbl = col.get("label", "")
+        title = f"{lbl} ago: {avg} msg/min ({cnt} samples, span ~{col.get('span_sec',0)}s)"
+        bar_cls = "tmog-bar" if pct > 0 else "tmog-bar zero"
+        height_style = f"height: {max(2.0, pct)}%;"
+        bars.append(f'<div class="tmog-col" title="{esc(title)}"><div class="{bar_cls}" style="{height_style}"></div></div>')
+
+        # Show selected labels across the bottom
+        if idx == 0 or idx == len(cols) - 1 or idx % step == 0:
+            labels.append(f'<span>{esc(lbl)}</span>')
+        else:
+            labels.append('<span></span>')
+
+    return (
+        '<section class="tmog-block">'
+        '<div class="tmog-header">'
+        '<div class="tmog-title">📊 TMOG LOG &nbsp;·&nbsp; Activity History (Log Scale)</div>'
+        '<div class="tmog-credit">credit: <b>David Plummer</b> (Dave&#39;s Garage / TaskMgr)</div>'
+        '</div>'
+        f'<div class="tmog-chart">{"".join(bars)}</div>'
+        f'<div class="tmog-labels">{"".join(labels)}</div>'
+        '<div class="tmog-scale-hint">'
+        '<span>&larr; Log-compressed history (30 days ago)</span>'
+        '<span>Fine detail (Last minute &rarr; Now)</span>'
+        '</div>'
+        '</section>'
+    )
+
+
 def ledger_line(document) -> str:
     """Where the memory is written, and whether it is being written.
 
@@ -348,6 +407,7 @@ def index(document, prefix: str = "/protocols") -> str:
     ]
 
     body.append(dough_block(document))
+    body.append(tmog_block(document))
 
     disagreements = document.get("disagreements", [])
     body.append(
