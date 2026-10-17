@@ -73,10 +73,9 @@ STACK_PLANES = ("plugin", "lib")
 
 
 def _is_module_stack(name: str) -> bool:
-    """`APK:plugin:DANTE` / `APK:lib:MQTT` — a stack whose `SRC/` may hold a module."""
-    parts = name.split(":", 2)
-    return (len(parts) == 3 and parts[0] == "APK"
-            and parts[1].lower() in STACK_PLANES and bool(parts[2]))
+    """`PLUGIN.DANTE` / `LIB.MQTT` (or the older `APK:plugin:DANTE`) — a stack whose `SRC/` may hold a module."""
+    plane, _, token = name.removeprefix("APK:").replace(":", ".").partition(".")
+    return plane.lower() in STACK_PLANES and bool(token)
 
 
 def _pod_directory():
@@ -85,7 +84,7 @@ def _pod_directory():
         names = os.listdir(candidate)
     except OSError:
         return None
-    if os.path.basename(candidate).startswith("POD:") or any(_is_module_stack(name) for name in names) or ("APK:BareMetal" in names):
+    if os.path.basename(candidate).startswith(("POD.", "POD:")) or any(_is_module_stack(name) for name in names) or ("APK:BareMetal" in names):
         return candidate
     return None
 
@@ -158,10 +157,10 @@ KOMAND_WORKSPACE = _first_directory("PLUGINS/APK:audio:komand", "APK:audio:koman
 
 # The bus-to-SQLite agent's tree. Both spellings, newest first — and then the
 # checkout's, which is not in this pod at all: the image stages
-# `APK:PODS/POD:databus/DATABUS:agent:MQTT` as `/app/BareMetal/Storage:MQTT`.
+# `APK:PODS/POD.databus/DATABUS.agent.MQTT` as `/app/BareMetal/Storage:MQTT`.
 MQTT_DIRECTORY = _first_directory(
     "Storage:MQTT", "MQTT Data base",
-    *([os.path.join(os.path.dirname(POD_DIRECTORY), "POD:databus", "DATABUS:agent:MQTT")]
+    *([os.path.join(os.path.dirname(POD_DIRECTORY), "POD.databus", "DATABUS.agent.MQTT")]
       if POD_DIRECTORY else []))
 
 # The instrument catalogue. Both spellings, newest first.
@@ -173,26 +172,29 @@ MQTT_DIRECTORY = _first_directory(
 # was not there. Declared down here because the helper has to exist first.
 #
 # The checkout's spelling is `INSTRUMENTS`, a stack in the pod beside
-# `BareMetal/` (PODS/POD:THICK/INSTRUMENTS); the image's is still
+# `BareMetal/` (PODS/POD.THICK/INSTRUMENTS); the image's is still
 # `Instruments:VISA`. The older data-stack spellings are kept.
 INSTRUMENTS_DIRECTORY = _first_directory(
     "INSTRUMENTS", "APK:INSTRUMENTS", "Instruments:VISA", "APK:data:INSTRUMENTS/SRC",
     "Vendors/Visa Instruments")
 
-# A bench family's FOLDER is `INSTRUMENT:<Family>`; its NAME is `<Family>`, and
+# A bench family's FOLDER is `INSTRUMENT.<Family>`; its NAME is `<Family>`, and
 # the name is what everything else (type, topic, manifest key) uses.
-FAMILY_PREFIX = "INSTRUMENT:"
+FAMILY_PREFIX = "INSTRUMENT."
+# The spelling before the 2026-10 dot rename, still read so an old tree resolves.
+LEGACY_FAMILY_PREFIX = "INSTRUMENT:"
 
 
 def family_name(directory_name):
-    """`INSTRUMENT:DMM` -> `DMM`; a bare folder name comes back unchanged."""
-    if directory_name.startswith(FAMILY_PREFIX):
-        return directory_name[len(FAMILY_PREFIX):]
+    """`INSTRUMENT.DMM` -> `DMM`; a bare folder name comes back unchanged."""
+    for prefix in (FAMILY_PREFIX, LEGACY_FAMILY_PREFIX):
+        if directory_name.startswith(prefix):
+            return directory_name[len(prefix):]
     return directory_name
 
 
 def family_directory(family, library=None):
-    """`<library>/INSTRUMENT:<family>` if it exists, else `<library>/<family>`."""
+    """`<library>/INSTRUMENT.<family>` if it exists, else `<library>/<family>`."""
     library = library or INSTRUMENTS_DIRECTORY
     prefixed = os.path.join(library, FAMILY_PREFIX + family)
     return prefixed if os.path.isdir(prefixed) else os.path.join(library, family)

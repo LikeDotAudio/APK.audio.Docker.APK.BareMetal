@@ -32,7 +32,7 @@ pub(crate) fn is_checkout(root: &Path) -> bool {
 /// their stamps, `.presented-panels.json` — or `None` for nowhere.
 ///
 /// A CHECKOUT'S FRAME TREE IS THE THIN CLIENT'S SOURCE. `frontend_root` on a
-/// checkout is `PODS/POD:THIN/web:Frontend-Assets/SRC/FrontEnd`, a committed
+/// checkout is `PODS/POD.THIN/WEB.Frontend-Assets/SRC/FrontEnd`, a committed
 /// tree, and a 12-second local run rewrote 27 tracked `0_discovered` tables and
 /// stamped 165 files under `1_Instruments/left_100` and `7_Device_Consoles`
 /// there — which the next `npm run manifests` then baked into

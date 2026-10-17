@@ -10,7 +10,7 @@ use crate::discovered::topics::CONTROLLABLE_TOPIC;
 /// reason `HUNTERS_FRAME` is: a folder rename becomes a build error here rather
 /// than a panic on somebody's full run.
 const CONTROLLABLE_FRAME: &str = include_str!(
-    "../../../../../../../POD:THIN/web:Frontend-Assets/SRC/FrontEnd/Gui_Frames/5_Protocols/65_Controllable/controllable.json"
+    "../../../../../../../POD.THIN/WEB.Frontend-Assets/SRC/FrontEnd/Gui_Frames/5_Protocols/65_Controllable/controllable.json"
 );
 
 /// The same four-way tie the hunters table has, for the same reason.

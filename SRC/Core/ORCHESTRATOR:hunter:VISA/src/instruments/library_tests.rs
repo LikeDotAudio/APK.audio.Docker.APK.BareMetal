@@ -186,18 +186,18 @@ fn a_crate_buried_past_the_depth_bound_is_reported_rather_than_going_dark() {
     let _ = std::fs::remove_dir_all(&temporary);
 }
 
-/// The bench family's folder is `INSTRUMENT:<Family>` and its panel is in
+/// The bench family's folder is `INSTRUMENT.<Family>` and its panel is in
 /// `gui/`; the NAME the template is asked for stays bare. A bare folder (a
 /// pre-prefix tree, or a crate root's `gui/dante/`) still resolves.
 #[test]
 fn a_family_folder_is_prefixed_and_its_name_is_not() {
     let temporary = std::env::temp_dir().join(format!("oa-family-dir-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&temporary);
-    let prefixed = temporary.join("INSTRUMENT:DMM").join("gui");
+    let prefixed = temporary.join("INSTRUMENT.DMM").join("gui");
     std::fs::create_dir_all(&prefixed).unwrap();
     std::fs::create_dir_all(temporary.join("dante")).unwrap();
 
-    assert_eq!(family_directory(&temporary, "DMM"), temporary.join("INSTRUMENT:DMM"));
+    assert_eq!(family_directory(&temporary, "DMM"), temporary.join("INSTRUMENT.DMM"));
     assert_eq!(family_directory(&temporary, "dante"), temporary.join("dante"));
     assert_eq!(family_directory(&temporary, "Nothing"), temporary.join("Nothing"));
 
@@ -206,6 +206,6 @@ fn a_family_folder_is_prefixed_and_its_name_is_not() {
     let root = repository_root();
     let dmm = template(&root, "DMM", "");
     assert!(dmm.is_file(), "no DMM panel at {}", dmm.display());
-    assert!(dmm.ends_with("INSTRUMENT:DMM/gui/DMM.json"), "{}", dmm.display());
+    assert!(dmm.ends_with("INSTRUMENT.DMM/gui/DMM.json"), "{}", dmm.display());
     let _ = std::fs::remove_dir_all(&temporary);
 }

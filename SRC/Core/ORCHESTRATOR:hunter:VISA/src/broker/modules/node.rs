@@ -54,8 +54,8 @@ pub fn node_directory(root: &Path) -> PathBuf {
         root.join("APK_BareMetal"),
         // A source checkout: `<root>/APK:PODS/APK:BareMetal/SRC`. The
         // `CONTAINER_SPLIT` candidates below are the image's staged layout.
-        // Today's checkout: `<root>/PODS/POD:THICK/BareMetal/SRC`.
-        root.join(crate::CHECKOUT_SPLIT).join(crate::NODE_POD).join("BareMetal").join(crate::STACK_SOURCE),
+        // Today's checkout: `<root>/PODS/POD.THICK/NODE.BareMetal/SRC`.
+        root.join(crate::CHECKOUT_SPLIT).join(crate::NODE_POD).join("NODE.BareMetal").join(crate::STACK_SOURCE),
         root.join(crate::LEGACY_CHECKOUT_SPLIT).join("APK:BareMetal").join(crate::STACK_SOURCE),
         // The same node one pod down, where a checkout keeps it since every
         // stack became its own repository: `<root>/APK:PODS/POD:APK_THICK/APK:BareMetal/SRC`.

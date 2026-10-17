@@ -22,10 +22,10 @@ if-addrs = "0.15"
 # services/bridges.rs for binaries in those crates (apk-osc, apk-midi,
 # apk-aes70), each its own container. AES70 is a dev-dependency below for the
 # one test in mqtt.rs that still reads its compiled-in topic.
-# NO apkaudio-visa SINCE PLAN-3316.01 step 6.6: the VISA agent is PLUGIN:VISA's
+# NO apkaudio-visa SINCE PLAN-3316.01 step 6.6: the VISA agent is PLUGIN.VISA's
 # own container (`apk-visa`). What the panel builder still reads of the bench —
-# the device document, the declared sheets, the trigger rule — is lib:BENCH.
-apkaudio-bench = { path = "../../../../LIBRARY/lib:BENCH/SRC" }
+# the device document, the declared sheets, the trigger rule — is LIB.BENCH.
+apkaudio-bench = { path = "../../../../LIBRARY/LIB.BENCH/SRC" }
 # NO apkaudio-sql, -ember, -maclookup, -mqtt, -ncp, -smpte2138 OR -snmp SINCE
 # PLAN-3316.01 (owner decision (c), 2026-09-27): they were linked for ONE
 # reason, `self_test::REGISTRY`, and that table and its listener are gone. Only
@@ -34,7 +34,7 @@ apkaudio-bench = { path = "../../../../LIBRARY/lib:BENCH/SRC" }
 # test is its own crate's `cargo test`.
 # Presence (PLAN-3318.01): the VISA scan reports its instruments through the
 # same status tracker every discovery plugin uses.
-apk-plugin-runner = { path = "../../../../discovery/SRC/RUNNER" }
+apk-plugin-runner = { path = "../../../../DISCOVERY.Engine/SRC/RUNNER" }
 clap = { version = "4.5", features = ["derive", "env"] }
 # set-header: index.html must be revalidated, or the ?v= widget
 # cache-busting in it can never be seen. See the layer in main.rs.
@@ -56,7 +56,7 @@ regex = "1.10"
 
 [dev-dependencies]
 # mqtt.rs::the_aes70_bridge_publishes_where_the_retained_config_says_it_does.
-apkaudio-aes70 = { path = "../../../../plugin/PLUGIN:AES70/SRC" }
+apkaudio-aes70 = { path = "../../../../PLUGINS/PLUGIN.AES70/SRC" }
 
 [build-dependencies]
 cc = "1.0"

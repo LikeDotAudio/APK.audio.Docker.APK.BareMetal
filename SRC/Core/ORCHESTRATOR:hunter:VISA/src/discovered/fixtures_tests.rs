@@ -16,7 +16,7 @@ pub(in crate::discovered) fn fields(pairs: &[(&str, &str)]) -> Fields {
 /// would keep. This one table is held to it anyway, because a stale inline here
 /// is what the panel shows for the second before the retained value lands.
 pub(in crate::discovered) const PROTOCOLS_TREE: &str =
-    include_str!("../../../../../../../POD:THIN/OS/system/trees/Protocols.json");
+    include_str!("../../../../../../../POD.THIN/OS/system/trees/Protocols.json");
 
 /// The `content` the frame tree inlined for one frame, found by the path it
 /// filed it under rather than by position — the tree is regenerated from a walk

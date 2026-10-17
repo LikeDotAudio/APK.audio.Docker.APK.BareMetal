@@ -15,9 +15,9 @@
 pub(crate) const PLUGIN_POD: &str = "POD:APK";
 
 /// Folders inside a pod that GROUP stacks rather than being one: today's
-/// `PODS/POD:THICK/plugin/PLUGIN:DANTE/SRC` and `PODS/POD:THICK/LIBRARY/lib:MQTT/SRC`.
-/// Closed, like `STACK_PLANES`: the pod also holds `audio:komand` and
-/// `clock:Heartbeat`, whose names read as `<Kind>:<token>` and which carry a
+/// `PODS/POD.THICK/PLUGINS/PLUGIN.DANTE/SRC` and `PODS/POD.THICK/LIBRARY/LIB.MQTT/SRC`.
+/// Closed, like `STACK_PLANES`: the pod also holds `AUDIO.komand` and
+/// `CLOCK.Heartbeat`, whose names read as `<Kind>:<token>` and which carry a
 /// `config.ini`, and neither is a module.
 pub(in crate::broker) const POD_GROUPS: [&str; 2] = ["plugin", "LIBRARY"];
 

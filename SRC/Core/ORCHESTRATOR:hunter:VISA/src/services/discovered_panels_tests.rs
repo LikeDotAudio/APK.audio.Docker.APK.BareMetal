@@ -24,7 +24,7 @@ fn fixture(name: &str, dirs: &[&str]) -> PathBuf {
 #[test]
 fn a_checkout_writes_no_panel_files() {
     let root = fixture("checkout", &[
-        "PODS/POD:THIN/web:Frontend-Assets/SRC/FrontEnd/Gui_Frames",
+        "PODS/POD.THIN/WEB.Frontend-Assets/SRC/FrontEnd/Gui_Frames",
     ]);
     assert!(is_checkout(&root));
     assert_eq!(panel_output(&root, None), None);

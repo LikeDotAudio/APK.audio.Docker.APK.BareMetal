@@ -179,7 +179,7 @@ fn adding_a_strip_is_a_json_edit_and_not_rust() {
 /// `Core` has a path dependency on it — and this module is `#[cfg(test)]`, so
 /// a release compile never resolves this path.
 const OA_EQ_JS: &str = include_str!(
-    "../../../../../../../POD:THIN/Softapps/AUDIO/AUDIO.Sampler/libControl/Effects/Equalizer/oaEq.js"
+    "../../../../../../../POD.THIN/Softapps/AUDIO/AUDIO.Sampler/libControl/Effects/Equalizer/oaEq.js"
 );
 
 #[test]

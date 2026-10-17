@@ -25,10 +25,10 @@ from pathlib import Path
 
 import importer_logging
 
-# The importers are DATATYPE Softapps, at PODS/POD:THIN/Softapps/DATATYPE/. This
-# read through `POD:THICK/APK:web:Frontend-Assets/SRC/APK:Softapps`, a folder that
+# The importers are DATATYPE Softapps, at PODS/POD.THIN/Softapps/DATATYPE/. This
+# read through `POD.THICK/APK:web:Frontend-Assets/SRC/APK:Softapps`, a folder that
 # only ever held AUDIO.Sampler and is gone (PLAN-3374.01).
-SOFTAPPS_DIR = Path(__file__).resolve().parents[5] / "POD:THIN" / "Softapps" / "DATATYPE"
+SOFTAPPS_DIR = Path(__file__).resolve().parents[5] / "POD.THIN" / "Softapps" / "DATATYPE"
 
 def load_entry(rel_path):
     file_path = SOFTAPPS_DIR / rel_path

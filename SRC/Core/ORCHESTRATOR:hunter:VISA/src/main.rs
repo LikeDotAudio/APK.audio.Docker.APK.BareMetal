@@ -19,7 +19,7 @@
 //! Discovered mirror and its rebuilds; `services::data_migration` the importers'
 //! inbox; `services::bridges` starts the SPOG translator. Every plugin this
 //! process used to run is a container since PLAN-3316.01 — the OSC, MIDI and
-//! AES70 pumps, every hunter, and last the VISA agent (`PLUGIN:VISA`,
+//! AES70 pumps, every hunter, and last the VISA agent (`PLUGIN.VISA`,
 //! `apk-visa`), whose scan-state announcements are the panel builder's cue. Each
 //! boundary was derived from the compiler rather than drawn by eye
 //! (PLAN-45.02, PLAN-19.05).
@@ -82,7 +82,7 @@ use axum::http::Method;
 pub(crate) const CONTAINER_SPLIT: &str = "APK:DOCKERS";
 
 /// The same split on a source checkout: every stack is reached through
-/// `<root>/PODS/` — `PODS/POD:THICK/BareMetal`, `PODS/POD:THIN/web:Frontend-Assets`.
+/// `<root>/PODS/` — `PODS/POD.THICK/NODE.BareMetal`, `PODS/POD.THIN/WEB.Frontend-Assets`.
 /// It was `APK:PODS` until the pods dropped the repository prefix, and every
 /// test that reads the real tree then failed at once (15 of them, 2026-09-25).
 pub(crate) const CHECKOUT_SPLIT: &str = "PODS";
@@ -95,7 +95,7 @@ pub(crate) const LEGACY_CHECKOUT_SPLIT: &str = "APK:PODS";
 pub(crate) const SPLITS: [&str; 3] = [CHECKOUT_SPLIT, LEGACY_CHECKOUT_SPLIT, CONTAINER_SPLIT];
 
 /// The pod the node and its plugins live in on a checkout.
-pub(crate) const NODE_POD: &str = "POD:THICK";
+pub(crate) const NODE_POD: &str = "POD.THICK";
 
 /// And the half of a stack that holds its sources. Every stack was cut into
 /// `SRC/` and `Docker/` on 2026-09-10; this is the half every tree below lives
@@ -104,7 +104,7 @@ pub(crate) const STACK_SOURCE: &str = "SRC";
 
 /// The trees that say a candidate is the repository: the front end this process
 /// serves, not a folder this crate happens to sit inside. `FrontEnd/` since the
-/// prefix went (`PODS/POD:THIN/web:Frontend-Assets/SRC/FrontEnd`), and in the
+/// prefix went (`PODS/POD.THIN/WEB.Frontend-Assets/SRC/FrontEnd`), and in the
 /// image; `APK:FrontEnd/` for a tree or fixture that still spells it.
 const REPOSITORY_MARKERS: [&str; 2] = ["FrontEnd/Gui_Frames", "APK:FrontEnd/Gui_Frames"];
 
@@ -146,7 +146,7 @@ pub(crate) fn tree_in_root(root: &Path, tree: &str) -> Option<PathBuf> {
         // tried after every first-level stack, so a layout that still files a
         // stack directly under the split answers exactly as it did.
         for pod in found.iter().filter(|path| {
-            path.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with("POD:"))
+            path.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with("POD.") || n.starts_with("POD:"))
         }) {
             // THE POD IS A PLACE A STACK IS, SO IT IS TRIED AS A PARENT TOO: a
             // tree that is itself a stack — `BareMetal`, `OS`, `INSTRUMENTS` —
@@ -262,8 +262,8 @@ pub fn repository_root() -> PathBuf {
 /// silently stopped following discovery after the rename.
 ///
 /// FOUND BY ITS `Gui_Frames`, NOT BY ITS NAME. The prefix went again
-/// (`web:Frontend-Assets/SRC/FrontEnd`), and an empty `APK:FrontEnd/` folder
-/// survives in `PODS/POD:THICK/APK:web:Frontend-Assets/` — a name-first search
+/// (`WEB.Frontend-Assets/SRC/FrontEnd`), and an empty `APK:FrontEnd/` folder
+/// survives in `PODS/POD.THICK/APK:web:Frontend-Assets/` — a name-first search
 /// served that empty folder. A front end is the folder that holds the frames.
 pub fn frontend_root(root: &Path) -> PathBuf {
     REPOSITORY_MARKERS
@@ -292,7 +292,7 @@ pub fn frontend_root(root: &Path) -> PathBuf {
 /// tab that is simply empty.
 pub fn library_root(root: &Path) -> PathBuf {
     [
-        // Its own stack in the node's pod: `PODS/POD:THICK/INSTRUMENTS`.
+        // Its own stack in the node's pod: `PODS/POD.THICK/INSTRUMENTS`.
         "INSTRUMENTS",
         // Its own repository under POD:APK_THICK
         "APK:PODS/POD:APK_THICK/APK:INSTRUMENTS",
@@ -319,11 +319,11 @@ pub fn library_root(root: &Path) -> PathBuf {
 /// no `gui/` any more and walking it found no family at all. The pod is tried
 /// first; the node spellings stay behind it for a staged fixture or an image.
 ///
-/// `POD:THICK/plugin` on today's checkout: the plugins are grouped one level
-/// down in their pod (`PODS/POD:THICK/plugin/PLUGIN:DANTE/SRC/gui`), and it is
+/// `POD.THICK/PLUGINS` on today's checkout: the plugins are grouped one level
+/// down in their pod (`PODS/POD.THICK/PLUGINS/PLUGIN.DANTE/SRC/gui`), and it is
 /// the only group there that carries a `gui/`.
 pub fn baremetal_root(root: &Path) -> PathBuf {
-    ["POD:THICK/plugin", "POD:APK", "APK:PODS/APK:BareMetal/SRC", "APK:BareMetal"]
+    ["POD.THICK/PLUGINS", "POD:APK", "APK:PODS/APK:BareMetal/SRC", "APK:BareMetal"]
         .into_iter()
         .find_map(|name| tree_in_root(root, name))
         .unwrap_or_else(|| root.join("APK:BareMetal"))
@@ -461,7 +461,7 @@ async fn main() {
 
     // Discovered-device panels and live tables: one mirror, its watcher, and a
     // rebuild on every live VISA scan-state announcement -- see
-    // services::discovered_panels. NO VISA SCAN HERE: it is PLUGIN:VISA's
+    // services::discovered_panels. NO VISA SCAN HERE: it is PLUGIN.VISA's
     // container (`apk-visa`) since PLAN-3316.01 step 6.6, and talks to the panel
     // builder over the bus only.
     //

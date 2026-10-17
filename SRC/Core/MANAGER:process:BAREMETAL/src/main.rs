@@ -170,7 +170,7 @@ impl NodePaths {
         // `/app/BareMetal/Storage:MQTT`.
         let mut mqtt_directory = first_existing_dir(&root, &["PLUGINS/Storage:MQTT", "Storage:MQTT", "MQTT Data base"]);
         if let Some(databus) = resolve_pod_root(&root)
-            .and_then(|pod| pod.parent().map(|pods| pods.join("POD:databus").join("DATABUS:agent:MQTT")))
+            .and_then(|pod| pod.parent().map(|pods| pods.join("POD.databus").join("DATABUS.agent.MQTT")))
             .filter(|agent| agent.is_dir() && !mqtt_directory.is_dir())
         {
             mqtt_directory = databus;

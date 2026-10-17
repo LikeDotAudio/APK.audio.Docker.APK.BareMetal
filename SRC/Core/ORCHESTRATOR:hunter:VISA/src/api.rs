@@ -429,7 +429,7 @@ pub fn build_grabbag(root: &Path) -> Value {
     // back to `components: []`. Current name first.
     //
     // AND A THIRD PLACE: the Softapps are grouped by purpose now and the tree
-    // lost its prefix — `PODS/POD:THIN/Softapps/MANAGEMENT_AND_UTILITIES/…`.
+    // lost its prefix — `PODS/POD.THIN/Softapps/MANAGEMENT_AND_UTILITIES/…`.
     let oag_root = [
         "Softapps/MANAGEMENT_AND_UTILITIES/PROTOTYPE.PythonAudioConsoleElements/oaGuiElements",
         "APK:Softapps/PROTOTYPE.PythonAudioConsoleElements/oaGuiElements",
@@ -485,7 +485,7 @@ pub fn build_grabbag(root: &Path) -> Value {
 /// `Gui_Frames` change (PLAN-3364.01). What keeps that from being forgotten is
 /// `--write-api-snapshot --check` (`check_static_snapshots` below), which
 /// writes nothing and exits 1 when either file is stale, and
-/// `PODS/POD:THIN/web:Frontend-Assets/.apk.scripts/check_api_snapshot.py`,
+/// `PODS/POD.THIN/WEB.Frontend-Assets/.apk.scripts/check_api_snapshot.py`,
 /// which builds this binary and runs it that way (`--write` to regenerate).
 /// Neither is wired to a commit hook, deliberately: a 2.5 MB file regenerated
 /// on every commit is a diff nobody asked for (LOOSE-api-snapshot).

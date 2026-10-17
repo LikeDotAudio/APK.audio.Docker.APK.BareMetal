@@ -15,8 +15,8 @@ plugin runner writes: `{device prefix}/presence_topic` = the Discovery topic.
 
 Must not: name a device, a make or a model. The field names below are the
 wire's, not a device list. Twin of
-`PROTOCOL:discovery:NMOS/SRC/bridge/src/discovered.rs` and
-`PLUGIN:NETBOX/SRC/apkaudio-netbox/src/discovered.rs`; when they change, this
+`PROTOCOL.discovery.NMOS/SRC/bridge/src/discovered.rs` and
+`PLUGIN.NETBOX/SRC/apkaudio-netbox/src/discovered.rs`; when they change, this
 changes with them.
 
 Non-obvious constraints:

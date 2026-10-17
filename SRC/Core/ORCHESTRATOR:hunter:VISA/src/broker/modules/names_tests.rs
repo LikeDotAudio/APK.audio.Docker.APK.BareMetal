@@ -48,7 +48,7 @@ fn a_stack_name_yields_the_token_after_its_plane() {
     assert_eq!(protocol_token("APK:web:Frontend-Assets"), None);
     assert_eq!(protocol_token("APK:plugin:"), None);
     // Without the prefix, as today's stacks are named.
-    assert_eq!(protocol_token("PLUGIN:DANTE"), Some("DANTE"));
-    assert_eq!(protocol_token("lib:MQTT"), Some("MQTT"));
+    assert_eq!(protocol_token("PLUGIN.DANTE"), Some("DANTE"));
+    assert_eq!(protocol_token("LIB.MQTT"), Some("MQTT"));
     assert_eq!(protocol_token("plugins:Build"), None);
 }

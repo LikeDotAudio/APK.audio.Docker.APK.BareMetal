@@ -106,8 +106,8 @@ if REPO_ROOT is None:                                     # pragma: no cover
     sys.exit("check-schema-union: no APK:PODS/ above " + HERE
              + " — this is not a checkout of this repository.")
 
-APPLY_SCHEMA = "APK:PODS/POD:database/DATABASE:server:SQL/SRC/api/bin/apply-schema.php"
-DOCKERFILE = "APK:PODS/POD:database/DATABASE:server:SQL/Docker/Dockerfile.php"
+APPLY_SCHEMA = "APK:PODS/POD.database/DATABASE.server.SQL/SRC/api/bin/apply-schema.php"
+DOCKERFILE = "APK:PODS/POD.database/DATABASE.server.SQL/Docker/Dockerfile.php"
 
 DOCKERS = "APK:PODS"
 
@@ -153,7 +153,7 @@ SOURCE_ROOTS = {
     "storage-php:local": {
         "name": "APK PHP tier (Web_Front/public/api + SQL database/SRC/api)",
         "roots": (DOCKERS + "/POD:APK_THIN/APK:web:Frontend-Assets/SRC/APK:Softapps/SCAN/Web_Front/public/api",
-                  DOCKERS + "/POD:database/DATABASE:server:SQL/SRC/api"),
+                  DOCKERS + "/POD.database/DATABASE.server.SQL/SRC/api"),
         "suffix": ".php",
         "lang": "php",
     },

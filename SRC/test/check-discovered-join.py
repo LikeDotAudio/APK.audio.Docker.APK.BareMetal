@@ -7,7 +7,7 @@ and for `Manager.py discover`, which now reads identity through it.
 The bus below is a slice of this bench's retained tree, captured 2026-09-27.
 
 Run directly:
-    python3 "PODS/POD:THICK/BareMetal/SRC/test/check-discovered-join.py"
+    python3 "PODS/POD.THICK/NODE.BareMetal/SRC/test/check-discovered-join.py"
 """
 
 import argparse

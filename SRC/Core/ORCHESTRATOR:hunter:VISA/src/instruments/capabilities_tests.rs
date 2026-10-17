@@ -92,9 +92,9 @@ fn an_instrument_that_never_answers_is_declared_rather_than_discovered() {
     // through the model's OWN vocabulary, so the address lives in the sheet
     // and the words live in the KOMAND table.
     let temporary = std::env::temp_dir().join(format!("oa-declared-{}", std::process::id()));
-    // The library's own layout: the family folder is `INSTRUMENT:Router`, and
+    // The library's own layout: the family folder is `INSTRUMENT.Router`, and
     // the type the sheet declares is still the bare `Router`.
-    let directory = temporary.join("Instruments").join("INSTRUMENT:Router").join("3235");
+    let directory = temporary.join("Instruments").join("INSTRUMENT.Router").join("3235");
     std::fs::create_dir_all(&directory).unwrap();
     std::fs::write(directory.join("3235.gui"), r#"{
         "model": "3235", "type": "Router", "manufacturer": "HP",

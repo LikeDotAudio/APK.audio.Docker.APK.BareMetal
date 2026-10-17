@@ -84,14 +84,14 @@ pub fn module_dirs(root: &Path) -> Vec<PathBuf> {
 
         let (modules, groups): (Vec<PathBuf>, Vec<PathBuf>) =
             children.into_iter().partition(|path| is_module(path));
-        // IN A POD, ONLY A STACK IS A MODULE. `PODS/POD:THICK/audio:komand` has a
+        // IN A POD, ONLY A STACK IS A MODULE. `PODS/POD.THICK/AUDIO.komand` has a
         // `config.ini` beside it and a name `protocol_token` reads as the kind
         // `Audio` — it is the definition plane, which the old `APK:audio:komand`
         // spelling kept out by its prefix alone.
         let pod_level = directory
             .file_name()
             .and_then(|n| n.to_str())
-            .is_some_and(|n| n.starts_with("POD:"));
+            .is_some_and(|n| n.starts_with("POD.") || n.starts_with("POD:"));
         out.extend(modules.into_iter().filter(|path| {
             !pod_level || module_name(path).and_then(stack_token).is_some()
         }));
@@ -107,7 +107,7 @@ pub fn module_dirs(root: &Path) -> Vec<PathBuf> {
         let in_pod = directory
             .file_name()
             .and_then(|n| n.to_str())
-            .is_some_and(|n| n.starts_with("POD:"));
+            .is_some_and(|n| n.starts_with("POD.") || n.starts_with("POD:"));
         for group in groups {
             let name = group.file_name().and_then(|n| n.to_str()).unwrap_or_default();
             if in_pod && stack_token(name).is_none() && !POD_GROUPS.contains(&name) {

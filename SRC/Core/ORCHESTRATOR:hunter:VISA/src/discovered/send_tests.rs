@@ -51,7 +51,7 @@ fn five_categories() -> Collected {
 /// task calling `publish_live_tables`; against the blocking `publish` it
 /// parked on the second table and took every other task on the runtime with
 /// it. Same shape as `a_dead_broker_never_parks_the_pump` in the runner and
-/// `a_full_queue_never_parks_the_runtime_worker` in PLUGIN:VISA.
+/// `a_full_queue_never_parks_the_runtime_worker` in PLUGIN.VISA.
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn a_dead_broker_never_parks_the_watcher() {
     let (client, close) = stalled_client();

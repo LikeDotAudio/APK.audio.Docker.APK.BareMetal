@@ -3,7 +3,7 @@
 //! Every device presents its own panel — retained, on the bus.
 //!
 //! `build_into` binds each discovered device to its family's template
-//! (`INSTRUMENTS/INSTRUMENT:<Family>/gui/`) and stamps the result into this
+//! (`INSTRUMENTS/INSTRUMENT.<Family>/gui/`) and stamps the result into this
 //! node's frame trees. Those trees used to reach a browser only by being
 //! COMMITTED to the thin client — 151 device folders under `7_Device_Consoles`,
 //! a bench of them under `1_Instruments/left_100`, and a 2 MB snapshot of each —

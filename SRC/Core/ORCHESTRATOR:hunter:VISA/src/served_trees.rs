@@ -154,11 +154,11 @@ mod serve_tests {
 /// segment of a URI that a colon turns into a scheme, and every one of these is
 /// preceded by `/`.
 /// Where one of `SERVED_TREES` is on disk: its name WITHOUT the repository
-/// prefix first — the checkout dropped it (`PODS/POD:THIN/OS`,
-/// `PODS/POD:THIN/Softapps`, `PODS/POD:THICK/BareMetal`) — then as spelled.
+/// prefix first — the checkout dropped it (`PODS/POD.THIN/OS`,
+/// `PODS/POD.THIN/Softapps`, `PODS/POD.THICK/NODE.BareMetal`) — then as spelled.
 ///
 /// Unprefixed first on purpose: an empty `APK:Softapps/` skeleton survives in
-/// `PODS/POD:THICK/APK:web:Frontend-Assets/SRC/`, and the prefixed name finds
+/// `PODS/POD.THICK/APK:web:Frontend-Assets/SRC/`, and the prefixed name finds
 /// it and mounts nothing.
 pub(crate) fn served_tree(root: &Path, directory_name: &str) -> PathBuf {
     directory_name

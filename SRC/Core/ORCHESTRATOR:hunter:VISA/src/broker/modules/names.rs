@@ -17,12 +17,13 @@ pub fn module_name(path: &Path) -> Option<&str> {
     Some(own)
 }
 
-/// `APK:plugin:DANTE` -> `DANTE`, or `None` when the name is not a module stack.
+/// `PLUGIN.DANTE` (or the older `PLUGIN:DANTE` / `APK:plugin:DANTE`) -> `DANTE`,
+/// or `None` when the name is not a module stack.
 ///
-/// The `APK:` in front is optional since the stacks dropped it (`PLUGIN:DANTE`,
-/// `lib:MQTT`); the plane list is what keeps `audio:komand` out either way.
+/// The `APK:` in front is optional since the stacks dropped it (`PLUGIN.DANTE`,
+/// `LIB.MQTT`); the plane list is what keeps `AUDIO.komand` out either way.
 pub(in crate::broker) fn stack_token(dir_name: &str) -> Option<&str> {
-    let (plane, token) = dir_name.strip_prefix("APK:").unwrap_or(dir_name).split_once(':')?;
+    let (plane, token) = dir_name.strip_prefix("APK:").unwrap_or(dir_name).split_once(['.', ':'])?;
     if token.is_empty() {
         return None;
     }
@@ -59,7 +60,7 @@ pub fn protocol_token(dir_name: &str) -> Option<&str> {
     if let Some(token) = stack_token(dir_name) {
         return Some(token);
     }
-    let cut = dir_name.find(['-', ':'])?;
+    let cut = dir_name.find(['-', ':', '.'])?;
     let (prefix, proto) = (&dir_name[..cut], &dir_name[cut + 1..]);
     if proto.is_empty() {
         return None;

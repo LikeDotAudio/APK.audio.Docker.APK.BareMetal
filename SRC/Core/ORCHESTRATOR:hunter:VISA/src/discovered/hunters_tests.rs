@@ -17,7 +17,7 @@ use crate::discovered::{ingest, State};
 /// `APK:BareMetal`. `include_str!` cannot rot that way — the next folder
 /// rename is a build error here rather than a panic on somebody's full run.
 const HUNTERS_FRAME: &str = include_str!(
-    "../../../../../../../POD:THIN/web:Frontend-Assets/SRC/FrontEnd/Gui_Frames/5_Protocols/0_Hunters/hunters.json"
+    "../../../../../../../POD.THIN/WEB.Frontend-Assets/SRC/FrontEnd/Gui_Frames/5_Protocols/0_Hunters/hunters.json"
 );
 
 /// One table, four statements of it, held together in both directions.

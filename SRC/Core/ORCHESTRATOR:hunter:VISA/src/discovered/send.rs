@@ -47,7 +47,7 @@ pub(super) fn send_retained(client: &rumqttc::Client, topic: &str, payload: Vec<
 /// call anywhere else: a current-thread runtime cannot hand its tasks away and
 /// `block_in_place` panics there, and a plain thread — `build()` runs on the
 /// blocking pool — has no worker to protect. Same rule as `off_the_worker` in
-/// PLUGIN:VISA and PLUGIN:MIDI (PLAN-3317.01).
+/// PLUGIN.VISA and PLUGIN.MIDI (PLAN-3317.01).
 pub(super) fn off_the_worker<T>(call: impl FnOnce() -> T) -> T {
     match tokio::runtime::Handle::try_current() {
         Ok(handle) if handle.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread => {

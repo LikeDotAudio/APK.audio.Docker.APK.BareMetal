@@ -32,16 +32,19 @@ import urllib.parse
 from datetime import datetime, timezone
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-# A bench family's FOLDER is `INSTRUMENT:<Family>`; its NAME — the type, the
+# A bench family's FOLDER is `INSTRUMENT.<Family>`; its NAME — the type, the
 # topic, the container name — is `<Family>`. Kept here rather than imported
 # from node_paths because this module also runs where node_paths is absent.
-FAMILY_PREFIX = "INSTRUMENT:"
+FAMILY_PREFIX = "INSTRUMENT."
+# The spelling before the 2026-10 dot rename, still read so an old tree resolves.
+LEGACY_FAMILY_PREFIX = "INSTRUMENT:"
 
 
 def family_name(directory_name: str) -> str:
-    """`INSTRUMENT:DMM` -> `DMM`; a bare folder name comes back unchanged."""
-    if directory_name.startswith(FAMILY_PREFIX):
-        return directory_name[len(FAMILY_PREFIX):]
+    """`INSTRUMENT.DMM` -> `DMM`; a bare folder name comes back unchanged."""
+    for prefix in (FAMILY_PREFIX, LEGACY_FAMILY_PREFIX):
+        if directory_name.startswith(prefix):
+            return directory_name[len(prefix):]
     return directory_name
 
 logger = logging.getLogger("instrument_launcher")
@@ -921,7 +924,7 @@ class InstrumentPodManager:
         self.host_instruments_dir = (
             instruments_dir
             or os.environ.get("APK_HOST_INSTRUMENTS_DIR")
-            or "/home/anthony/Documents/GitProjects/APK.audio/PODS/POD:THICK/INSTRUMENTS"
+            or "/home/anthony/Documents/GitProjects/APK.audio/PODS/POD.THICK/INSTRUMENTS"
         )
         self.instruments_dir = self.host_instruments_dir
 
@@ -930,7 +933,7 @@ class InstrumentPodManager:
             "/app/Instruments",
             instruments_dir,
             self.host_instruments_dir,
-            "/home/anthony/Documents/GitProjects/APK.audio/PODS/POD:THICK/INSTRUMENTS",
+            "/home/anthony/Documents/GitProjects/APK.audio/PODS/POD.THICK/INSTRUMENTS",
             "/instruments",
         ]:
             if candidate and os.path.isdir(candidate):
@@ -940,7 +943,7 @@ class InstrumentPodManager:
         self.host_plugins_dir = (
             plugins_dir
             or os.environ.get("APK_HOST_PLUGINS_DIR")
-            or "/home/anthony/Documents/GitProjects/APK.audio/PODS/POD:THICK/plugin"
+            or "/home/anthony/Documents/GitProjects/APK.audio/PODS/POD.THICK/PLUGINS"
         )
         self.plugins_dir = self.host_plugins_dir
 
@@ -949,7 +952,7 @@ class InstrumentPodManager:
             "/plugins",
             plugins_dir,
             self.host_plugins_dir,
-            "/home/anthony/Documents/GitProjects/APK.audio/PODS/POD:THICK/plugin",
+            "/home/anthony/Documents/GitProjects/APK.audio/PODS/POD.THICK/PLUGINS",
         ]:
             if candidate and os.path.isdir(candidate):
                 self.local_plugins_dir = candidate
@@ -1000,7 +1003,7 @@ class InstrumentPodManager:
                     type_path = os.path.join(root, type_name)
                     if not os.path.isdir(type_path):
                         continue
-                    # `INSTRUMENT:Generator/` is the folder; `Generator` is the
+                    # `INSTRUMENT.Generator/` is the folder; `Generator` is the
                     # type. The prefix never leaves the directory name.
                     type_name = family_name(type_name)
                     for model_name in sorted(os.listdir(type_path)):

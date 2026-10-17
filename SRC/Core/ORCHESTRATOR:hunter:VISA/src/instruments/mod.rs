@@ -16,7 +16,7 @@
 //! INSTRUMENT:<Type>/gui/<Type>_N.json   N of the instrument — the block that repeats
 //! ```
 //!
-//! The `INSTRUMENT:` prefix belongs to the FOLDER in the bench library and to
+//! The `INSTRUMENT.` prefix belongs to the FOLDER in the bench library and to
 //! nothing else — the device type, the topic, the manifest key and `${family}`
 //! all stay `<Type>`. `family_directory` is the one place that spells it; a
 //! crate root (`gui/dante/dante.json`) and a pre-prefix tree resolve bare.

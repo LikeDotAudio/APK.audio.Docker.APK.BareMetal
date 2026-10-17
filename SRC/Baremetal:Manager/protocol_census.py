@@ -134,7 +134,7 @@ KIND_PREFIXES = {
 # THE STACK PLANES, the second half of the taxonomy. Every plugin and library is
 # its own repository now, named `APK:<plane>:<NAME>` with its crate in `SRC/`, and
 # that name has no `<Kind><sep>` prefix at all -- split at the first colon it is
-# `APK` and a token of `PLUGIN:DANTE`, which no kind names. So the plane is the
+# `APK` and a token of `PLUGIN.DANTE`, which no kind names. So the plane is the
 # kind and the token follows the SECOND colon. `broker::STACK_PLANES` is the
 # set of record; `module_walk_rules` reads it and the difference is reported.
 STACK_PLANES = {
@@ -266,14 +266,15 @@ def split_folder(name: str):
     taxonomy -- the caller decides what to do about that, and it is not
     "pretend the folder is not there".
 
-    A STACK NAME FIRST: `APK:plugin:DANTE` -> ('plugin', 'DANTE', 'APK:plugin').
+    A STACK NAME FIRST: `PLUGIN.DANTE` -> ('plugin', 'DANTE', 'PLUGIN'); the older
+    `PLUGIN:DANTE` and `APK:plugin:DANTE` spellings read the same way.
     Its token follows the plane, not the first colon; see `STACK_PLANES`.
     """
-    parts = name.split(":", 2)
-    if len(parts) == 3 and parts[0] == "APK" and parts[2].strip():
-        plane = STACK_PLANES.get(parts[1].strip().lower())
+    head, _, token = name.removeprefix("APK:").replace(":", ".").partition(".")
+    if token.strip():
+        plane = STACK_PLANES.get(head.strip().lower())
         if plane is not None:
-            return plane, parts[2].strip(), "APK:" + parts[1]
+            return plane, token.strip(), head
     best = None
     for separator in ("-", ":"):
         index = name.find(separator)
@@ -466,7 +467,7 @@ def scan_directory(root: str, modules: list, unclassified: list):
     # `broker::module_dirs` applies. The pod also holds the static site, whose
     # `APK:OS/Footer/clock-faces` is a kind-prefixed name inside the depth bound,
     # and `APK:audio:komand` / `APK:YoControl`, which are not modules by plane.
-    in_pod = os.path.basename(root).startswith("POD:")
+    in_pod = os.path.basename(root).startswith(("POD.", "POD:"))
     for listed in sorted(os.listdir(root)):
         folder = os.path.join(root, listed)
         if not os.path.isdir(folder):

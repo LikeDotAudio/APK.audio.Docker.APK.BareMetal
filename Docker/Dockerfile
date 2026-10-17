@@ -45,7 +45,7 @@ ENV CARGO_TARGET_DIR=/src/target
 # apkaudio-contracts — same crate name, different package, type mismatch.
 # Changing a destination changes the depth every relative path counts on and
 # breaks a path dependency or an include_str! at COMPILE time, inside an image.
-# APK:discovery and DATABUS:Broker:MQTT copy the same trees: one layout.
+# APK:discovery and DATABUS.Broker.MQTT copy the same trees: one layout.
 COPY rust-toolchain.toml ./
 # THE WHOLE NODE, AT ITS OWN SHAPE. Five separate COPYs naming subdirectories
 # stood here and all five went stale in one commit when `backend/` dissolved —
@@ -57,50 +57,50 @@ COPY rust-toolchain.toml ./
 # crosses the wire is ~18 MB.
 # JSON-array form because the tree contains directories with spaces; the shell
 # form splits on whitespace and reads those as several sources.
-COPY ["PODS/POD:THICK/BareMetal/SRC", "./PODS/POD:THICK/BareMetal/SRC"]
+COPY ["PODS/POD.THICK/NODE.BareMetal/SRC", "./PODS/POD.THICK/NODE.BareMetal/SRC"]
 # EVERY PLUGIN AND LIBRARY STACK, each its own repository at the pod root.
 # Core depends on a dozen of them by path (`../../../APK:plugin:VISA/SRC`, …),
 # and each of those inherits `edition.workspace` from APK:discovery/SRC,
 # which cargo cannot read without every member it names. So the whole plugin
 # workspace lands at its checkout paths — the same list as
 # APK:discovery/Docker/Dockerfile; keep the two in step.
-COPY ["PODS/POD:THICK/LIBRARY/lib:MAC_LOOKUP/SRC",    "./PODS/POD:THICK/LIBRARY/lib:MAC_LOOKUP/SRC"]
-COPY ["PODS/POD:THICK/LIBRARY/lib:EMBER/SRC",         "./PODS/POD:THICK/LIBRARY/lib:EMBER/SRC"]
-COPY ["PODS/POD:THICK/LIBRARY/lib:MQTT/SRC",          "./PODS/POD:THICK/LIBRARY/lib:MQTT/SRC"]
-COPY ["PODS/POD:THICK/LIBRARY/lib:NCP/SRC",           "./PODS/POD:THICK/LIBRARY/lib:NCP/SRC"]
-COPY ["PODS/POD:THICK/LIBRARY/lib:SMPTE2138/SRC",     "./PODS/POD:THICK/LIBRARY/lib:SMPTE2138/SRC"]
-COPY ["PODS/POD:THICK/LIBRARY/lib:SNMP/SRC",          "./PODS/POD:THICK/LIBRARY/lib:SNMP/SRC"]
-COPY ["PODS/POD:THICK/LIBRARY/lib:BENCH/SRC",         "./PODS/POD:THICK/LIBRARY/lib:BENCH/SRC"]
-COPY ["PODS/POD:THICK/INSTRUMENTS",                     "./PODS/POD:THICK/INSTRUMENTS"]
-COPY ["PODS/POD:THICK/DATA/data:ESP32/SRC",        "./PODS/POD:THICK/DATA/data:ESP32/SRC"]
-COPY ["PODS/POD:THICK/DATA/data:NETWORK/SRC",      "./PODS/POD:THICK/DATA/data:NETWORK/SRC"]
-COPY ["PODS/POD:THICK/plugin/PLUGIN:AES67/SRC",      "./PODS/POD:THICK/plugin/PLUGIN:AES67/SRC"]
-COPY ["PODS/POD:THICK/plugin/PLUGIN:AES70/SRC",      "./PODS/POD:THICK/plugin/PLUGIN:AES70/SRC"]
-COPY ["PODS/POD:THICK/plugin/PLUGIN:DANTE/SRC",      "./PODS/POD:THICK/plugin/PLUGIN:DANTE/SRC"]
-COPY ["PODS/POD:THICK/plugin/PLUGIN:MILAN/SRC",      "./PODS/POD:THICK/plugin/PLUGIN:MILAN/SRC"]
-COPY ["PODS/POD:THICK/plugin/PLUGIN:PING/SRC",       "./PODS/POD:THICK/plugin/PLUGIN:PING/SRC"]
-COPY ["PODS/POD:THICK/plugin/PLUGIN:SOUNDCARD_IN/SRC",  "./PODS/POD:THICK/plugin/PLUGIN:SOUNDCARD_IN/SRC"]
-COPY ["PODS/POD:THICK/plugin/PLUGIN:SOUNDCARD_OUT/SRC", "./PODS/POD:THICK/plugin/PLUGIN:SOUNDCARD_OUT/SRC"]
-COPY ["PODS/POD:THICK/plugin/PLUGIN:PTP/SRC",        "./PODS/POD:THICK/plugin/PLUGIN:PTP/SRC"]
-COPY ["PODS/POD:THICK/plugin/PLUGIN:DNSSD/SRC",      "./PODS/POD:THICK/plugin/PLUGIN:DNSSD/SRC"]
-COPY ["PODS/POD:THICK/plugin/PLUGIN:PRINTERS/SRC",   "./PODS/POD:THICK/plugin/PLUGIN:PRINTERS/SRC"]
-COPY ["PODS/POD:THICK/plugin/PLUGIN:RAVENNA/SRC",    "./PODS/POD:THICK/plugin/PLUGIN:RAVENNA/SRC"]
-COPY ["PODS/POD:THICK/plugin/PLUGIN:SAP/SRC",        "./PODS/POD:THICK/plugin/PLUGIN:SAP/SRC"]
-COPY ["PODS/POD:THICK/plugin/PLUGIN:APPLETV/SRC",    "./PODS/POD:THICK/plugin/PLUGIN:APPLETV/SRC"]
-COPY ["PODS/POD:THICK/plugin/PLUGIN:CHROMECAST/SRC", "./PODS/POD:THICK/plugin/PLUGIN:CHROMECAST/SRC"]
-COPY ["PODS/POD:THICK/plugin/PLUGIN:PLAYSTATION/SRC", "./PODS/POD:THICK/plugin/PLUGIN:PLAYSTATION/SRC"]
-COPY ["PODS/POD:THICK/plugin/PLUGIN:NETBOX/SRC",     "./PODS/POD:THICK/plugin/PLUGIN:NETBOX/SRC"]
-COPY ["PODS/POD:THICK/plugin/PLUGIN:NETGEAR/SRC",    "./PODS/POD:THICK/plugin/PLUGIN:NETGEAR/SRC"]
-COPY ["PODS/POD:THICK/plugin/PLUGIN:TRENDNET/SRC",   "./PODS/POD:THICK/plugin/PLUGIN:TRENDNET/SRC"]
-COPY ["PODS/POD:THICK/plugin/PLUGIN:MIDI/SRC",       "./PODS/POD:THICK/plugin/PLUGIN:MIDI/SRC"]
-COPY ["PODS/POD:THICK/plugin/PLUGIN:NMOS/SRC",       "./PODS/POD:THICK/plugin/PLUGIN:NMOS/SRC"]
-COPY ["PODS/POD:THICK/plugin/PLUGIN:NMOS_CONTROL/SRC", "./PODS/POD:THICK/plugin/PLUGIN:NMOS_CONTROL/SRC"]
-COPY ["PODS/POD:THICK/plugin/PLUGIN:OSC/SRC",        "./PODS/POD:THICK/plugin/PLUGIN:OSC/SRC"]
-COPY ["PODS/POD:THICK/plugin/PLUGIN:SQL/SRC",        "./PODS/POD:THICK/plugin/PLUGIN:SQL/SRC"]
-COPY ["PODS/POD:THICK/plugin/PLUGIN:VISA/SRC",       "./PODS/POD:THICK/plugin/PLUGIN:VISA/SRC"]
+COPY ["PODS/POD.THICK/LIBRARY/LIB.MAC_LOOKUP/SRC",    "./PODS/POD.THICK/LIBRARY/LIB.MAC_LOOKUP/SRC"]
+COPY ["PODS/POD.THICK/LIBRARY/LIB.EMBER/SRC",         "./PODS/POD.THICK/LIBRARY/LIB.EMBER/SRC"]
+COPY ["PODS/POD.THICK/LIBRARY/LIB.MQTT/SRC",          "./PODS/POD.THICK/LIBRARY/LIB.MQTT/SRC"]
+COPY ["PODS/POD.THICK/LIBRARY/LIB.NCP/SRC",           "./PODS/POD.THICK/LIBRARY/LIB.NCP/SRC"]
+COPY ["PODS/POD.THICK/LIBRARY/LIB.SMPTE2138/SRC",     "./PODS/POD.THICK/LIBRARY/LIB.SMPTE2138/SRC"]
+COPY ["PODS/POD.THICK/LIBRARY/LIB.SNMP/SRC",          "./PODS/POD.THICK/LIBRARY/LIB.SNMP/SRC"]
+COPY ["PODS/POD.THICK/LIBRARY/LIB.BENCH/SRC",         "./PODS/POD.THICK/LIBRARY/LIB.BENCH/SRC"]
+COPY ["PODS/POD.THICK/INSTRUMENTS",                     "./PODS/POD.THICK/INSTRUMENTS"]
+COPY ["PODS/POD.THICK/DATA/DATA.ESP32/SRC",        "./PODS/POD.THICK/DATA/DATA.ESP32/SRC"]
+COPY ["PODS/POD.THICK/DATA/DATA.NETWORK/SRC",      "./PODS/POD.THICK/DATA/DATA.NETWORK/SRC"]
+COPY ["PODS/POD.THICK/PLUGINS/PLUGIN.AES67/SRC",      "./PODS/POD.THICK/PLUGINS/PLUGIN.AES67/SRC"]
+COPY ["PODS/POD.THICK/PLUGINS/PLUGIN.AES70/SRC",      "./PODS/POD.THICK/PLUGINS/PLUGIN.AES70/SRC"]
+COPY ["PODS/POD.THICK/PLUGINS/PLUGIN.DANTE/SRC",      "./PODS/POD.THICK/PLUGINS/PLUGIN.DANTE/SRC"]
+COPY ["PODS/POD.THICK/PLUGINS/PLUGIN.MILAN/SRC",      "./PODS/POD.THICK/PLUGINS/PLUGIN.MILAN/SRC"]
+COPY ["PODS/POD.THICK/PLUGINS/PLUGIN.PING/SRC",       "./PODS/POD.THICK/PLUGINS/PLUGIN.PING/SRC"]
+COPY ["PODS/POD.THICK/PLUGINS/PLUGIN.SOUNDCARD_IN/SRC",  "./PODS/POD.THICK/PLUGINS/PLUGIN.SOUNDCARD_IN/SRC"]
+COPY ["PODS/POD.THICK/PLUGINS/PLUGIN.SOUNDCARD_OUT/SRC", "./PODS/POD.THICK/PLUGINS/PLUGIN.SOUNDCARD_OUT/SRC"]
+COPY ["PODS/POD.THICK/PLUGINS/PLUGIN.PTP/SRC",        "./PODS/POD.THICK/PLUGINS/PLUGIN.PTP/SRC"]
+COPY ["PODS/POD.THICK/PLUGINS/PLUGIN.DNSSD/SRC",      "./PODS/POD.THICK/PLUGINS/PLUGIN.DNSSD/SRC"]
+COPY ["PODS/POD.THICK/PLUGINS/PLUGIN.PRINTERS/SRC",   "./PODS/POD.THICK/PLUGINS/PLUGIN.PRINTERS/SRC"]
+COPY ["PODS/POD.THICK/PLUGINS/PLUGIN.RAVENNA/SRC",    "./PODS/POD.THICK/PLUGINS/PLUGIN.RAVENNA/SRC"]
+COPY ["PODS/POD.THICK/PLUGINS/PLUGIN.SAP/SRC",        "./PODS/POD.THICK/PLUGINS/PLUGIN.SAP/SRC"]
+COPY ["PODS/POD.THICK/PLUGINS/PLUGIN.APPLETV/SRC",    "./PODS/POD.THICK/PLUGINS/PLUGIN.APPLETV/SRC"]
+COPY ["PODS/POD.THICK/PLUGINS/PLUGIN.CHROMECAST/SRC", "./PODS/POD.THICK/PLUGINS/PLUGIN.CHROMECAST/SRC"]
+COPY ["PODS/POD.THICK/PLUGINS/PLUGIN.PLAYSTATION/SRC", "./PODS/POD.THICK/PLUGINS/PLUGIN.PLAYSTATION/SRC"]
+COPY ["PODS/POD.THICK/PLUGINS/PLUGIN.NETBOX/SRC",     "./PODS/POD.THICK/PLUGINS/PLUGIN.NETBOX/SRC"]
+COPY ["PODS/POD.THICK/PLUGINS/PLUGIN.NETGEAR/SRC",    "./PODS/POD.THICK/PLUGINS/PLUGIN.NETGEAR/SRC"]
+COPY ["PODS/POD.THICK/PLUGINS/PLUGIN.TRENDNET/SRC",   "./PODS/POD.THICK/PLUGINS/PLUGIN.TRENDNET/SRC"]
+COPY ["PODS/POD.THICK/PLUGINS/PLUGIN.MIDI/SRC",       "./PODS/POD.THICK/PLUGINS/PLUGIN.MIDI/SRC"]
+COPY ["PODS/POD.THICK/PLUGINS/PLUGIN.NMOS/SRC",       "./PODS/POD.THICK/PLUGINS/PLUGIN.NMOS/SRC"]
+COPY ["PODS/POD.THICK/PLUGINS/PLUGIN.NMOS_CONTROL/SRC", "./PODS/POD.THICK/PLUGINS/PLUGIN.NMOS_CONTROL/SRC"]
+COPY ["PODS/POD.THICK/PLUGINS/PLUGIN.OSC/SRC",        "./PODS/POD.THICK/PLUGINS/PLUGIN.OSC/SRC"]
+COPY ["PODS/POD.THICK/PLUGINS/PLUGIN.SQL/SRC",        "./PODS/POD.THICK/PLUGINS/PLUGIN.SQL/SRC"]
+COPY ["PODS/POD.THICK/PLUGINS/PLUGIN.VISA/SRC",       "./PODS/POD.THICK/PLUGINS/PLUGIN.VISA/SRC"]
 # Last, because it is the one that names all the others: the workspace
 # manifest, the lockfile and RUNNER (apk-plugin-runner).
-COPY ["PODS/POD:THICK/discovery/SRC",                    "./PODS/POD:THICK/discovery/SRC"]
+COPY ["PODS/POD.THICK/DISCOVERY.Engine/SRC",                    "./PODS/POD.THICK/DISCOVERY.Engine/SRC"]
 COPY ["contracts", "./contracts"]
 
 # contracts/tokens rides along in the COPY above and must: tokens.rs compiles
@@ -120,8 +120,8 @@ COPY ["contracts", "./contracts"]
 # both legs resolve only if this lands at its real relative position. 3.2 MB,
 # most of it the test_data/ the four test_* runners read through
 # CARGO_MANIFEST_DIR.
-COPY ["PODS/POD:THIN/Softapps", "./PODS/POD:THIN/Softapps"]
-COPY ["PODS/POD:THICK/audio:komand", "./PODS/POD:THICK/audio:komand"]
+COPY ["PODS/POD.THIN/Softapps", "./PODS/POD.THIN/Softapps"]
+COPY ["PODS/POD.THICK/AUDIO.komand", "./PODS/POD.THICK/AUDIO.komand"]
 
 # Two binaries, two workspaces, one build stage. komand is its own workspace,
 # so it needs its own invocation rather than a -p. apkaudio-heartbeat is NOT
@@ -131,10 +131,10 @@ COPY ["PODS/POD:THICK/audio:komand", "./PODS/POD:THICK/audio:komand"]
 # APK:plugins:Build's image and runs as its own container
 # (APK:PODS/POD:APK_THICK/APK:plugin:*), so building it here would be building it twice.
 RUN cargo build --release \
-      --manifest-path "PODS/POD:THICK/BareMetal/SRC/Core/Cargo.toml" \
+      --manifest-path "PODS/POD.THICK/NODE.BareMetal/SRC/Core/Cargo.toml" \
       -p apkaudio-orchestrator \
  && cargo build --release \
-      --manifest-path "PODS/POD:THICK/audio:komand/Cargo.toml"
+      --manifest-path "PODS/POD.THICK/AUDIO.komand/Cargo.toml"
 
 # The protocol config.ini files, and ONLY those, staged into the layout
 # broker::backend_dir() looks for. The orchestrator reads them to publish
@@ -165,7 +165,7 @@ RUN cargo build --release \
 # The STAGED path keeps `APK:DOCKERS/`: that is the runtime layout
 # broker::node_directory reads, not the build layout above.
 RUN set -eu; \
-    find "/src/PODS/POD:THICK" -path "*/target" -prune -o \
+    find "/src/PODS/POD.THICK" -path "*/target" -prune -o \
       -name config.ini -path "*/SRC/*" -exec sh -c \
       'crate=$(dirname "$1"); \
        [ -f "$crate/Cargo.toml" ] || exit 0; \
@@ -198,7 +198,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # The file is shared by APK:plugins:Build and APK:BareMetal rather than copied
 # into each, so the orchestrator cannot end up with a different pyvisa than the
 # terminal node that talks to the same instruments.
-COPY PODS/requirements.txt /tmp/requirements.txt
+COPY PODS/POD.THICK/NODE.BareMetal/SRC/requirements.txt /tmp/requirements.txt
 # The version bounds are QUOTED: `>` in a RUN shell-form line is a redirection,
 # and `pip3 install psutil>=5.9` writes a file called `=5.9` and installs the
 # latest psutil instead of failing.
@@ -232,15 +232,15 @@ COPY --from=build /staged/ /app/
 # Directory names containing a SPACE need the JSON exec form: the shell form
 # reads "Monitor Probes" as two sources and fails with "Monitor: no such file
 # or directory" rather than anything that names the real problem.
-COPY ["PODS/POD:THICK/BareMetal/SRC/Baremetal:Manager", "./BareMetal/Baremetal:Manager"]
-COPY ["PODS/POD:databus/DATABUS:agent:MQTT", "./BareMetal/Storage:MQTT"]
+COPY ["PODS/POD.THICK/NODE.BareMetal/SRC/Baremetal:Manager", "./BareMetal/Baremetal:Manager"]
+COPY ["PODS/POD.databus/DATABUS.agent.MQTT", "./BareMetal/Storage:MQTT"]
 # The two probes are their own stacks now; they land at the folder names the
 # probes' NODE_ROOT arithmetic and agents.json still use.
-COPY ["PODS/POD:THICK/plugin/PLUGIN:DESKTOP_MONITOR/SRC", "./BareMetal/Monitor Probes/Linux Desktop Monitor"]
-COPY ["PODS/POD:THICK/plugin/PLUGIN:SPACENAVIGATOR/SRC", "./BareMetal/Monitor Probes/SpaceNavigator"]
-COPY PODS/POD:THICK/BareMetal/SRC/Manager.py         ./BareMetal/Manager.py
-COPY PODS/POD:THICK/BareMetal/SRC/test_rust.py       ./BareMetal/test_rust.py
-COPY PODS/POD:THICK/BareMetal/SRC/build_container.py ./BareMetal/build_container.py
+COPY ["PODS/POD.THICK/PLUGINS/PLUGIN.DESKTOP_MONITOR/SRC", "./BareMetal/Monitor Probes/Linux Desktop Monitor"]
+COPY ["PODS/POD.THICK/PLUGINS/PLUGIN.SPACENAVIGATOR/SRC", "./BareMetal/Monitor Probes/SpaceNavigator"]
+COPY PODS/POD.THICK/NODE.BareMetal/SRC/Manager.py         ./BareMetal/Manager.py
+COPY PODS/POD.THICK/NODE.BareMetal/SRC/test_rust.py       ./BareMetal/test_rust.py
+COPY PODS/POD.THICK/NODE.BareMetal/SRC/build_container.py ./BareMetal/build_container.py
 
 # The instrument panel template library and the KOMAND definition tree — one
 # directory serves both. instruments.rs stamps one panel instance per
@@ -250,7 +250,7 @@ COPY PODS/POD:THICK/BareMetal/SRC/build_container.py ./BareMetal/build_container
 # `template_roots` and the crate COPYs above. Its own stack now:
 # APK:INSTRUMENTS, which IS the library — it lost its APK:DATA parent and
 # its SRC/ level in the same rename.
-COPY ["PODS/POD:THICK/INSTRUMENTS", "./Instruments"]
+COPY ["PODS/POD.THICK/INSTRUMENTS", "./Instruments"]
 
 # Gui_Frames only — see the note at the top of this file.
 # WORLD-WRITABLE BECAUSE THE ORCHESTRATOR WRITES HERE AND IS NOT ROOT: compose
@@ -263,16 +263,16 @@ COPY ["PODS/POD:THICK/INSTRUMENTS", "./Instruments"]
 #    it was seeded with, so fixing this chmod does not fix an existing volume.
 #    `docker volume rm apkaudio-baremetal_gui-frames` is the other half, and it
 #    costs nothing — every file under it is generated.
-COPY ["PODS/POD:THIN/web:Frontend-Assets/SRC/FrontEnd/Gui_Frames", "./FrontEnd/Gui_Frames"]
+COPY ["PODS/POD.THIN/WEB.Frontend-Assets/SRC/FrontEnd/Gui_Frames", "./FrontEnd/Gui_Frames"]
 RUN find /app/FrontEnd/Gui_Frames -type d -exec chmod 0777 {} + \
  && find /app/FrontEnd/Gui_Frames -type f -exec chmod 0666 {} +
 
 # komand reads the config.ini of whatever directory it was launched from, so it
 # gets a directory rather than a stray file at /app.
-COPY ["PODS/POD:THICK/audio:komand/config.ini", "./komand/config.ini"]
+COPY ["PODS/POD.THICK/AUDIO.komand/config.ini", "./komand/config.ini"]
 
 # The roster sits at the node root, where `node_paths.ROSTER_PATH` looks for it.
-COPY PODS/POD:THICK/BareMetal/SRC/agents.json ./BareMetal/agents.json
+COPY PODS/POD.THICK/NODE.BareMetal/SRC/agents.json ./BareMetal/agents.json
 RUN chmod +x /app/BareMetal/Manager.py /app/BareMetal/test_rust.py \
              /app/BareMetal/build_container.py
 

@@ -71,8 +71,8 @@ fn template_roots(root: &Path) -> Vec<PathBuf> {
     roots
 }
 
-/// The folder prefix a bench family carries: `INSTRUMENTS/INSTRUMENT:DMM/`.
-pub(crate) const FAMILY_PREFIX: &str = "INSTRUMENT:";
+/// The folder prefix a bench family carries: `INSTRUMENTS/INSTRUMENT.DMM/`.
+pub(crate) const FAMILY_PREFIX: &str = "INSTRUMENT.";
 
 /// A family's folder under one root: `<base>/INSTRUMENT:<itype>` when that
 /// exists, else `<base>/<itype>`. The prefix is the directory's only — the
@@ -126,7 +126,7 @@ fn komand_root(root: &Path) -> PathBuf {
 /// The directory may carry a manufacturer prefix (`HP_8903B`), which is split
 /// off so the key is the bare model.
 pub(super) fn load_capabilities(root: &Path) -> HashMap<String, Value> {
-    // THE WALK IS lib:BENCH's (`declared::sheets`) since the VISA scan, which
+    // THE WALK IS LIB.BENCH's (`declared::sheets`) since the VISA scan, which
     // reads the same sheets for its declared list, left for its own process
     // (PLAN-3316.01 step 6.6). Same order, same first-key-wins; the KOMAND
     // command names are this process's addition.
@@ -145,7 +145,7 @@ pub use apkaudio_bench::declared::Declared;
 ///
 /// Discovery asks `*IDN?` and believes the answer — useless for a switch matrix
 /// that takes commands and answers none. So the sheet says so (see
-/// `apkaudio_bench::declared` for the shape). The rule lives in lib:BENCH, read
+/// `apkaudio_bench::declared` for the shape). The rule lives in LIB.BENCH, read
 /// by `apk-visa` for its scan; this is the same answer for this repository,
 /// kept for the tests that pin it against the shipped library.
 #[cfg(test)]
