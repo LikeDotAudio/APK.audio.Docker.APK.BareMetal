@@ -7,7 +7,12 @@ use apkaudio_contracts::topics::{MQTT_DEFAULT_PORT, MQTT_LOOPBACK_HOST};
 #[derive(Parser, Debug)]
 #[command(author, version, about = "Launch the APK.audio stack (Rust core + frontend).", long_about = None)]
 pub struct Args {
-    #[arg(long, default_value_t = 8000, help = "Frontend server port (default 8000).")]
+    /// The frontend/API port. From the environment as well as argv, so a node
+    /// whose 8000 is someone else's (measured 2026-10-25: a NetBox stack
+    /// publishing 127.0.0.1:8000 on the bench host) moves it in its compose
+    /// file instead of in the agent roster's argv.
+    #[arg(long, env = "APK_FRAMES_PORT", default_value_t = 8000,
+          help = "Frontend server port (default 8000; env APK_FRAMES_PORT).")]
     pub port: u16,
 
     #[arg(long, default_value_t = 8001, help = "Rust orchestrator port (default 8001).")]

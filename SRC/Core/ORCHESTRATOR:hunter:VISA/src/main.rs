@@ -557,9 +557,19 @@ use axum::response::Redirect;
     // it on the network is an opt-in decision, not the default. See cli.rs.
     let binds = cli::resolve_binds(&args.bind, &cli::host_interfaces());
     let listeners = bind_listeners(&binds, args.port).await;
+    // A PORT WE CANNOT HAVE IS A FAILURE, AND EXITS AS ONE. This returned from
+    // main — exit 0 — so the supervisor logged "exited 0 after 1s" and restarted
+    // it once a minute for ever (106 of 3000 log lines, 2026-10-25), reading as
+    // a clean stop. The holder there was not a second orchestrator but another
+    // stack's published port; the message now says both are possible.
     let Some((primary, _)) = listeners.first() else {
-        eprintln!("        Another instance might be running. Stop it or change port.");
-        return;
+        eprintln!(
+            "        Something else holds port {} — another orchestrator, or another \
+             stack's published port (`ss -ltnp 'sport = :{}'` names it). Free it, or move \
+             this one with APK_FRAMES_PORT.",
+            args.port, args.port
+        );
+        std::process::exit(EXIT_PORT_HELD);
     };
     let primary = *primary;
 
@@ -612,6 +622,10 @@ use axum::response::Redirect;
     }
 }
 
+
+/// The exit status for "the API port is taken": EADDRINUSE's number, so the
+/// supervisor's "exited 98" says why without the log.
+const EXIT_PORT_HELD: i32 = 98;
 
 /// Bind every address in `binds` on `port`, in order (PLAN-3314.01).
 ///

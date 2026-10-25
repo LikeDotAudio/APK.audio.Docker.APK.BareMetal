@@ -128,6 +128,11 @@ services:
       #    /api/frames/save has no auth of its own — the gateway supplies it.
       #    Do not add 0.0.0.0 here; publish through the gateway instead.
       - APK_FRAMES_BIND=${APK_FRAMES_BIND:-127.0.0.1,docker0}
+      # Its port. A host whose 8000 is another stack's (2026-10-25: a NetBox
+      # publishing 127.0.0.1:8000 on the bench) sets this AND the gateway's
+      # APK_FRAMES_UPSTREAM=host.docker.internal:<port> to match; otherwise the
+      # orchestrator exits 98 once a minute and /api/frames/* answers 502.
+      - APK_FRAMES_PORT=${APK_FRAMES_PORT:-8000}
       # The supervisor status surface. Loopback — see the network_mode note.
       - APK_STATUS_BIND=127.0.0.1
       - APK_STATUS_PORT=8100

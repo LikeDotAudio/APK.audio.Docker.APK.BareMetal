@@ -32,7 +32,7 @@
     {
       "id": "orchestrator",
       "title": "Protocol hunters + VISA — the thing that finds the bench",
-      "argv": ["apkaudio-orchestrator", "--port", "8000", "--no-build"],
+      "argv": ["apkaudio-orchestrator", "--no-build"],
       "working_directory": "/app",
       "broker": {"kind": "environment", "host": "MQTT_HOST", "port": "MQTT_PORT"},
       "environment": {},
@@ -44,7 +44,9 @@
         "Its HTTP surface includes POST /api/frames/save, which writes files with no",
         "authentication of its own; the one way in from a browser is the web",
         "gateway, which reaches the bridge address and puts auth on every write",
-        "(PLAN-3314.01). No --bind in argv: an argv flag would beat the env var."
+        "(PLAN-3314.01). No --bind in argv: an argv flag would beat the env var.",
+        "No --port either, for the same reason: the port is APK_FRAMES_PORT in the",
+        "node compose file (default 8000), so a host whose 8000 is taken moves it there."
       ]
     },
     {
