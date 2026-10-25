@@ -344,6 +344,11 @@ def visa_device_object(parts: List[str], payload: str, retained: bool = False,
                      ("presence_topic", "presence_topic")):
         if doc.get(src):
             info[dst] = doc[src]
+    # NO SERIAL OF ITS OWN ("0"): the operator's declared asset tag is the one
+    # the VISA hunter files it under (apkaudio_visa::asset_tags), so the record
+    # — and APK_INSTRUMENT_DEVICE_ID — carry the same id as its presence.
+    if not usable_serial(doc.get("serial")) and usable_serial(doc.get("asset_tag")):
+        info["serial"] = doc["asset_tag"]
     if not family and doc.get("device_type"):
         info["family"] = doc["device_type"]
     if "connected" in doc:

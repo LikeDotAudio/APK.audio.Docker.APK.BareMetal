@@ -738,6 +738,18 @@ class TestVisaDeviceObject(unittest.TestCase):
         self.assertEqual(inst.write_topic, self.NODE + "/Write")
         self.assertEqual(inst.read_topic, self.NODE + "/Read")
 
+    def test_a_declared_asset_tag_is_the_record_s_serial(self):
+        """Serial "0" + asset_tag: filed, and given a device id, under the tag."""
+        doc = dict(self.DOC, asset_tag="BENCH-DMM-1",
+                   presence_topic="APK.audio/Discovery/visa/visa:BENCH-DMM-1")
+        self.send(self.NODE, json.dumps(doc))
+        inst = self.mgr.instruments["34401a-dev2"]
+        self.assertEqual(inst.serial, "BENCH-DMM-1")
+        self.assertEqual(instrument_launcher.device_id_for("visa", inst.serial, inst.resource,
+                                                           inst.make, inst.model), "visa:BENCH-DMM-1")
+        self.send(self.NODE.replace("Dev2", "Dev3"), json.dumps(self.DOC))
+        self.assertEqual(self.mgr.instruments["34401a-dev3"].serial, "0", "undeclared keeps its own")
+
     def test_object_without_resource_or_idn_does_not_create(self):
         self.send(self.NODE, json.dumps({"model": "34401A", "connected": "1"}))
         self.assertEqual(self.mgr.instruments, {})
