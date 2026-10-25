@@ -764,9 +764,22 @@ class TestVisaDeviceObject(unittest.TestCase):
         self.assertEqual(self.mgr.instruments["34401a-dev2"].status, "offline")
 
     def test_connected_zero_is_offline(self):
+        self.send(self.NODE, json.dumps(self.DOC))
         doc = dict(self.DOC, connected="0")
         self.send(self.NODE, json.dumps(doc))
         self.assertEqual(self.mgr.instruments["34401a-dev2"].status, "offline")
+
+    def test_connected_zero_mints_nothing(self):
+        """/dev/ttyS0 with nothing on it, re-published every sweep: no record,
+        so nothing for the patrol to bury and no container to "remove"."""
+        node = "APK.audio/System/Protocols/visa/Device/Serial_Port/ttyS0/DevttyS0"
+        doc = {"connected": "0", "device_type": "Serial Port", "model": "ttyS0",
+               "port": "/dev/ttyS0", "reachable": "0", "resource": "ASRL/dev/ttyS0::INSTR",
+               "status": "unidentified"}
+        for _ in range(5):
+            self.send(node, json.dumps(doc))
+            self.mgr.patrol_liveness()
+        self.assertEqual(self.mgr.instruments, {})
 
     def test_a_non_visa_leaf_never_mints_a_device_of_its_own(self):
         """Not even `resource`: under the eight-segment shape it is an address,
@@ -1085,6 +1098,214 @@ class TestIdentityDoesNotFlap(unittest.TestCase):
             names.append(inst.container_name)
         changes = sum(1 for a, b in zip(names, names[1:]) if a != b)
         self.assertLessEqual(changes, 1, f"renamed back and forth: {names}")
+
+
+class TestLiveHunterVouches(unittest.TestCase):
+    """2026-10-25 05:05:01: seven apk-usb-*, a serial and a PTP container
+    buried as "stale: last verified ~300s ago" — no IP, no MAC, and presence is
+    only written on a transition. A LIVE hunter's "online" re-verifies them; a
+    dead hunter's retained "online" does not."""
+
+    PREFIX = "APK.audio/System/Protocols/serial_com/Device/usb-0403-6001-A10KXYZ"
+    PRESENCE = "APK.audio/Discovery/serial_com/usb:0403:6001:A10KXYZ"
+    TICK = "APK.audio/System/Protocols/serial_com/incoming/telemetry"
+
+    def setUp(self):
+        import agent_supervision
+        self.docker = MagicMock()
+        self.docker.socket_available = False
+        self.docker.list_containers.return_value = []
+        self.mgr = InstrumentPodManager(docker_client=self.docker, auto_launch=False)
+        self.t = [1000.0]
+        self.mgr.clock = lambda: self.t[0]
+        self.mgr.started_at = self.t[0]
+        self.mgr.reachable = lambda ip: True
+        self.mgr.arp_mac = lambda ip: None
+        plane = MagicMock()
+        plane.supervisor.instrument_manager = self.mgr
+        self.send = lambda topic, payload, retained=False: \
+            agent_supervision.ProtocolPlane.on_bus_message(plane, topic, payload, retained)
+        self.send(self.PREFIX + "/model", "FT232R")
+        self.send(self.PREFIX + "/manufacturer", "FTDI")
+        self.send(self.PREFIX + "/presence_topic", self.PRESENCE)
+        self.send(self.PRESENCE, json.dumps({"lastOnline": "2026-10-25T05:00:00Z",
+                                             "lastOffline": None,
+                                             "lastDiscovered": "2026-10-25T05:00:00Z"}))
+        ids = list(self.mgr.instruments)
+        self.assertEqual(len(ids), 1, ids)
+        self.dev = ids[0]
+
+    def run_for(self, seconds, tick=True, retained=False):
+        """Advance the clock in patrol steps, the hunter ticking (or not)."""
+        buried = []
+        step = instrument_launcher.LIVENESS_INTERVAL_SECS
+        elapsed = 0.0
+        since_tick = 0.0
+        while elapsed < seconds:
+            self.t[0] += step
+            elapsed += step
+            since_tick += step
+            if tick and since_tick >= instrument_launcher.HUNTER_TICK_SECS:
+                self.send(self.TICK, '{"uptime_s": 1}', retained)
+                since_tick = 0.0
+            buried += self.mgr.patrol_liveness()
+        return buried
+
+    def test_a_live_hunter_keeps_an_addressless_device_trusted(self):
+        ttl = instrument_launcher.VERIFIED_TTL_SECS
+        self.assertEqual(self.run_for(3 * ttl), [])
+        self.assertIn(self.dev, self.mgr.instruments)
+
+    def test_a_dead_hunter_s_online_is_not_trusted(self):
+        self.run_for(60)
+        buried = self.run_for(instrument_launcher.VERIFIED_TTL_SECS + 60, tick=False)
+        self.assertEqual(buried, [self.dev])
+
+    def test_a_retained_tick_is_not_a_live_hunter(self):
+        buried = self.run_for(instrument_launcher.VERIFIED_TTL_SECS + 30, retained=True)
+        self.assertEqual(buried, [self.dev])
+
+    def test_offline_presence_is_not_vouched_for(self):
+        self.send(self.PRESENCE, json.dumps({"lastOnline": "2026-10-25T05:00:00Z",
+                                             "lastOffline": "2026-10-25T05:01:00Z",
+                                             "lastDiscovered": "2026-10-25T05:00:00Z"}))
+        buried = self.run_for(instrument_launcher.VERIFIED_TTL_SECS + 30)
+        self.assertEqual(buried, [self.dev])
+
+    def test_another_protocol_s_hunter_does_not_vouch(self):
+        def other(seconds):
+            for _ in range(int(seconds // 15) + 1):
+                self.t[0] += 15
+                self.send("APK.audio/System/Protocols/ptp/incoming/telemetry", "{}")
+                self.mgr.patrol_liveness()
+        other(instrument_launcher.VERIFIED_TTL_SECS + 30)
+        self.assertNotIn(self.dev, self.mgr.instruments)
+
+
+class TestNothingToRemove(unittest.TestCase):
+    """Burying a record whose container does not exist removes nothing."""
+
+    def test_no_container_no_remove(self):
+        docker = MagicMock()
+        docker.socket_available = False
+        docker.list_containers.return_value = []
+        docker.get_container.return_value = None
+        mgr = InstrumentPodManager(docker_client=docker, auto_launch=False)
+        mgr.instruments["ttys0-devttys0"] = InstrumentRecord(
+            device_id="ttys0-devttys0", family="serial_port", model="ttyS0", make="",
+            resource="ASRL/dev/ttyS0::INSTR", container_name="apk-serial_port-ttys0-devttys0")
+        mgr._bury_locked("ttys0-devttys0", "test")
+        docker.remove_container.assert_not_called()
+        self.assertEqual(mgr.instruments, {})
+
+    def test_an_existing_container_is_removed(self):
+        docker = MagicMock()
+        docker.socket_available = False
+        docker.get_container.return_value = {"Id": "abc"}
+        mgr = InstrumentPodManager(docker_client=docker, auto_launch=False)
+        mgr.instruments["x"] = InstrumentRecord(device_id="x", family="f", model="m", make="", resource="",
+                                                 container_name="apk-f-m-x")
+        mgr._bury_locked("x", "test")
+        docker.remove_container.assert_called_once_with("apk-f-m-x", force=True)
+
+
+class TestAHostNameIsNotAModel(unittest.TestCase):
+    """`apk-nmos-wbs-32me.local-44.44.44.158`, `apk-chromecast-5587bfe3-…local-4google-…`."""
+
+    def setUp(self):
+        docker = MagicMock()
+        docker.socket_available = False
+        docker.list_containers.return_value = []
+        self.mgr = InstrumentPodManager(docker_client=docker, auto_launch=False)
+
+    def test_is_hostname(self):
+        f = instrument_launcher.is_hostname
+        for yes in ("WBS-32me.local", "5587bfe3-8c16-3163-3227-6dea2a38b946.local",
+                    "APK-Shop.local.", "WBS-32me_local"):
+            self.assertTrue(f(yes), yes)
+        for no in ("34401A", "Google Cast Group", "HL-L2405W", "ttyS0", "", "localhost", "44.44.44.158"):
+            self.assertFalse(f(no), no)
+
+    def test_no_hostname_in_the_container_name(self):
+        name = self.mgr.make_container_name(
+            "chromecast", "5587bfe3-8c16-3163-3227-6dea2a38b946.local",
+            "4Google-Cast-Group-68fc1b573d024b5494a8824b6fe64cd6-1")
+        self.assertNotIn("local", name)
+        self.assertEqual(name, "apk-chromecast-4google-cast-group-68fc1b573d024b5494a8824b6fe64cd6-1")
+
+    def test_a_hostname_id_is_named_by_identity(self):
+        f = self.mgr.make_container_name
+        name = f("media-player", "Apple TV HD (4th gen)", "appletv-living-room.local", mac="aa:bb:cc:dd:ee:ff")
+        self.assertEqual(name, "apk-media-player-apple-tv-hd-4th-gen-aa-bb-cc-dd-ee-ff")
+        self.assertEqual(f("dnssd", "", "c65c0e03-08f6-c397-70ee-7bc4bf7f5e27.local"),
+                         "apk-dnssd-c65c0e0308f6c39770ee7bc4bf7f5e27", "the uuid in the host is the identity")
+        for dev in ("appletv-living-room.local", "nmos-WBS-32ME-RIGHT.local-80", "WBS-32ME-RIGHT_local_80"):
+            self.assertNotIn("local", f("nmos", "", dev), dev)
+        self.assertEqual(f("visa", "33210A", "33210a-dev0", serial="MY48000299"),
+                         "apk-visa-33210a-dev0", "an id with no host in it is left alone")
+
+    def test_a_hostname_model_is_no_model(self):
+        self.assertEqual(self.mgr.resolve_identity("", "WBS-32me.local", "nmos"), ("nmos", ""))
+        inst = self.mgr.on_device_discovered({"id": "nmos-44.44.44.158", "protocol": "nmos",
+                                              "model": "WBS-32me.local", "resource": "44.44.44.158"})
+        self.assertEqual(inst.model, "")
+        self.assertNotIn("local", inst.container_name)
+
+    def test_the_real_model_replaces_a_hostname(self):
+        self.assertTrue(instrument_launcher.identity_improves("WBS-32me.local", "WBS-32me"))
+        self.assertFalse(instrument_launcher.identity_improves("Google Cast Group", "x.local"))
+
+
+class TestNoComposeLabels(unittest.TestCase):
+    """The shared image carries `com.docker.compose.service=serial_com`; a
+    launched instrument container must not."""
+
+    def setUp(self):
+        self.docker = MagicMock()
+        self.docker.socket_available = False
+        self.docker.list_containers.return_value = []
+        self.docker.get_container.return_value = None
+        self.docker.image_labels.return_value = {
+            "com.docker.compose.project": "apk-audio",
+            "com.docker.compose.service": "serial_com",
+            "com.docker.compose.version": "2.40.3",
+            "org.opencontainers.image.title": "plugins",
+        }
+        self.docker.create_container.return_value = "f" * 64
+        self.docker.start_container.return_value = True
+        self.mgr = InstrumentPodManager(docker_client=self.docker, auto_launch=False)
+        self.inst = InstrumentRecord(device_id="33220a-my44044028", family="Generator", model="33220A",
+                                     make="Agilent", resource="TCPIP0::44.44.44.33::5025::SOCKET")
+
+    def labels(self):
+        return self.docker.create_container.call_args.kwargs["labels"]
+
+    def test_compose_labels_are_blanked(self):
+        self.assertTrue(self.mgr._launch_container_locked(self.inst))
+        labels = self.labels()
+        for key in ("project", "service", "version"):
+            self.assertEqual(labels["com.docker.compose." + key], "", key)
+        self.assertNotIn("org.opencontainers.image.title", labels, "only compose's are touched")
+        self.assertEqual(labels["apk.audio.role"], "instrument")
+
+    def test_a_container_still_claiming_a_service_is_remade(self):
+        self.docker.get_container.return_value = {
+            "Id": "abc", "State": {"Running": True},
+            "Mounts": [{"Destination": "/instruments"}],
+            "Config": {"Labels": {"com.docker.compose.service": "serial_com"}},
+        }
+        self.assertTrue(self.mgr._launch_container_locked(self.inst))
+        self.docker.remove_container.assert_called()
+        self.docker.create_container.assert_called_once()
+
+    def test_a_clean_container_is_adopted(self):
+        self.docker.get_container.return_value = {
+            "Id": "abc", "State": {"Running": True},
+            "Mounts": [{"Destination": "/instruments"}],
+            "Config": {"Labels": {"com.docker.compose.service": ""}},
+        }
+        self.assertTrue(self.mgr._launch_container_locked(self.inst))
+        self.docker.create_container.assert_not_called()
 
 
 if __name__ == "__main__":

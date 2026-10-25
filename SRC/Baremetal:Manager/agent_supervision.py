@@ -736,6 +736,10 @@ class ProtocolPlane:
             return
         mgr = self.supervisor.instrument_manager
         try:
+            # 0. A hunter's LIVE telemetry tick is its proof of life, which is
+            #    what lets the join's "online" re-verify a record that has no
+            #    address to probe (instrument_launcher.HUNTER_FRESH_SECS).
+            mgr.on_hunter_message(topic, bool(retained))
             # 1. Presence: APK.audio/Discovery/{proto}/{deviceId} — the join only.
             if topic.startswith("APK.audio/Discovery/"):
                 return

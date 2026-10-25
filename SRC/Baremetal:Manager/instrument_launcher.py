@@ -32,7 +32,7 @@ import urllib.parse
 from datetime import datetime, timezone
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-from discovered import Discovered
+from discovered import PROTOCOLS_ROOT, Discovered
 
 # A bench family's FOLDER is `INSTRUMENT.<Family>`; its NAME — the type, the
 # topic, the container name — is `<Family>`. Kept here rather than imported
@@ -75,6 +75,47 @@ UUID_RE = re.compile(
 
 # THE WORDS THAT ARE NOT AN ANSWER.
 PLACEHOLDER_SEGMENTS = frozenset({"generic", "device", "unknown", "unidentified", "inst", ""})
+
+# A HOST NAME IS NOT A MODEL. Measured 2026-10-25: the DNS-SD and NMOS hunters
+# put the mDNS host in `model` (`WBS-32me.local`, `5587bfe3-…-6dea2a38b946.local`),
+# and the launcher named containers `apk-nmos-wbs-32me.local-44.44.44.158` and
+# `apk-chromecast-5587bfe3-…local-4google-cast-group-…`, launched a driver for
+# a "model" no catalogue has, and — since a specific model never yields to
+# another — kept the hostname even after the Cast hunter said "Google Cast Group".
+# The wire spelling `_local` (a topic segment cannot hold `.`) counts too.
+HOSTNAME_MODEL_RE = re.compile(r"^[a-z0-9-]+(?:[._][a-z0-9-]+)*[._]local\.?$", re.IGNORECASE)
+
+# Compose's bookkeeping labels. The one plugin image is BUILT by compose, so it
+# carries `com.docker.compose.project/service/version` of whichever service built
+# it last, and Docker copies image labels onto every container made from it:
+# 17 instrument containers claimed to be compose service `serial_com` (or
+# `dante`) of project `apk-audio` — so `compose down --remove-orphans` on that
+# project owns them, and DockTor files them under a service they are not.
+# An mDNS host inside an id: `appletv-living-room.local`, `nmos:WBS-32me.local:80`,
+# `WBS-32ME-RIGHT_local_80` (topic spelling).
+HOST_IN_ID_RE = re.compile(r"[._]local(?=$|[-_:.])", re.IGNORECASE)
+
+COMPOSE_LABEL_PREFIX = "com.docker.compose."
+
+
+def is_hostname(value: Any) -> bool:
+    """True for an mDNS host name (`x.local`, or `x_local` as a topic spells it)."""
+    return bool(HOSTNAME_MODEL_RE.match(_text(value)))
+
+
+def compose_labels_blanked(image_labels: Optional[Dict[str, str]]) -> Dict[str, str]:
+    """`{key: ""}` for every compose label the image would hand a container.
+
+    A container cannot drop a label its image carries; it can only overwrite
+    it. Empty is the overwrite: `com.docker.compose.project=` matches no
+    project, so compose neither lists nor removes the container.
+    """
+    return {k: "" for k in (image_labels or {}) if k.startswith(COMPOSE_LABEL_PREFIX)}
+
+
+def carries_compose_labels(labels: Optional[Dict[str, str]]) -> bool:
+    """A launched container still claiming a compose project or service."""
+    return any(k.startswith(COMPOSE_LABEL_PREFIX) and _text(v) for k, v in (labels or {}).items())
 
 IGNORED_DEVICE_TOKENS = frozenset({
     "event", "_event", "status", "_status", "lifecycle", "_lifecycle",
@@ -431,6 +472,28 @@ ATF_COM = 0x2  # neighbour entry complete — the host answered ARP
 # evidence (unreachable, a different MAC at the IP, the hunter saying
 # unreachable/offline/wiped) buries sooner, after LIVENESS_STRIKES passes.
 VERIFIED_TTL_SECS = 300.0
+
+# ── A LIVE HUNTER'S "ONLINE" IS PROOF; A DEAD HUNTER'S IS HISTORY.
+# Measured 2026-10-25 05:05:01: seven apk-usb-*, a serial and a PTP container
+# buried together as "stale: last verified ~300s ago" and re-created. They have
+# no IP and no MAC, so the patrol had nothing to re-check, and a presence
+# document is written only on a TRANSITION — a device that stays online says so
+# once. So the join's `online` re-verifies a record on every patrol pass, but
+# only while the hunter that wrote it is ALIVE. A retained "online" left by a
+# hunter that has since died must not: that is trusting something nobody has
+# verified for five minutes.
+#
+# HOW "ALIVE" IS READ: the runner's `{proto}/incoming/telemetry` tick (every
+# 15 s, apkaudio-plugin-runner's TICK), counted only when it arrives LIVE. A
+# retained copy is the broker's memory of a tick, delivered at subscribe time
+# whether or not the process still exists. Not `{proto}/status`: it is a
+# retained "online" that read online for Plugin-NETGEAR while it crash-looped.
+# Not `{proto}/incoming/state`: its last-will word "unavailable" is ALSO what a
+# live hunter that sees nothing says — 20 healthy hunters read "unavailable".
+HUNTER_TELEMETRY_LEAF = "incoming/telemetry"
+HUNTER_TICK_SECS = 15.0
+# Four ticks: three missed in a row is a dead hunter, one is a slow broker.
+HUNTER_FRESH_SECS = 4 * HUNTER_TICK_SECS
 ABSENT_STATUSES = frozenset({"offline", "unreachable", "gone", "dead"})
 # Serial numbers that identify nothing: the 34401A answers *IDN? with "0".
 NON_SERIALS = frozenset({"", "0", "none", "n/a", "na", "null", "unknown", "-"})
@@ -494,10 +557,10 @@ def identity_improves(current: str, candidate: str) -> bool:
     """True when `candidate` is a better family/model than `current`: it fills
     a blank or replaces a generic word. Specific never yields to specific."""
     cand = _text(candidate)
-    if not cand or _is_placeholder(cand) or cand.lower() in GENERIC_IDENTITY_WORDS:
+    if not cand or _is_placeholder(cand) or cand.lower() in GENERIC_IDENTITY_WORDS or is_hostname(cand):
         return False
     cur = _text(current)
-    return not cur or _is_placeholder(cur) or cur.lower() in GENERIC_IDENTITY_WORDS
+    return not cur or _is_placeholder(cur) or cur.lower() in GENERIC_IDENTITY_WORDS or is_hostname(cur)
 
 
 def now_iso() -> str:
@@ -669,6 +732,29 @@ class DockerEngineClient:
             except Exception:
                 pass
         return None
+
+    def image_labels(self, image: str) -> Dict[str, str]:
+        """The labels `image` hands every container made from it ({} if unknown)."""
+        import urllib.parse
+        if self.use_socket and os.path.exists(self.socket_path):
+            try:
+                status, data = self._socket_request(
+                    "GET", f"/v1.45/images/{urllib.parse.quote(image, safe='')}/json")
+                if status == 200 and isinstance(data, dict):
+                    return dict((data.get("Config") or {}).get("Labels") or {})
+            except Exception:
+                pass
+        if self._cli_path:
+            try:
+                res = subprocess.run(
+                    [self._cli_path, "image", "inspect", "-f", "{{json .Config.Labels}}", image],
+                    capture_output=True, text=True, timeout=5,
+                )
+                if res.returncode == 0:
+                    return dict(json.loads(res.stdout or "null") or {})
+            except Exception:
+                pass
+        return {}
 
     def create_container(
         self,
@@ -930,6 +1016,8 @@ class InstrumentPodManager:
         self.verified_at: Dict[str, float] = {}
         # device_id -> when this record came to exist (adopted or discovered).
         self.tracked_since: Dict[str, float] = {}
+        # protocol token -> when its hunter's telemetry last arrived LIVE.
+        self.hunter_beat: Dict[str, float] = {}
         self._patrol_thread: Optional[threading.Thread] = None
 
         # Resolve host directories for INSTRUMENTS and plugin to mount into containers
@@ -1067,6 +1155,9 @@ class InstrumentPodManager:
         }:
             fam = ""
         mod = "" if _is_placeholder(model) else _text(model)
+        # A host name is where the device answers, not what it is.
+        if is_hostname(mod):
+            mod = ""
 
         if mod:
             hit = self._catalog().get(mod.lower())
@@ -1079,11 +1170,24 @@ class InstrumentPodManager:
             fam = "" if _is_placeholder(protocol) else _text(protocol)
         return fam, mod
 
-    def make_container_name(self, family: str, model: str, device_id: str) -> str:
-        """Deterministic container name: apk-<TYPE>-<MODEL>-<id>."""
+    def make_container_name(self, family: str, model: str, device_id: str,
+                            serial: Any = "", mac: Any = "", uuid: Any = "") -> str:
+        """Deterministic container name: apk-<TYPE>-<MODEL>-<id>.
+
+        THE ID SEGMENT IS AN IDENTITY, NOT A HOST NAME. A device filed under
+        its mDNS name (`appletv:Living-Room.local`) is named by its serial,
+        MAC or uuid when the record has one, else by the id with the `.local`
+        host taken out — the name a DHCP lease or a rename does not move.
+        """
+        if HOST_IN_ID_RE.search(_text(device_id)):
+            raw = _text(device_id)
+            device_id = (usable_serial(serial) or _text(mac).replace(":", "-") or _text(uuid)
+                         or extract_uuid(raw) or (extract_mac(raw) or "").replace(":", "-")
+                         # Nothing but the host to go on: its words, not its domain.
+                         or re.sub(r"[._]local(?=$|[-_:.])", "", raw, flags=re.IGNORECASE))
         parts = [CONTAINER_PREFIX]
         for raw in (family, model):
-            if _is_placeholder(raw):
+            if _is_placeholder(raw) or is_hostname(raw):
                 continue
             slug = sanitize_container_name(_text(raw), fallback="").lower()
             if slug and slug not in PLACEHOLDER_SEGMENTS:
@@ -1102,7 +1206,8 @@ class InstrumentPodManager:
 
     def _rename_to_current_identity(self, inst: InstrumentRecord) -> bool:
         """Move an instrument to the name its identity now earns."""
-        desired = self.make_container_name(inst.family, inst.model, inst.device_id)
+        desired = self.make_container_name(inst.family, inst.model, inst.device_id,
+                                           inst.serial, inst.mac, inst.uuid)
         previous = inst.container_name
         if desired == previous:
             return False
@@ -1403,9 +1508,21 @@ class InstrumentPodManager:
             inst = self.instruments.get(target_id)
             if inst is None and not allow_create:
                 return None
+            # A SIGHTING THAT SAYS "NOT HERE" MINTS NOTHING. Measured
+            # 2026-10-25: the VISA hunter re-publishes its /dev/ttyS0 object
+            # (`connected: 0`, `reachable: 0` — nothing on the port) on every
+            # sweep; each one made a fresh record that could never launch, the
+            # patrol buried it three strikes later ("bus says offline for 3
+            # probes — removing apk-serial_port-ttys0-devttys0", a container
+            # that never existed), and the next sweep made it again: 148 of
+            # 3000 log lines. An absent status still updates — and so buries —
+            # a record that exists; it never makes one.
+            if inst is None and absent:
+                return None
 
             if inst is None:
-                c_name = self.make_container_name(family, model, target_id)
+                c_name = self.make_container_name(family, model, target_id, serial,
+                                                  found_mac if given_mac or verifying else "", found_uuid or "")
                 inst = InstrumentRecord(
                     device_id=target_id,
                     family=family,
@@ -1565,7 +1682,8 @@ class InstrumentPodManager:
 
     def _launch_container_locked(self, inst: InstrumentRecord) -> bool:
         """Launch or adopt container for this instrument record."""
-        c_name = inst.container_name or self.make_container_name(inst.family, inst.model, inst.device_id)
+        c_name = inst.container_name or self.make_container_name(
+            inst.family, inst.model, inst.device_id, inst.serial, inst.mac, inst.uuid)
         inst.container_name = c_name
 
         image = self._resolve_image()
@@ -1582,6 +1700,10 @@ class InstrumentPodManager:
                 if isinstance(m, dict)
             ]
             has_mounts = "/instruments" in existing_mounts or "/plugins" in existing_mounts
+            # One made before compose labels were blanked is remade, once —
+            # adopting it would keep it in a compose project it is not part of.
+            if carries_compose_labels((existing.get("Config") or {}).get("Labels")):
+                has_mounts = False
             state = existing.get("State", {})
             is_running = state.get("Running", False) if isinstance(state, dict) else (state == "running")
 
@@ -1661,6 +1783,13 @@ class InstrumentPodManager:
             "apk.audio.api_spec": f"/api/instrument/{inst.family}/{inst.model}/{inst.model}.api.json",
             "apk.audio.socket_ws": f"/ws/instrument/{inst.family}/{inst.model}",
         }
+        # Not compose's: overwrite what the image would copy in. Our own keys
+        # win any clash, and none of ours starts with the compose prefix.
+        try:
+            image_labels = self.docker.image_labels(image)
+        except Exception:
+            image_labels = {}
+        labels = {**compose_labels_blanked(image_labels if isinstance(image_labels, dict) else {}), **labels}
 
         # The worker command executed inside container
         # POSIX sh, not python: the plugin image carries no interpreter. The
@@ -1841,6 +1970,10 @@ class InstrumentPodManager:
                         self.verified_at[dev_id] = now  # its own MAC, at its IP
                 if not strike and inst.status.lower() in ABSENT_STATUSES:
                     strike = f"bus says {inst.status}"
+                # Nothing against it, and a LIVE hunter's join says online:
+                # that is the device verified now (see HUNTER_FRESH_SECS).
+                if not strike and self._vouched_by_live_hunter(dev_id, now):
+                    self.verified_at[dev_id] = now
 
                 anchor = self.verified_at.get(dev_id)
                 if anchor is None:
@@ -1862,6 +1995,42 @@ class InstrumentPodManager:
                     buried.append(dev_id)
         return buried
 
+    def on_hunter_message(self, topic: str, retained: bool) -> None:
+        """Stamp a hunter alive on its LIVE telemetry tick; anything else is ignored."""
+        if retained or not topic.startswith(PROTOCOLS_ROOT) or not topic.endswith("/" + HUNTER_TELEMETRY_LEAF):
+            return
+        proto = topic[len(PROTOCOLS_ROOT):-len("/" + HUNTER_TELEMETRY_LEAF)]
+        if proto and "/" not in proto:
+            with self.lock:
+                self.hunter_beat[proto] = self.clock()
+
+    def hunter_alive(self, proto: str, now: Optional[float] = None) -> bool:
+        """Its telemetry arrived live within HUNTER_FRESH_SECS."""
+        beat = self.hunter_beat.get(proto)
+        if beat is None:
+            return False
+        return (self.clock() if now is None else now) - beat < HUNTER_FRESH_SECS
+
+    def _vouched_by_live_hunter(self, dev_id: str, now: float) -> bool:
+        """The join holds one of this record's presence documents as online,
+        and a hunter that linked that document is alive right now.
+
+        The hunter is the `{proto}` of the `System/Protocols/{proto}/Device/…`
+        prefix that wrote the link — the plugin that would have written
+        `lastOffline` had the device gone — not the Discovery topic's protocol
+        word, which is the device's and not necessarily its hunter's.
+        """
+        for topic, owner in self.presence_aliases.items():
+            if owner != dev_id or self.joined.presence.get(topic) is not True:
+                continue
+            for prefix, target in self.joined.links.items():
+                if target != topic:
+                    continue
+                proto = prefix[len(PROTOCOLS_ROOT):].split("/", 1)[0]
+                if self.hunter_alive(proto, now):
+                    return True
+        return False
+
     def _bury_locked(self, dev_id: str, reason: str) -> None:
         """Remove the container and forget the instrument entirely.
 
@@ -1874,9 +2043,22 @@ class InstrumentPodManager:
         self.tracked_since.pop(dev_id, None)
         if inst is None:
             return
-        logger.warning("instrument %s is DEAD (%s) — removing %s", dev_id, reason, inst.container_name)
-        print(f"💀 [INSTRUMENTS] {dev_id} DEAD ({reason}) — removing {inst.container_name}", flush=True)
+        # ONLY A CONTAINER THAT EXISTS IS REMOVED. A record that never
+        # launched (no model yet, never trusted) has a NAME and no container;
+        # "removing" it was a DELETE answered 404 and a log line that lied.
+        # Docker is asked, not the record: an adopted record's state is a guess.
+        launched = False
         if inst.container_name:
+            try:
+                launched = bool(self.docker.get_container(inst.container_name))
+            except Exception:
+                launched = True  # cannot tell: try the removal, it is idempotent
+        if not launched:
+            logger.info("instrument %s forgotten (%s) — no container to remove", dev_id, reason)
+        else:
+            logger.warning("instrument %s is DEAD (%s) — removing %s", dev_id, reason, inst.container_name)
+            print(f"💀 [INSTRUMENTS] {dev_id} DEAD ({reason}) — removing {inst.container_name}", flush=True)
+        if launched:
             try:
                 self.docker.remove_container(inst.container_name, force=True)
             except Exception:
