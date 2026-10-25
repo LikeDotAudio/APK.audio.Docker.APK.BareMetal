@@ -14,11 +14,15 @@ use serde_json::json;
 /// were missing and it did not show, because until 2026-09-25 the image's walk
 /// recognised no `PLUGIN:*` folder as a module at all and published 4 configs.
 /// `visa` joined with step 6.6 (`apk-visa`); the four vendor agents with step 7,
-/// when they moved onto the runner.
-const CONTAINER_MODULES: [&str; 21] = [
+/// when they moved onto the runner. `serial_com`, `desktop_monitor` and
+/// `spacenavigator` are containers that publish their own `/config` too; they
+/// were unreachable here until the walk learned `POD.THICK/PLUGINS/` (2026-10-25),
+/// and listing them is what keeps a checkout run from writing over them.
+const CONTAINER_MODULES: [&str; 24] = [
     "dante", "ravenna", "sap", "dnssd", "printers", "nmos", "nmos-control",
     "appletv", "chromecast", "avb", "ptp", "aes70", "midi", "osc", "aes67", "ping",
     "visa", "netbox", "netgear", "playstation", "trendnet",
+    "serial_com", "desktop_monitor", "spacenavigator",
 ];
 
 /// Publish every protocol crate's config to the broker THIS RUN SELECTED.

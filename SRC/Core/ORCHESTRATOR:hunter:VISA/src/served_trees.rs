@@ -160,13 +160,28 @@ mod serve_tests {
 /// Unprefixed first on purpose: an empty `APK:Softapps/` skeleton survives in
 /// `PODS/POD.THICK/APK:web:Frontend-Assets/SRC/`, and the prefixed name finds
 /// it and mounts nothing.
+///
+/// AND THE NODE BY ITS CHECKOUT NAME. The image copies the node's sources to
+/// `/app/BareMetal`, so `BareMetal` answers there; a checkout files them as
+/// `PODS/POD.THICK/NODE.BareMetal/SRC` (the POD.task rename, 2026-10-16), which
+/// neither spelling reaches — `/BareMetal` mounted `<root>/APK:BareMetal`, a
+/// path that does not exist. Tried last, so the image's answer is unchanged.
 pub(crate) fn served_tree(root: &Path, directory_name: &str) -> PathBuf {
     directory_name
         .strip_prefix("APK:")
         .and_then(|bare| tree_in_root(root, bare))
         .or_else(|| tree_in_root(root, directory_name))
+        .or_else(|| {
+            CHECKOUT_NAMES
+                .iter()
+                .filter(|(served, _)| *served == directory_name)
+                .find_map(|(_, on_disk)| tree_in_root(root, on_disk))
+        })
         .unwrap_or_else(|| root.join(directory_name))
 }
+
+/// A served tree's name on a source checkout, where it is not its own.
+const CHECKOUT_NAMES: [(&str, &str); 1] = [("APK:BareMetal", "NODE.BareMetal/SRC")];
 
 pub(crate) fn mount_repository_trees(mut app: Router, root: &Path) -> Router {
     for (directory_name, mount) in SERVED_TREES {

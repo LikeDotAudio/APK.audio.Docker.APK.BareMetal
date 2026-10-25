@@ -89,6 +89,9 @@ services:
     # the VISA agent is PLUGIN.VISA's container now — the wiring moved there,
     # comments and all (PLUGIN.VISA/Docker/docker-compose.yml).
 
+    # THE ORCHESTRATOR'S PORT, shared with the gateway — see the file.
+    env_file:
+      - orchestrator.env
     environment:
       # WHERE THE BUS IS — the one line a new terminal machine edits, and it is
       # APK_BAREMETAL_MQTT_HOST, not MQTT_HOST.
@@ -115,9 +118,9 @@ services:
       # What this node calls itself on the bus. Defaults to the hostname; set it
       # when the hostname is not the name the bench uses.
       - APK_NODE=${APK_NODE:-}
-      # THE EDITOR'S API (the orchestrator, :8000): loopback AND the docker
+      # THE EDITOR'S API (the orchestrator, :APK_FRAMES_PORT): loopback AND the docker
       # bridge gateway, never the LAN. The web gateway (POD.THIN/WEB.Traffic-Router)
-      # is a bridge container that dials `host.docker.internal:8000`, which is
+      # is a bridge container that dials `host.docker.internal:<that port>`, which is
       # this address; with loopback alone every /api/frames/* through it was a
       # 502 (PLAN-3314.01). `docker0` is an interface NAME, read for its address
       # at start (PLAN-3361.01): `host-gateway` is docker0's address unless the
@@ -128,11 +131,9 @@ services:
       #    /api/frames/save has no auth of its own — the gateway supplies it.
       #    Do not add 0.0.0.0 here; publish through the gateway instead.
       - APK_FRAMES_BIND=${APK_FRAMES_BIND:-127.0.0.1,docker0}
-      # Its port. A host whose 8000 is another stack's (2026-10-25: a NetBox
-      # publishing 127.0.0.1:8000 on the bench) sets this AND the gateway's
-      # APK_FRAMES_UPSTREAM=host.docker.internal:<port> to match; otherwise the
-      # orchestrator exits 98 once a minute and /api/frames/* answers 502.
-      - APK_FRAMES_PORT=${APK_FRAMES_PORT:-8000}
+      # ITS PORT IS NOT HERE: APK_FRAMES_PORT comes from orchestrator.env (the
+      # env_file above), the one file the gateway reads it from too. Listing it
+      # here as well would override that file and split the two again.
       # The supervisor status surface. Loopback — see the network_mode note.
       - APK_STATUS_BIND=127.0.0.1
       - APK_STATUS_PORT=8100

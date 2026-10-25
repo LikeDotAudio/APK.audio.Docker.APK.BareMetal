@@ -19,7 +19,7 @@ pub(crate) const PLUGIN_POD: &str = "POD:APK";
 /// Closed, like `STACK_PLANES`: the pod also holds `AUDIO.komand` and
 /// `CLOCK.Heartbeat`, whose names read as `<Kind>:<token>` and which carry a
 /// `config.ini`, and neither is a module.
-pub(in crate::broker) const POD_GROUPS: [&str; 2] = ["plugin", "LIBRARY"];
+pub(in crate::broker) const POD_GROUPS: [&str; 3] = ["PLUGINS", "plugin", "LIBRARY"];
 
 /// Never descended into by the module walk. None of these can be a module
 /// folder or contain one, so skipping them changes only how long the answer

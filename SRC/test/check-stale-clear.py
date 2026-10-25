@@ -4,7 +4,7 @@
 """A launcher may not report a stale-clear it could not perform.
 
 Owns `rust.py`'s `_scan_for_binary()` and `clear_stale()` -- the pair deciding
-whether an orchestrator from a previous run still holds 127.0.0.1:8000, and the
+whether an orchestrator from a previous run still holds its API port (APK_FRAMES_PORT), and the
 answer that had no name in a list of PIDs: REFUSED.
 
 `rust.py` grants cap_net_raw to the binary it is about to launch, and a process
@@ -269,7 +269,7 @@ try:
     #
     # NOTHING IS LAUNCHED. `_may_launch` returns a boolean and `subprocess.Popen`
     # is its caller's next line, not this one's -- which is why the branch can be
-    # covered without binding 127.0.0.1:8000, held on this bench by the service
+    # covered without binding the API port, held on this bench by the service
     # under test.
     def manager(force):
         m = object.__new__(rust.RustBackendManager)

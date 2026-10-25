@@ -222,7 +222,7 @@ def locate_binary(crate_dir, name, mode):
 # Clearing a leftover process
 # ---------------------------------------------------------------------------
 # Both services are kill-then-launch: an orchestrator from a previous run still
-# owns 127.0.0.1:8000 and every agent socket, so a new one boots into "Address
+# owns its API port (APK_FRAMES_PORT) and every agent socket, so a new one boots into "Address
 # already in use" and serves no API. Observed live — PID 1341306 held the port
 # for six and a half hours running a binary that had already been replaced
 # underneath it.
@@ -795,7 +795,7 @@ class RustBackendManager:
 
         self.format_and_log("SERVICE_LAUNCHING", {"service": "apkaudio-orchestrator", "binary": binary_path, "broker": f"{self.broker}:{self.port}"})
         try:
-            # A leftover orchestrator still owns the API port (127.0.0.1:8000) and
+            # A leftover orchestrator still owns the API port (APK_FRAMES_PORT) and
             # the agents' sockets, so the new one boots with "Address already in
             # use" and no API. Clear it first, exactly as komand is cleared above.
             # Anchored to this binary's path — see clear_stale.
