@@ -213,6 +213,23 @@ class TestPid1Stream(unittest.TestCase):
         self.assertEqual(len(dante), 1)
         self.assertNotIn(dante[0].device_id, self.mgr.verified_at)
 
+    def test_a_name_alone_registers_but_launches_nothing(self):
+        """The bench's NMOS node: a service name, a role, no model."""
+        launched = []
+        self.mgr.auto_launch = True
+        self.mgr._launch_container_locked = lambda inst: launched.append(inst.device_id) or True
+        node = "APK.audio/System/Protocols/nmos/Device/WBS-32ME-RIGHT_local_80"
+        presence = "APK.audio/Discovery/nmos/nmos:WBS-32ME-RIGHT.local:80"
+        self.send(f"{node}/service", "WBS-32ME-RIGHT")
+        self.send(f"{node}/presence_topic", presence)
+        self.send(presence, ON)
+        self.assertEqual(len(self.mgr.instruments), 1, "it is inventory")
+        self.assertEqual(launched, [], "no model, no container")
+        for topic, payload in BENCH:
+            self.send(topic, payload)
+        self.assertIn("dante-00-0a-92-02-77-5b", launched, "the Dante box has a model")
+        self.assertFalse([d for d in launched if "wbs" in d.lower()], launched)
+
     def test_ingest_names_only_what_it_touched(self):
         d = discovered.Discovered()
         self.assertEqual(d.ingest(f"{DANTE}/model", "Audinate DCM"), [], "no link yet: nothing to name")

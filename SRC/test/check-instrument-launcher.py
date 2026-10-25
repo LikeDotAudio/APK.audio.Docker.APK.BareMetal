@@ -406,6 +406,34 @@ class TestInstrumentPodManager(unittest.TestCase):
         })
         self.assertEqual(len(self.mgr.instruments), 1)
 
+    @patch.object(InstrumentPodManager, "_launch_container_locked")
+    def test_a_serial_from_another_protocol_contradicts_nothing(self, mock_launch):
+        """The bench's Metro16: Dante files it by MAC, its PTP clock by clock
+        identity. Both are that protocol's serial, not comparable ones, so the
+        MAC match folds them instead of burying the Dante box as `superseded`."""
+        mock_launch.return_value = True
+        self.mgr.on_device_discovered({
+            "id": "dante:00:0a:92:02:77:5b", "protocol": "dante", "model": "Audinate DCM",
+            "make": "PreSonus", "serial": "00:0a:92:02:77:5b", "mac": "00:0a:92:02:77:5b",
+        })
+        self.mgr.on_device_discovered({
+            "id": "ptp:00_0A_92_FF_FE_02_77_5B-1-d0", "protocol": "ptp", "model": "PTP Clock",
+            "class": "Clock", "serial": "00_0A_92_FF_FE_02_77_5B-1-d0",
+        })
+        recs = list(self.mgr.instruments.values())
+        self.assertEqual(len(recs), 1, sorted(self.mgr.instruments))
+        self.assertEqual((recs[0].protocol, recs[0].model), ("dante", "Audinate DCM"))
+        self.mgr.docker.remove_container.assert_not_called()
+
+    @patch.object(InstrumentPodManager, "_launch_container_locked")
+    def test_a_serial_from_the_same_protocol_still_contradicts(self, mock_launch):
+        mock_launch.return_value = True
+        self.mgr.on_device_discovered({"id": "visa:MY1", "protocol": "visa", "model": "33210A",
+                                       "serial": "MY1", "mac": "00:30:d3:1e:2a:01"})
+        self.mgr.on_device_discovered({"id": "visa:MY2", "protocol": "visa", "model": "33210A",
+                                       "serial": "MY2", "mac": "00:30:d3:1e:2a:01"})
+        self.assertEqual(len(self.mgr.instruments), 2)
+
     # ── FILTERING GHOSTS & METADATA ───────────────────────────────────────
 
     def test_ignored_meta_topics_and_numbers(self):
@@ -728,13 +756,21 @@ class TestVisaDeviceObject(unittest.TestCase):
         self.send(self.NODE, json.dumps(doc))
         self.assertEqual(self.mgr.instruments["34401a-dev2"].status, "offline")
 
-    def test_non_visa_eight_part_leaf_unchanged(self):
+    def test_a_non_visa_leaf_never_mints_a_device_of_its_own(self):
+        """Not even `resource`: under the eight-segment shape it is an address,
+        and what the device IS arrives through the join (link + identity)."""
         base = "APK.audio/System/Protocols/chromecast/Device/speaker/garage_speaker"
         self.send(base + "/friendly_name", "Garage")
-        self.assertEqual(self.mgr.instruments, {}, "a non-announcing leaf never creates")
         self.send(base + "/resource", "192.168.1.77")
-        self.assertIn("garage_speaker", self.mgr.instruments)
-        self.assertEqual(self.mgr.instruments["garage_speaker"].protocol, "chromecast")
+        self.assertEqual(self.mgr.instruments, {}, "an address is not an identity")
+        presence = "APK.audio/Discovery/chromecast/chromecast:0bb426e5069e6ecc0866a8a9f387e649"
+        self.send(base + "/model", "Google Nest Mini")
+        self.send(base + "/presence_topic", presence)
+        self.send(presence, '{"lastDiscovered":"2026-10-25T04:43:17.000Z","lastOffline":null,'
+                            '"lastOnline":"2026-10-25T04:43:17.000Z"}')
+        recs = list(self.mgr.instruments.values())
+        self.assertEqual(len(recs), 1, sorted(self.mgr.instruments))
+        self.assertEqual((recs[0].protocol, recs[0].model), ("chromecast", "Google Nest Mini"))
 
     def test_legacy_visa_leaf_still_works(self):
         self.send(self.NODE + "/resource", "TCPIP::44.44.44.222::gpib7,5::INSTR")

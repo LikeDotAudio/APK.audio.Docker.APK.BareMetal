@@ -280,11 +280,20 @@ TOPIC_MODEL_FALLBACK = "Device"
 # container: 7 for one Chromecast, 12 for one NMOS node, 13 for one SAP stream,
 # 162 in all after a bench restart replayed the retained tree.
 # SO: under Device/, only these two leaves may CREATE. Every other leaf updates
-# a device that already exists and otherwise does nothing at all. The one
-# family the grammar DOES declare — APK.audio/Discovery/{protocol}/{deviceId},
-# payload DiscoveryPresence — still creates, because announcing a device is
-# precisely what it is for.
+# a device that already exists and otherwise does nothing at all. A
+# Discovery/{protocol}/{deviceId} presence document does NOT create either: it
+# carries no identity, and a device registers through the join (`on_sighting`).
 DEVICE_ANNOUNCING_LEAVES = frozenset({"resource", "raw_idn"})
+
+
+def leaf_may_create(leaf: str, model: str) -> bool:
+    """May this per-field leaf mint a record? Only an announcing leaf, and only
+    where the topic itself says WHAT the device is — the nine-segment VISA
+    shape `…/Device/{family}/{model}/{dev}/{leaf}`. Under every other shape a
+    `resource` leaf is an address and nothing more; it minted identity-less
+    records (`garage_speaker`, model empty) that the join now registers with
+    their identity instead."""
+    return leaf in DEVICE_ANNOUNCING_LEAVES and bool(_text(model))
 
 # ONE RETAINED OBJECT PER VISA DEVICE. The hunter now publishes the whole
 # device as a JSON object on .../visa/Device/<Type>/<Model>/<DevId> (eight
@@ -1141,14 +1150,22 @@ class InstrumentPodManager:
 
     @staticmethod
     def _contradiction(inst: InstrumentRecord, serial: Any, mac: Optional[str],
-                       uuid: Optional[str]) -> str:
+                       uuid: Optional[str], protocol: str = "") -> str:
         """Why this sighting cannot be that record ("" when nothing says so).
 
         Only real identities count, and only when BOTH sides have one: a
         serial of "0" or "n/a", a missing MAC or uuid, contradicts nothing.
+
+        A SERIAL IS ITS PROTOCOL'S. Dante files the Metro16 by its MAC, PTP
+        files the same box's clock by its clock identity; both are "serial",
+        neither is the other's. Compared across protocols they always differ,
+        which buried the Dante record as `superseded` the moment its own PTP
+        clock was matched to it by MAC. MAC and uuid are hardware-wide and
+        still contradict across protocols.
         """
         mine, theirs = usable_serial(inst.serial), usable_serial(serial)
-        if mine and theirs and mine != theirs:
+        same_namespace = not protocol or not inst.protocol or protocol == inst.protocol
+        if same_namespace and mine and theirs and mine != theirs:
             return f"serial {theirs} is not {mine}"
         if mac and inst.mac and mac.lower() != inst.mac.lower():
             return f"MAC {mac} is not {inst.mac}"
@@ -1316,7 +1333,7 @@ class InstrumentPodManager:
                         canonical_id = candidate
                         break
                     continue  # stale index entry: it names nothing any more
-                if self._contradiction(rec, serial, found_mac, found_uuid):
+                if self._contradiction(rec, serial, found_mac, found_uuid, protocol):
                     continue
                 if route in ("ip", "host") and not self._is_trusted(candidate, now):
                     continue
@@ -1358,7 +1375,7 @@ class InstrumentPodManager:
             # (a retained replay) may not overrule a trusted record.
             existing = self.instruments.get(target_id)
             if existing is not None:
-                why = self._contradiction(existing, serial, found_mac, found_uuid)
+                why = self._contradiction(existing, serial, found_mac, found_uuid, protocol)
                 old_ip = self._record_ip(existing)
                 if not why and found_ip and old_ip and found_ip != old_ip:
                     why = f"moved {old_ip} -> {found_ip}"
@@ -1456,7 +1473,15 @@ class InstrumentPodManager:
             # A device the protocol layer has just called offline gets no
             # container — the patrol would only have to take it away again.
             # And none for one that is not verified present right now.
+            #
+            # AND NONE FOR A DEVICE WITHOUT A MODEL. The record is inventory
+            # (a NMOS node known by its service name alone is still a node);
+            # a container is a driver for a model, and one launched without
+            # it carries APK_INSTRUMENT_MODEL= empty and an api_spec of
+            # `/api/instrument/nmos//.api.json` that resolves to nothing. It
+            # launches on the sighting that names the model.
             if (self.auto_launch and inst.container_status != "running"
+                    and _text(inst.model)
                     and inst.status.lower() not in ABSENT_STATUSES
                     and self._is_trusted(target_id, now)):
                 self._launch_container_locked(inst)

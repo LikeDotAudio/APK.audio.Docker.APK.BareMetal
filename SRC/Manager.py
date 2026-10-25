@@ -234,7 +234,7 @@ def run_discover(args) -> int:
 
                 inst = mgr.on_device_discovered(
                     info,
-                    allow_create=leaf in instrument_launcher.DEVICE_ANNOUNCING_LEAVES,
+                    allow_create=instrument_launcher.leaf_may_create(leaf, model),
                 )
                 if inst is not None:
                     discovered_now.append(inst)
