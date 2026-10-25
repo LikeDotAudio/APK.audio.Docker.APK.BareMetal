@@ -192,11 +192,47 @@ services:
       retries: 3
       start_period: 20s
 
+  # THE ORCHESTRATOR'S DOOR FOR THE GATEWAY, AS A UNIX SOCKET. The orchestrator runs on
+  # the host network (Node-BareMetal, above) and Portal-Gateway on a bridge, and a host
+  # firewall (ufw, measured 2026-10-25 on the bench) drops every connection from a bridge
+  # to the host — so /api/frames answered 502 although the orchestrator answered 200 on
+  # 127.0.0.1. A socket in a shared volume crosses network namespaces without crossing
+  # the firewall: this relay, on the host network, listens on it and dials the
+  # orchestrator's loopback port; the gateway's Caddyfile dials the socket. node:22-alpine
+  # because the bench already has it and the relay is ten lines of `net`.
+  frames-relay:
+    image: node:22-alpine
+    container_name: Node-FramesRelay
+    restart: unless-stopped
+    network_mode: host
+    env_file:
+      - orchestrator.env
+    volumes:
+      - type: volume
+        source: frames-socket
+        target: /run/apk-frames
+    command:
+      - node
+      - -e
+      - |
+        const net = require('net'), fs = require('fs');
+        const sock = '/run/apk-frames/frames.sock', port = Number(process.env.APK_FRAMES_PORT || 8090);
+        try { fs.unlinkSync(sock); } catch {}
+        net.createServer((c) => {
+          const u = net.connect(port, '127.0.0.1');
+          c.pipe(u).pipe(c);
+          u.on('error', () => c.destroy());
+          c.on('error', () => u.destroy());
+        }).listen(sock, () => { fs.chmodSync(sock, 0o666); console.log(`frames relay: $${sock} -> 127.0.0.1:$${port}`); });
+
 volumes:
   baremetal-state:
     name: apkaudio-baremetal_baremetal-state
   gui-frames:
     name: apkaudio-baremetal_gui-frames
+  # the orchestrator's socket for Portal-Gateway (frames-relay above; WEB.Traffic-Router mounts it too)
+  frames-socket:
+    name: apkaudio_frames-socket
   # LOGGER STORAGE — owned by DATABSE:volume:Log STORAGE, which is up first.
   apk-audio-logs:
     name: apk-audio-logs
