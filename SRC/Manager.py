@@ -166,7 +166,6 @@ def run_discover(args) -> int:
     """Run/trigger device discovery and launch a Docker container in the pod for each discovered instrument."""
     import paho.mqtt.client as mqtt
     import instrument_launcher
-    from discovered import Discovered
 
     mgr = instrument_launcher.get_pod_manager(broker_host=args.host, broker_port=args.port)
     print(f"🔍 Initiating discovery on broker {args.host}:{args.port}...")
@@ -176,8 +175,9 @@ def run_discover(args) -> int:
     # lastOnline / lastOffline / lastDiscovered. What a device IS comes from
     # the Protocols subtree through its presence_topic link, so every message
     # is folded into the join and the Discovery topics are acted on only
-    # after the observation window, once both halves have arrived.
-    joined = Discovered()
+    # after the observation window, once both halves have arrived. The join
+    # is the manager's own — the same one the PID-1 stream reads.
+    joined = mgr.joined
 
     def on_msg(_c, _u, msg):
         topic = msg.topic
@@ -263,28 +263,7 @@ def run_discover(args) -> int:
     # nothing about what it is (a link and nothing beside it, or no link) is
     # not created: that is the identity-less "chromecast/" record this replaces.
     for presence_topic in joined.presence_topics():
-        seen = joined.sighting(presence_topic)
-        if seen is None or not seen["registerable"]:
-            continue
-        proto, dev_id = seen["protocol"], seen["device_id"]
-        if proto.startswith("_") or instrument_launcher.is_ignored_device(dev_id, proto):
-            continue
-        who = seen["identity"]
-        info = {
-            # The name the protocol layer already filed this device under, if
-            # it did (a VISA object), so the two roads land on one record.
-            "id": mgr.presence_aliases.get(presence_topic, dev_id),
-            "protocol": proto,
-            "presence_topic": presence_topic,
-            "make": who["make"],
-            "model": who["model"],
-            "class": who["class"],
-            "name": who["name"],
-            "serial": who["serial"],
-            "resource": who["address"],
-            "status": "online" if seen["online"] else "offline",
-        }
-        inst = mgr.on_device_discovered({k: v for k, v in info.items() if v})
+        inst = mgr.on_sighting(joined.sighting(presence_topic))
         if inst is not None:
             discovered_now.append(inst)
 

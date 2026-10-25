@@ -32,6 +32,8 @@ import urllib.parse
 from datetime import datetime, timezone
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
+from discovered import Discovered
+
 # A bench family's FOLDER is `INSTRUMENT.<Family>`; its NAME — the type, the
 # topic, the container name — is `<Family>`. Kept here rather than imported
 # from node_paths because this module also runs where node_paths is absent.
@@ -891,6 +893,10 @@ class InstrumentPodManager:
         self.devices_by_topic: Dict[str, str] = {}
         # presence topic -> the device_id the PROTOCOL layer knows it by.
         self.presence_aliases: Dict[str, str] = {}
+        # THE ONE JOIN of presence and identity (discovered.py). A presence
+        # document says only lastOnline/lastOffline/lastDiscovered; what the
+        # device IS arrives on its hunter's Protocols topics through the link.
+        self.joined = Discovered()
         # Multi-attribute hardware & network correlation indices
         self.by_ip: Dict[str, str] = {}
         self.by_mac: Dict[str, str] = {}
@@ -1156,6 +1162,53 @@ class InstrumentPodManager:
         if stamp is None:
             return False
         return (self.clock() if now is None else now) - stamp < VERIFIED_TTL_SECS
+
+    def on_sighting(self, seen: Optional[dict], verified: bool = True) -> Optional[InstrumentRecord]:
+        """Register one device as the join (`discovered.Discovered.sighting`) sees it.
+
+        IDENTITY FROM THE LINK, LIVENESS FROM PRESENCE. A sighting that is not
+        registerable — a link with nothing beside it, or a presence document
+        nothing links to — creates nothing: that is the identity-less
+        container (`APK_INSTRUMENT_MODEL=` empty) this replaces. The one
+        mapping from a sighting to a record, used by the PID-1 stream and by
+        `Manager.py discover` alike.
+        """
+        if seen is None or not seen.get("registerable"):
+            return None
+        presence_topic, proto, dev_id = seen["presence_topic"], seen["protocol"], seen["device_id"]
+        if proto.startswith("_") or is_ignored_device(dev_id, proto):
+            return None
+        who = seen["identity"]
+        info = {
+            # The name the protocol layer already filed this device under, if
+            # it did (a VISA object), so the two roads land on one record.
+            "id": self.presence_aliases.get(presence_topic, dev_id),
+            "protocol": proto,
+            "presence_topic": presence_topic,
+            "make": who["make"],
+            "model": who["model"],
+            "class": who["class"],
+            "name": who["name"],
+            "serial": who["serial"],
+            "resource": who["address"],
+            "status": "online" if seen["online"] else "offline",
+        }
+        info = {k: v for k, v in info.items() if v}
+        info["_verified"] = bool(verified)
+        return self.on_device_discovered(info)
+
+    def on_join_message(self, topic: str, payload: str, verified: bool = True) -> List[InstrumentRecord]:
+        """STREAMING: fold one bus message into the join and register whatever
+        it made (or kept) registerable. Either half may arrive first — a
+        presence document before its link, or the identity before the presence
+        — and the device registers on whichever message completes it."""
+        found: List[InstrumentRecord] = []
+        with self.lock:
+            for presence_topic in self.joined.ingest(topic, payload):
+                inst = self.on_sighting(self.joined.sighting(presence_topic), verified=verified)
+                if inst is not None:
+                    found.append(inst)
+        return found
 
     def on_device_discovered(self, info: dict, allow_create: bool = True) -> Optional[InstrumentRecord]:
         """Handle a device discovery event from MQTT or active sweep."""

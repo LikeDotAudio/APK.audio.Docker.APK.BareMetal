@@ -721,43 +721,23 @@ class ProtocolPlane:
         A RETAINED MESSAGE IS HISTORY. It replays on subscribe at any age, so
         it may still create a record (a hint to try) but never verifies one;
         see instrument_launcher.VERIFIED_TTL_SECS.
+
+        A PRESENCE DOCUMENT CARRIES NO IDENTITY (PLAN-3318.01): it is only
+        lastOnline / lastOffline / lastDiscovered. Read as a device, it
+        launched containers with no make, no model, no class
+        (`apk-chromecast-44.44.44.156`, `APK_INSTRUMENT_MODEL=` empty). So
+        every Discovery and Protocols message is folded into the manager's
+        one join (discovered.py) and a device registers only once the join
+        knows what it is — on whichever half arrives last. The join runs in
+        `finally`, after the protocol-leaf path below, so a VISA object has
+        already named its presence alias when its sighting registers.
         """
         if not hasattr(self.supervisor, "instrument_manager"):
             return
         mgr = self.supervisor.instrument_manager
         try:
-            # 1. Direct discovery presence: APK.audio/Discovery/{proto}/{deviceId}
+            # 1. Presence: APK.audio/Discovery/{proto}/{deviceId} — the join only.
             if topic.startswith("APK.audio/Discovery/"):
-                parts = topic.split("/")
-                if len(parts) >= 4:
-                    proto = parts[2]
-                    dev_id = parts[3]
-                    # Filter metadata topics, lifecycle events, engine status, and non-device ids
-                    if proto.startswith("_") or dev_id.startswith("_"):
-                        return
-                    if proto.lower() in {"engine", "lifecycle", "events"}:
-                        return
-                    if dev_id.lower() in {"event", "status", "lifecycle", "channels", "n-a", "state", "device", ""}:
-                        return
-                    if dev_id.isdigit():
-                        return
-                    if instrument_launcher.is_ignored_device(dev_id, proto):
-                        return
-                    try:
-                        data = json.loads(payload) if payload else {}
-                    except Exception:
-                        data = {}
-                    if isinstance(data, dict):
-                        data.setdefault("id", dev_id)
-                        data.setdefault("protocol", proto)
-                        # THE TOPIC IS THE DEVICE'S PRESENCE ADDRESS, and
-                        # the protocol layer names it back when it finally
-                        # identifies the thing. Passing it is what lets the
-                        # launcher recognise this message and the identified
-                        # device as ONE instrument instead of two.
-                        data.setdefault("presence_topic", topic)
-                        data["_verified"] = not retained
-                        mgr.on_device_discovered(data)
                 return
 
             # 2. Protocol device topics:
@@ -845,6 +825,13 @@ class ProtocolPlane:
                 return
         except Exception:
             pass
+        finally:
+            # 3. The join: identity through the link, liveness from presence.
+            if topic.startswith(("APK.audio/Discovery/", "APK.audio/System/Protocols/")):
+                try:
+                    mgr.on_join_message(topic, payload, verified=not retained)
+                except Exception:
+                    pass
 
     def host_process(self):
         """The agent whose process hosts every protocol thread.

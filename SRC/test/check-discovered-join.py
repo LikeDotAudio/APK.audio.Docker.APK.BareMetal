@@ -2,7 +2,9 @@
 # Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 # MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 """Tests for the presence ⋈ identity join (`Baremetal:Manager/discovered.py`)
-and for `Manager.py discover`, which now reads identity through it.
+for `Manager.py discover`, which now reads identity through it, and for the
+PID-1 serve path (`agent_supervision.ProtocolPlane.on_bus_message`), which
+reads it STREAMING.
 
 The bus below is a slice of this bench's retained tree, captured 2026-09-27.
 
@@ -165,6 +167,61 @@ class TestManagerDiscover(unittest.TestCase):
                          "a link with nothing beside it created a record")
         self.assertNotIn("Metro16-DANTE2AVB", records, "an unlinked presence document created a record")
 
+
+
+class TestPid1Stream(unittest.TestCase):
+    """The live launcher folds every message into the manager's join and
+    registers a device only when the join knows what it is."""
+
+    def setUp(self):
+        import agent_supervision
+        docker = MagicMock()
+        docker.socket_available = False
+        docker.list_containers.return_value = []
+        self.mgr = InstrumentPodManager(docker_client=docker, auto_launch=False)
+        self.mgr.arp_mac = lambda ip: None
+        plane = MagicMock()
+        plane.supervisor.instrument_manager = self.mgr
+        self.send = lambda topic, payload, retained=False: agent_supervision.ProtocolPlane.on_bus_message(
+            plane, topic, payload, retained)
+
+    def records(self):
+        return {i.device_id: i for i in self.mgr.instruments.values()}
+
+    def test_a_presence_document_alone_launches_nothing(self):
+        """The bench's `apk-chromecast-44.44.44.163`: a presence nothing links to."""
+        self.send("APK.audio/Discovery/chromecast/chromecast:44.44.44.163", ON)
+        self.send("APK.audio/System/Protocols/ravenna/Device/APK-Shop_local/presence_topic", CAST_PRESENCE)
+        self.send(CAST_PRESENCE, ON)
+        self.assertEqual(self.mgr.instruments, {})
+
+    def test_identity_arrives_whichever_half_comes_last(self):
+        for order in (BENCH, list(reversed(BENCH))):
+            self.setUp()
+            for topic, payload in order:
+                self.send(topic, payload)
+            dante = [i for i in self.records().values() if i.protocol == "dante"]
+            self.assertEqual(len(dante), 1, sorted(self.records()))
+            self.assertEqual((dante[0].make, dante[0].model, dante[0].status),
+                             ("PreSonus", "Audinate DCM", "online"))
+            self.assertNotIn("Metro16-DANTE2AVB", self.records())
+
+    def test_a_retained_replay_registers_but_does_not_verify(self):
+        for topic, payload in BENCH:
+            self.send(topic, payload, retained=True)
+        dante = [i for i in self.records().values() if i.protocol == "dante"]
+        self.assertEqual(len(dante), 1)
+        self.assertNotIn(dante[0].device_id, self.mgr.verified_at)
+
+    def test_ingest_names_only_what_it_touched(self):
+        d = discovered.Discovered()
+        self.assertEqual(d.ingest(f"{DANTE}/model", "Audinate DCM"), [], "no link yet: nothing to name")
+        self.assertEqual(d.ingest(f"{DANTE}/presence_topic", DANTE_PRESENCE), [DANTE_PRESENCE])
+        self.assertEqual(d.ingest(f"{DANTE}/manufacturer", "PreSonus"), [DANTE_PRESENCE])
+        self.assertEqual(d.ingest(f"{DANTE}/Reading/level", "1"), [], "a reading is not identity")
+        self.assertEqual(d.ingest(DANTE_PRESENCE, ON), [DANTE_PRESENCE])
+        self.assertEqual(d.ingest(LCR, LCR_DOC), [LCR_PRESENCE])
+        self.assertEqual(d.ingest(LCR, ""), [LCR_PRESENCE], "the retraction names the link it drops")
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

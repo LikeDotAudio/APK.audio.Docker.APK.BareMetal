@@ -123,19 +123,25 @@ class Discovered:
         self.fields: Dict[str, Dict[str, str]] = {}   # prefix → leaf → value
         self.presence: Dict[str, bool] = {}           # presence topic → online
 
-    def ingest(self, topic: str, payload: str) -> None:
-        """Fold one message in. Anything the join does not read is ignored."""
+    def ingest(self, topic: str, payload: str) -> List[str]:
+        """Fold one message in. Anything the join does not read is ignored.
+
+        Returns the presence topics whose `sighting` this message may have
+        changed — the link before and after, or the presence topic itself — so
+        a STREAMING reader (the PID-1 launcher) re-reads just those instead of
+        the whole join on every message. A batch reader ignores it.
+        """
         if topic.startswith(DISCOVERY_ROOT):
             if split_presence(topic) is None:
-                return
+                return []
             online = presence_online(payload) if payload else None
             if online is None:
                 self.presence.pop(topic, None)
             else:
                 self.presence[topic] = online
-            return
+            return [topic]
         if not device_prefix_ok(topic):
-            return
+            return []
         # SHAPE TWO: one JSON document at the prefix, the link inside it.
         if payload.lstrip().startswith("{"):
             try:
@@ -145,18 +151,23 @@ class Discovered:
             if isinstance(doc, dict):
                 link = scalar(doc.get(LINK_LEAF) or "")
                 if link or topic in self.links:
+                    before = self.links.get(topic, "")
                     self.fields[topic] = {k: scalar(v) for k, v in doc.items()
                                           if k in IDENTITY_LEAVES and scalar(v)}
                     self._relink(topic, link)
-                    return
+                    return self._touched(before, topic)
+        touched: List[str] = []
         prefix, _, leaf = topic.rpartition("/")
         # An empty payload at a known document's topic retracts the document.
         if not payload and topic in self.links:
+            before = self.links.get(topic, "")
             self.fields.pop(topic, None)
             self._relink(topic, "")
+            touched = self._touched(before, topic)
         if not device_prefix_ok(prefix):
-            return
+            return touched
         value = scalar(payload) if payload else ""
+        before = self.links.get(prefix, "")
         if leaf == LINK_LEAF:
             self._relink(prefix, value)
         elif leaf in IDENTITY_LEAVES:
@@ -167,6 +178,13 @@ class Discovered:
                 held.pop(leaf, None)
             if not held:
                 self.fields.pop(prefix, None)
+        else:
+            return touched
+        return touched + [t for t in self._touched(before, prefix) if t not in touched]
+
+    def _touched(self, before: str, prefix: str) -> List[str]:
+        after = self.links.get(prefix, "")
+        return [t for t in dict.fromkeys((before, after)) if t]
 
     def _relink(self, prefix: str, link: str) -> None:
         if link:
