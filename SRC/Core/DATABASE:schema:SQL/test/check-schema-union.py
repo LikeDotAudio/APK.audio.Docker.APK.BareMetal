@@ -5,27 +5,38 @@
 🧩 Does the shared database's schema list cover everything its dependants ask for?
 
 `apkaudio` is ONE database serving TWO stacks. The set of schemas it needs is the
-union of what its dependants query, and until this file that union was asserted
-in exactly one place — the `$SCHEMAS` array inside `apply-schema.php`, baked into
-an image — and verified only by STARTING the containers. Nothing static knew it.
+union of what its dependants query, and that union is asserted in exactly one
+place — the `.sql` files `Dockerfile.node` COPYs into the directory that
+`SRC/tools/apply-schemas.sh` (SQL-Schema-Init's entrypoint) applies — and is
+verified there only by STARTING the containers. Nothing static knew it.
+
+THE APPLIER THAT RUNS, NOT THE ONE THAT USED TO. This gate read `$SCHEMAS` out
+of `apply-schema.php` and the COPYs out of `Dockerfile.php` long after the
+Galera cluster moved schema-init onto `sql-cluster-node:local` and
+`apply-schemas.sh`; nothing ran the PHP any more, so the gate guarded a list
+nobody applied (LOOSE-schema-union-applier). It now reads the applier's own
+`SCHEMA_DIR`, the node image's COPYs into it, and proves from the compose file
+that some service built on that image runs the applier as its entrypoint.
 
 That is the class behind PLAN-999.01, which was the second instance: the Rust
 `Broker-SqlCapture` opens its session against this database and exits 1 while
 `bus_type` is missing, nothing on the `up` path applied `delta-capture`, and both
 times somebody "fixed" it with a hand-apply that the next volume threw away. The
 fix gave `schema-init` an `expect` list. It closed the defect, not the class: a
-THIRD stack that queries a table nobody added to `$SCHEMAS` fails the same way,
+THIRD stack that queries a table no applied schema creates fails the same way,
 at runtime, in a restart loop, against a database that can never satisfy it.
 
 So this reads the SQL that each dependant actually executes, off disk, with no
 Docker and no database, and refuses three disagreements:
 
-  1. a dependant queries a table no `$SCHEMAS` entry promises  (the class);
-  2. an `expect` entry names an object its own schema file does not create
-     (the promise outruns the file — delete a table from the .sql and this
-     is what goes red);
-  3. `$SCHEMAS` names an in-image path no `COPY` in `Dockerfile.php` puts
-     there (the PHP catches this at runtime with exit 2 — but only if run).
+  1. a dependant queries a table no applied schema file creates  (the class —
+     delete a table from the .sql, or a COPY from Dockerfile.node, and this is
+     what goes red). The applier reads its expected objects out of the files,
+     so what a file creates IS its promise; there is no second list to compare;
+  2. the applier is not what runs: no compose service built on the node image
+     has it as its entrypoint, or the node image does not COPY it in;
+  3. the applier's `SCHEMA_DIR` holds no COPYed `.sql`, or a COPY's source is
+     not on disk (the build would fail — but only if run).
 
 WHAT IT DOES NOT DO. It does not compare the three vendor mirrors: the
 mariadb/postgres/mssql parity check already exists, one directory up, as
@@ -109,8 +120,12 @@ if REPO_ROOT is None:                                     # pragma: no cover
     sys.exit("check-schema-union: no PODS/POD.database/ above " + HERE
              + " — this is not a checkout of this repository.")
 
-APPLY_SCHEMA = "PODS/POD.database/DATABASE.server.SQL/SRC/api/bin/apply-schema.php"
-DOCKERFILE = "PODS/POD.database/DATABASE.server.SQL/Docker/Dockerfile.php"
+# WHAT SQL-Schema-Init RUNS, read rather than assumed: the applier script, the
+# image that carries it and the schema files, and the compose file that names
+# the applier as a service's entrypoint (LOOSE-schema-union-applier).
+APPLIER = "PODS/POD.database/DATABASE.server.SQL/SRC/tools/apply-schemas.sh"
+DOCKERFILE = "PODS/POD.database/DATABASE.server.SQL/Docker/Dockerfile.node"
+CLUSTER_COMPOSE = "PODS/POD.database/DATABASE.server.SQL/Docker/docker-compose.yml"
 
 DOCKERS = "PODS"
 
@@ -120,7 +135,7 @@ DOCKERS = "PODS"
 # `apkaudio` and is never added to the tuple is queried by nobody here, so its
 # tables are never counted, the union it widens is never checked, and this gate
 # prints `schema union holds` while saying nothing at all about it. Registration
-# was two halves -- a row in `$SCHEMAS` and a row here -- and forgetting the
+# was two halves -- a schema COPY and a row here -- and forgetting the
 # second half was silent. PLAN-1001.02.
 #
 # THE CREDENTIALS ARE THE EVIDENCE. A container that opens a session has to be
@@ -138,10 +153,9 @@ CREDENTIAL = re.compile(r"^\s*(?:SCAN_DB|APK_SQL)_[A-Z0-9_]+\s*:", re.M)
 DB_SERVICE = "sql-proxy"
 
 # WHAT THE SQL IS IN, keyed by IMAGE rather than by service, because the SQL
-# lives in an image and two services can run the same one: `php` serves /api and
-# `schema-init` applies the schema, and both are `storage-php:local` carrying
-# both PHP trees. `lang` picks the comment syntax to strip before the SQL is
-# read out of the string literals; `roots` are directories, walked for `suffix`.
+# lives in an image and two services can run the same one (the cluster's
+# `sql-node-*`, `sql-schema` and `sql-backup` all run `sql-cluster-node:local`). `lang` picks the comment syntax to strip
+# before the SQL is read out of the string literals; `roots` are directories, walked for `suffix`.
 #
 # This is the half of the old tuple that could NOT be derived — nothing in a
 # compose file says which directory holds a service's queries — and it is the
@@ -190,18 +204,17 @@ NOT_CLIENTS = {
 # ---------------------------------------------------------------------------
 
 # The same two spellings check-mirror-parity.py normalises, minus the vendor
-# dialects: this side only ever reads the mariadb file `$SCHEMAS` points at.
+# dialects: this side only ever reads the mariadb files the applier applies.
 _CREATE_TABLE = re.compile(
     r"CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?[`\"]?(\w+)[`\"]?\s*\(", re.I)
 _CREATE_VIEW = re.compile(
     r"CREATE\s+(?:OR\s+REPLACE\s+)?VIEW\s+[`\"]?(\w+)[`\"]?", re.I)
 
-# One `array( 'label' => …, 'path' => …, 'expect' => array(…) )` entry.
-_SCHEMA_ENTRY = re.compile(
-    r"'label'\s*=>\s*'([^']+)'.*?"
-    r"'path'\s*=>\s*'([^']+)'.*?"
-    r"'expect'\s*=>\s*array\(([^)]*)\)", re.S)
-_QUOTED = re.compile(r"'([^']+)'")
+# `SCHEMA_DIR=/opt/apk/schema` in the applier, and the glob it applies.
+_SCHEMA_DIR = re.compile(r'^\s*SCHEMA_DIR=["\']?([^"\'\s#]+)', re.M)
+_SCHEMA_GLOB = re.compile(r'"\$SCHEMA_DIR"/\*\.sql|\$\{?SCHEMA_DIR\}?/\*\.sql')
+_ENTRYPOINT = re.compile(r"^\s*entrypoint:\s*(.+)$", re.M)
+_DOCKERFILE_KEY = re.compile(r"^\s*dockerfile:\s*[\"']?([^\"'\s#]+)", re.M)
 
 # COPY in both spellings: the JSON form every path with a colon in it must use,
 # and the bare shell form.
@@ -317,11 +330,48 @@ def created_objects(sql):
     return set(_CREATE_TABLE.findall(sql)) | set(_CREATE_VIEW.findall(sql))
 
 
-def parse_schemas(php):
-    """`$SCHEMAS`, as [(label, in-image path, expected objects)]."""
-    body = php.split("$SCHEMAS", 1)[-1]
-    return [(label, path, set(_QUOTED.findall(expect)))
-            for label, path, expect in _SCHEMA_ENTRY.findall(body)]
+def schema_dir(applier):
+    """The directory the applier globs `*.sql` out of, or None if it does not."""
+    found = _SCHEMA_DIR.search(applier)
+    if not found or not _SCHEMA_GLOB.search(applier):
+        return None
+    return found.group(1).rstrip("/")
+
+
+def parse_schemas(applier, dockerfile):
+    """What the applier applies, as [(label, in-image path, source path)]:
+    every `.sql` the node image COPYs into the applier's SCHEMA_DIR, in the
+    name order the applier's glob walks them. Label = basename minus `.sql`,
+    the applier's own label."""
+    where = schema_dir(applier)
+    if where is None:
+        return []
+    return sorted((os.path.basename(dst)[:-4], dst, src)
+                  for dst, src in parse_copies(dockerfile).items()
+                  if os.path.dirname(dst.rstrip("/")) == where and dst.endswith(".sql"))
+
+
+def node_image(compose, dockerfile_rel):
+    """The image tag compose builds from `dockerfile_rel`, or None."""
+    name = os.path.basename(dockerfile_rel)
+    for match in _DOCKERFILE_KEY.finditer(compose):
+        if os.path.basename(match.group(1)) != name:
+            continue
+        image = _IMAGE.search(compose, match.end())
+        if image:
+            return image.group(1)
+    return None
+
+
+def applier_runners(compose, image, applier_path):
+    """Services of `compose` on `image` whose entrypoint names `applier_path`."""
+    found = []
+    for service, block in parse_services(compose).items():
+        img = _IMAGE.search(block)
+        entry = _ENTRYPOINT.search(block)
+        if img and img.group(1) == image and entry and applier_path in entry.group(1):
+            found.append(service)
+    return found
 
 
 def parse_copies(dockerfile):
@@ -383,8 +433,8 @@ def required_tables(text, lang):
 # The audit itself: pure, over text that is already read.
 # ---------------------------------------------------------------------------
 
-def audit(php, dockerfile, schema_texts, dependant_tables, clients=(), ordered=(),
-          dependant_columns=None):
+def audit(applier, dockerfile, compose, schema_texts, dependant_tables, clients=(),
+          ordered=(), dependant_columns=None):
     """schema_texts: {in-image path: sql}. dependant_tables: {name: {table}}.
     dependant_columns: {name: {table: {column}}} — the INSERT lists.
     clients / ordered: what `dependants()` read off the compose files.
@@ -392,8 +442,8 @@ def audit(php, dockerfile, schema_texts, dependant_tables, clients=(), ordered=(
     problems = []
     # THE REGISTRY IS CHECKED BEFORE THE UNION IS. An image that reaches the
     # database and maps to no source tree makes every line below vacuous for it:
-    # nothing reads its SQL, so nothing can find it querying a table $SCHEMAS
-    # does not promise, and the summary would count it as covered by saying
+    # nothing reads its SQL, so nothing can find it querying a table no applied
+    # schema creates, and the summary would count it as covered by saying
     # nothing about it.
     for image, where in sorted(dict(clients).items()):
         seen = ", ".join(where)
@@ -415,37 +465,49 @@ def audit(php, dockerfile, schema_texts, dependant_tables, clients=(), ordered=(
             f"{image} ({', '.join(where)}) waits on `{DB_SERVICE}` and is in neither "
             f"SOURCE_ROOTS nor NOT_CLIENTS — say which it is: a client whose SQL "
             f"lives in a tree, or a service that only waits, and why")
-    schemas = parse_schemas(php)
-    if not schemas:
-        return ["$SCHEMAS could not be parsed out of apply-schema.php at all"]
-
+    # THE APPLIER MUST BE WHAT RUNS. A list nobody applies is the defect this
+    # file was retargeted for (LOOSE-schema-union-applier): every check below
+    # is vacuous unless a service on the node image runs the applier.
     copies = parse_copies(dockerfile)
-    promised, present = set(), set()
-    for label, path, expect in schemas:
-        promised |= expect
-        if path not in copies:
-            problems.append(
-                f"{label}: $SCHEMAS names {path}, which no COPY in Dockerfile.php "
-                f"puts in the image")
+    in_image = [dst for dst, src in copies.items() if src == APPLIER]
+    image = node_image(compose, DOCKERFILE)
+    if not in_image:
+        problems.append(f"{os.path.basename(DOCKERFILE)} does not COPY {APPLIER} "
+                        f"into the image — the applier this gate reads never ships")
+    elif image is None:
+        problems.append(f"no service in {CLUSTER_COMPOSE} is built from "
+                        f"{os.path.basename(DOCKERFILE)}")
+    elif not any(applier_runners(compose, image, dst) for dst in in_image):
+        problems.append(
+            f"no service on {image} has {in_image[0]} as its entrypoint — the "
+            f"schemas this gate checks are applied by nothing on `up`")
+
+    schemas = parse_schemas(applier, dockerfile)
+    if not schemas:
+        return problems + [
+            f"{APPLIER} applies no COPYed .sql: either its SCHEMA_DIR/*.sql glob "
+            f"could not be read, or {os.path.basename(DOCKERFILE)} COPYs nothing "
+            f"into that directory"]
+
+    # The applier reads each file's expected objects out of the file itself, so
+    # what a file creates is exactly what it promises.
+    promised = set()
+    for label, path, src in schemas:
         sql = schema_texts.get(path)
         if sql is None:
-            problems.append(f"{label}: {path} has no source file on disk to read")
+            problems.append(f"{label}: {path} is COPYed from {src}, which is not on disk")
             continue
         made = created_objects(sql)
-        present |= made
-        for missing in sorted(expect - made):
-            problems.append(
-                f"{label}: expect names `{missing}`, which {path} does not create")
+        if not made:
+            problems.append(f"{label}: {path} creates no table or view at all")
+        promised |= made
 
     for name, wanted in sorted(dependant_tables.items()):
         for missing in sorted(wanted - promised):
             problems.append(
-                f"{name} queries `{missing}`, which no $SCHEMAS entry promises — "
-                f"it would fail at runtime, against a database that never gains it")
-        for missing in sorted((wanted & promised) - present):
-            problems.append(
-                f"{name} queries `{missing}`, which is promised but created by no "
-                f"schema file")
+                f"{name} queries `{missing}`, which no schema applied by "
+                f"{os.path.basename(APPLIER)} creates — it would fail at runtime, "
+                f"against a database that never gains it")
 
     # ONE NOTCH DOWN FROM THE TABLE. Everything above proves the TABLE a reader
     # names exists; `SELECT held_us FROM bus_now` and `SELECT nonsense FROM
@@ -526,21 +588,20 @@ def read_tables(clients):
 
 
 def gather():
-    """Read every input once.
-    Returns (php, dockerfile, schema_texts, tables, clients, ordered)."""
-    php = read(APPLY_SCHEMA)
+    """Read every input once. Returns (applier, dockerfile, compose,
+    schema_texts, tables, clients, ordered, columns)."""
+    applier = read(APPLIER)
     dockerfile = read(DOCKERFILE)
-    copies = parse_copies(dockerfile)
+    compose = read(CLUSTER_COMPOSE)
 
     schema_texts = {}
-    for _label, path, _expect in parse_schemas(php):
-        src = copies.get(path)
-        if src and os.path.isfile(os.path.join(REPO_ROOT, src)):
+    for _label, path, src in parse_schemas(applier, dockerfile):
+        if os.path.isfile(os.path.join(REPO_ROOT, src)):
             schema_texts[path] = read(src)
 
     clients, ordered = dependants(read_composes())
     tables, columns = read_tables(clients)
-    return php, dockerfile, schema_texts, tables, clients, ordered, columns
+    return applier, dockerfile, compose, schema_texts, tables, clients, ordered, columns
 
 
 # A service that reaches the database and maps to no source tree. Appended to a
@@ -555,14 +616,20 @@ _INTRUDER = """
 """
 
 
-def self_test(php, dockerfile, schema_texts, tables, composes, clients, ordered,
-              columns=None):
-    """A gate that cannot go red is not one. Four mutations, in memory, none of
+def self_test(applier, dockerfile, compose, schema_texts, tables, composes, clients,
+              ordered, columns=None):
+    """A gate that cannot go red is not one. Five mutations, in memory, none of
     them touching the tree: add a fourth stack that reaches the database and maps
-    to nothing, delete a table from the schema file that promises it, delete a
-    promise a dependant depends on, and rename a column a dependant INSERTs into.
-    All four must be caught."""
+    to nothing, delete a table a dependant queries from the schema file that
+    creates it, drop the COPY that puts that schema in the image, take the
+    applier out of the service that runs it, and rename a column a dependant
+    INSERTs into. All five must be caught."""
     failures = []
+
+    def red(applier_=applier, dockerfile_=dockerfile, compose_=compose,
+            texts=schema_texts, clients_=clients, ordered_=ordered, cols=None):
+        return bool(audit(applier_, dockerfile_, compose_, texts, tables,
+                          clients_, ordered_, cols))
 
     # THE MUTATION THIS FILE WAS REWRITTEN FOR. Under the old hand-written
     # tuple this was not merely uncaught, it was unrepresentable: a container
@@ -581,34 +648,49 @@ def self_test(php, dockerfile, schema_texts, tables, composes, clients, ordered,
     if "zzz-selftest:local" not in intruders:
         failures.append(f"a service with database credentials added to {target} "
                         f"was not read as a client at all")
-    elif not audit(php, dockerfile, schema_texts, tables,
-                   intruders, intruder_ordered):
+    elif not red(clients_=intruders, ordered_=intruder_ordered):
         failures.append("a fourth stack reaching the database with no source root "
                         "mapped to it was not caught")
 
-    label, path, expect = parse_schemas(php)[-1]
-    victim = sorted(created_objects(schema_texts[path]))[0]
-
-    # Rename rather than excise: the point is an object the file no longer
-    # creates, and a view is renamed by the same edit as a table.
-    cut = re.sub(r"(CREATE\s+(?:TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?|(?:OR\s+REPLACE\s+)?VIEW\s+))"
-                 + victim + r"\b", r"\1zzz_gone", schema_texts[path], flags=re.I)
-    if cut == schema_texts[path]:
-        failures.append(f"self-test could not remove `{victim}` from {path}")
-    elif not audit(php, dockerfile, dict(schema_texts, **{path: cut}), tables,
-                   clients, ordered):
-        failures.append(f"deleting `{victim}` from {path} was not caught")
-
-    wanted = sorted(set().union(*tables.values()) & expect)
-    if not wanted:
-        failures.append(f"no dependant depends on {label}, so the promise cannot be tested")
+    # A TABLE SOME DEPENDANT QUERIES, and the schema that creates it: removing
+    # an object nobody reads is, correctly, not a failure.
+    queried = set().union(*tables.values()) if tables else set()
+    victim = path = src = None
+    for _label, p, s in parse_schemas(applier, dockerfile):
+        hits = sorted(created_objects(schema_texts.get(p, "")) & queried)
+        if hits:
+            victim, path, src = hits[0], p, s
+            break
+    if victim is None:
+        failures.append("no dependant queries any table an applied schema creates, "
+                        "so the union cannot be tested")
     else:
-        dropped = php.replace("'" + wanted[0] + "'", "'zzz_gone'", 1)
-        if dropped == php:
-            failures.append(f"self-test could not drop `{wanted[0]}` from $SCHEMAS")
-        elif not audit(dropped, dockerfile, schema_texts, tables,
-                       clients, ordered):
-            failures.append(f"dropping `{wanted[0]}` from $SCHEMAS was not caught")
+        # Rename rather than excise: the point is an object the file no longer
+        # creates, and a view is renamed by the same edit as a table.
+        cut = re.sub(r"(CREATE\s+(?:TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?|(?:OR\s+REPLACE\s+)?VIEW\s+)[`\"]?)"
+                     + victim + r"\b", r"\1zzz_gone", schema_texts[path], flags=re.I)
+        if cut == schema_texts[path]:
+            failures.append(f"self-test could not remove `{victim}` from {path}")
+        elif not red(texts=dict(schema_texts, **{path: cut})):
+            failures.append(f"deleting `{victim}` from {path} was not caught")
+
+        # DROP THE COPY: the schema exists on disk and is never applied.
+        dropped = "\n".join(l for l in dockerfile.splitlines()
+                            if not (l.startswith("COPY") and path in l))
+        if dropped == dockerfile:
+            failures.append(f"self-test could not drop the COPY of {path}")
+        elif not red(dockerfile_=dropped):
+            failures.append(f"dropping the COPY of {path} from "
+                            f"{os.path.basename(DOCKERFILE)} was not caught")
+
+    # THE APPLIER RUNS NOWHERE — LOOSE-schema-union-applier in one edit: the
+    # service keeps its name and its image and runs something else.
+    benched = re.sub(r"(entrypoint:\s*\[?\s*\"?)[^\"\]\s]*apply-schemas\.sh",
+                     r"\1/bin/true", compose)
+    if benched == compose:
+        failures.append(f"self-test could not take the applier out of {CLUSTER_COMPOSE}")
+    elif not red(compose_=benched):
+        failures.append("an applier no service runs was not caught")
 
     # RENAME A COLUMN THE CAPTURE WRITES THROUGH. The mutation PLAN-1001.03
     # names: it is invisible to `check-mirror-parity.py` (which compares the
@@ -618,11 +700,11 @@ def self_test(php, dockerfile, schema_texts, tables, composes, clients, ordered,
     renamed = None
     for name, by_table in sorted((columns or {}).items()):
         for table, cols in sorted(by_table.items()):
-            for path, sql in schema_texts.items():
+            for p, sql in schema_texts.items():
                 on_file = parse_columns(sql)["tables"].get(table) or []
                 shared = sorted(set(on_file) & cols)
                 if shared:
-                    renamed = (name, table, shared[0], path, sql)
+                    renamed = (name, table, shared[0], p, sql)
                     break
             if renamed:
                 break
@@ -632,33 +714,38 @@ def self_test(php, dockerfile, schema_texts, tables, composes, clients, ordered,
         failures.append("no dependant INSERTs into a column any schema file "
                         "declares, so the column half cannot be tested")
     else:
-        name, table, column, path, sql = renamed
+        name, table, column, p, sql = renamed
         cut = re.sub(r"(^\s*[`\"]?)" + column + r"([`\"]?\s+\S)",
                      r"\1zzz_gone\2", sql, count=1, flags=re.M)
         if cut == sql:
-            failures.append(f"self-test could not rename `{table}.{column}` in {path}")
-        elif not audit(php, dockerfile, dict(schema_texts, **{path: cut}), tables,
-                       clients, ordered, columns):
-            failures.append(f"renaming `{table}.{column}` in {path} — which "
+            failures.append(f"self-test could not rename `{table}.{column}` in {p}")
+        elif not red(texts=dict(schema_texts, **{p: cut}), cols=columns):
+            failures.append(f"renaming `{table}.{column}` in {p} — which "
                             f"{name} INSERTs into — was not caught")
 
     for line in failures:
         print("  ✗ self-test: " + line)
     if not failures:
         print(f"  self-test: caught an unmapped fourth stack, a deleted "
-              f"`{victim}`, a dropped `{wanted[0]}` and a renamed "
-              f"`{renamed[1]}.{renamed[2]}` — this gate can still go red.")
+              f"`{victim}`, its schema's COPY dropped, an applier nothing runs "
+              f"and a renamed `{renamed[1]}.{renamed[2]}` — this gate can still go red.")
     return not failures
 
 
 def main():
-    php, dockerfile, schema_texts, tables, clients, ordered, columns = gather()
+    (applier, dockerfile, compose, schema_texts, tables, clients, ordered,
+     columns) = gather()
+    schemas = parse_schemas(applier, dockerfile)
 
     if "--list" in sys.argv:
-        for label, path, expect in parse_schemas(php):
+        print(f"  applier {APPLIER}  →  {schema_dir(applier)}/*.sql")
+        image = node_image(compose, DOCKERFILE)
+        runners = [svc for dst, src in parse_copies(dockerfile).items() if src == APPLIER
+                   for svc in applier_runners(compose, image, dst)]
+        print(f"  run by  {', '.join(runners) or '(nothing)'} on {image}")
+        for label, path, src in schemas:
             made = created_objects(schema_texts.get(path, ""))
-            print(f"  {label:14s} {path}")
-            print(f"    expect  {' '.join(sorted(expect))}")
+            print(f"  {label:28s} {path}  ← {src}")
             print(f"    creates {' '.join(sorted(made))}")
         for image, where in sorted(clients.items()):
             print(f"  client  {image}  ← {', '.join(where)}")
@@ -678,23 +765,26 @@ def main():
         return 0
 
     if "--self-test" in sys.argv and not self_test(
-            php, dockerfile, schema_texts, tables, read_composes(), clients,
-            ordered, columns):
+            applier, dockerfile, compose, schema_texts, tables, read_composes(),
+            clients, ordered, columns):
         return 1
 
-    problems = audit(php, dockerfile, schema_texts, tables, clients, ordered, columns)
+    problems = audit(applier, dockerfile, compose, schema_texts, tables, clients,
+                     ordered, columns)
     for line in problems:
         print("  ✗ " + line)
     if problems:
-        print(f"  {len(problems)} schema-union failure(s). A row in $SCHEMAS, never a "
-              f"`docker exec` — a hand-apply does not survive the next volume.")
+        print(f"  {len(problems)} schema-union failure(s). A COPY into the applier's "
+              f"SCHEMA_DIR, never a `docker exec` — a hand-apply does not survive "
+              f"the next volume.")
         return 1
 
     covered = sum(len(t) for t in tables.values())
     written = sum(len(c) for by_table in columns.values() for c in by_table.values())
-    print(f"  schema union holds: {len(parse_schemas(php))} schemas, "
-          f"{len(clients)} dependant image(s) derived from the compose files, "
-          f"{covered} table references and {written} INSERT column(s) covered.")
+    print(f"  schema union holds: {len(schemas)} schemas applied by "
+          f"{os.path.basename(APPLIER)}, {len(clients)} dependant image(s) derived "
+          f"from the compose files, {covered} table references and {written} "
+          f"INSERT column(s) covered.")
     return 0
 
 
