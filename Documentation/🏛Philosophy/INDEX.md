@@ -7,5 +7,6 @@ The principles this code keeps, each pointed at the code that keeps it.
 <!-- wiki:index -->
 | Page | What |
 |---|---|
+| [PRINCIPLES.md](PRINCIPLES.md) | Principles — NODE.BareMetal |
 | [Bare Metal/](Bare%20Metal/) | folder |
 <!-- /wiki:index -->

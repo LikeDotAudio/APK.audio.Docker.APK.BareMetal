@@ -1,0 +1,24 @@
+# Principles — NODE.BareMetal
+
+The principles the terminal-node container keeps, each pointed at the code that keeps it. The ecosystem rules are the monorepo's [Bare Metal golden rules](../../../../../Documentation/%F0%9F%8F%9BPhilosophy/Bare%20Metal/goldenrule.md) (numbered below as "rule N"), [Dockers golden rules](../../../../../Documentation/%F0%9F%8F%9BPhilosophy/Dockers/goldenrule.md) and [Doctrine](../../../../../Documentation/%F0%9F%8F%9BPhilosophy/Doctrine/readme.Doctrine.md); this page cites them and does not copy them. The older hand-written essay is [Bare Metal/readme.Bare Metal.md](Bare%20Metal/readme.Bare%20Metal.md).
+
+## Kept
+
+1. **One image, one variable** (rule 3). Every terminal node runs the same image; it differs from its siblings only by environment — where the bus is (`APK_BAREMETAL_MQTT_HOST`) and per-agent switches (`APK_AGENT_<ID>`), never by a second roster. — `Docker/docker-compose.yml` header and `environment:`; `override_for` (`SRC/Baremetal:Manager/agent_supervision.py:282`).
+2. **The roster is data.** Adding an agent is an entry in `SRC/agents.json`; the supervisor learns nothing new to run it. — `agents.json` `$comment`; `agent_supervision.py` reads `argv`, `broker`, `restart`, `every_seconds` per entry. Every entry has a binary in the image (the `heartbeat` entry that did not was removed 2026-10-30).
+3. **Host network, loopback binds** (rule 4). Multicast does not cross a docker bridge, so the node is `network_mode: host` (`docker-compose.yml:70`); confinement moves to what each process binds. The supervisor binds `127.0.0.1` because `POST /agents/<id>/stop` has no authentication (`STATUS_BIND`, `agent_supervision.py:157`); the orchestrator binds loopback plus `docker0` (`APK_FRAMES_BIND`).
+4. **Cross a namespace without crossing the firewall.** The gateway reaches loopback services through unix sockets in a shared volume (`frames.sock`, `node.sock`, `aes67.sock`) relayed by `Node-FramesRelay`, instead of opening ports. — `frames-relay` (`docker-compose.yml:210`).
+5. **PID 1 does PID 1's job.** `waitpid` is the only source of an exit status, orphans are reaped, and each agent gets its own session so a stop signals the whole process group. — `reap` (`agent_supervision.py:426–436`), `start_new_session=True` (`:404`), `os.killpg` (`:497`).
+6. **`degraded` means what it says.** Only an agent that should be up and is not degrades the node; a periodic job between runs is not a fault. — the status computation ending at `agent_supervision.py:544`.
+7. **"I cannot tell" is not "there are none".** `GET /plugins` without a broker answers 503, never an empty list. — `agent_supervision.py:1179–1185`.
+8. **Measure, don't describe.** `Manager.py protocols` joins four sources (tree, config, bus, roster) and reports their disagreements instead of picking a winner. — `SRC/Baremetal:Manager/protocol_census.py` docstring.
+9. **One resolver for every path.** Every layout question goes through `node_paths.py`; a rename breaks it there, loudly, instead of returning an empty list in eight places. — `SRC/Baremetal:Manager/node_paths.py` docstring; `describe()` is what `Manager.py where` prints. It caught up with the POD.task layout on 2026-10-30 (LOOSE-baremetal-manager-node-paths).
+10. **Speak the industry's vocabulary without overclaiming.** The roster is also an IS-04 node with UUIDv5 ids, served but never registered, with empty sender/receiver collections because the supervisor does not know transports. — `SRC/Baremetal:Manager/nmos_node.py:88–97`, `:258`.
+11. **State outlives a recreate** (rule 8). `mqtt_exchange.db` (`APK_MQTT_DB`) and the interface reports live on the `apkaudio-baremetal_baremetal-state` volume at `/var/lib/apkaudio`. — `docker-compose.yml:163`. Restored 2026-10-30 (LOOSE-node-baremetal-compose); a running node needs `up -d` to pick it up.
+12. **The gate is the operator.** No CI runs `test_rust.py`; its header says so, and `build_container.py preflight`'s exit status is the gate for the image. — `SRC/test_rust.py`, `SRC/build_container.py`.
+
+## Where the code falls short
+
+- **Stale layout names remain in the orchestrator.** `broker/modules/rules.rs` still names `PLUGIN_POD = "POD:APK"`, and the image still stages crate configs under `/app/APK:DOCKERS/APK:BareMetal` (`Docker/Dockerfile`). They work because the walk descends through `POD_GROUPS`, not because the names are right.
+- **oaRustCore mounts modules no Python imports** — `mqtt_router`, `smpte2138_codec`, `snmp_agent`, `ember_tree` (`SRC/Core/CORE:engine:RUST/lib.rs`). Rule 1, "write the reader first", is not kept for that surface.
+- **One heartbeat for the node, not one per agent.** Per-agent state on the bus needs a contracts change; until then it is `/status` and `docker logs`.

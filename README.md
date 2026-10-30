@@ -11,8 +11,11 @@ The terminal-node container: **one image, deployed to every machine that sits on
 | **Family / Category** | NODE — Ring 1/2 bare metal; `network_mode: host` |
 | **Containers** | `Node-BareMetal` (image `node-baremetal:local`, entry `python3 /app/BareMetal/Manager.py serve`) and `Node-FramesRelay` (`node:22-alpine`) |
 | **Ports** (host network, loopback) | `8100` supervisor status / plugin gateway / IS-04 (`APK_STATUS_BIND`, `APK_STATUS_PORT`); `8090` the orchestrator's `/api/frames` (`APK_FRAMES_PORT`, bound to `APK_FRAMES_BIND` = loopback + `docker0`) |
-| **Volumes** | `apkaudio-baremetal_gui-frames` on `/app/FrontEnd/Gui_Frames` (the orchestrator writes device panels there), `apkaudio_frames-socket` (the relay's unix socket), `apk-audio-logs` (external), `/var/run/docker.sock` (instrument containers) |
+| **Volumes** | `apkaudio-baremetal_baremetal-state` on `/var/lib/apkaudio` (the exchange database and interface reports), `apkaudio-baremetal_gui-frames` on `/app/FrontEnd/Gui_Frames` (the orchestrator writes device panels there), `apkaudio_frames-socket` (the relay's unix socket), `apk-audio-logs` (external), `/var/run/docker.sock` (instrument containers) |
 | **Web Portal Entry** | none of its own; the gateway reaches `/api/frames` through `frames.sock`, `/plugins*` (this node's `:8100`) through `node.sock`, and PLUGIN.AES67's page (`:8130`) through `aes67.sock` — all kept by `Node-FramesRelay` |
+
+
+**Wiki:** [Documentation/README.md](Documentation/README.md) — principles, architecture, delivery, the terminal-node container manual and the contracts page.
 
 ## Run it
 
@@ -41,10 +44,8 @@ NODE.BareMetal/
     test/                      check-*.py — standalone probes of the manager modules
     Core/                      the Rust `Core` workspace (Cargo.toml + Cargo.lock)
     contracts -> ../../../../contracts   the repo-root contracts (schemas, TS/Rust/Python bindings)
-    index.html                 a static "Plugin Manager" page, linked from SOFTAPPS.Launcher; served by nothing here
   FIRMWARE/ESP32_Beskar2d2/    the one PlatformIO board (serves an HTTP status page; not on the bus)
-  Core/Database/               an older tracked copy of bench.json + state.json; the orchestrator reads SRC/Core/Database/
-  Documentation/                        CONTRACTS.md, the terminal-node container doc, a manual corpus
+  Documentation/               the wiki — CONTRACTS.md, the terminal-node container doc, a manual corpus
   contracts -> SRC/contracts
 ```
 
@@ -53,7 +54,6 @@ NODE.BareMetal/
 | id | argv | default |
 |---|---|---|
 | `orchestrator` | `apkaudio-orchestrator --no-build` | on, `always` |
-| `heartbeat` | `apkaudio-heartbeat` | on in the roster, **off** in compose (`APK_AGENT_HEARTBEAT=off`), and the binary is not built into this image — it is `POD.THICK/CLOCK.Heartbeat` |
 | `komand` | `apkaudio-komand` | on, `always` |
 | `mqtt-exchange` | `mqtt_agent.py` (from `POD.databus/DATABUS.agent.MQTT`) | on, `always` |
 | `mqtt-store` | `mqtt_db_manager.py --listen` | on, `always` |
@@ -101,7 +101,7 @@ for t in test/check-*.py; do python3 "$t"; done
 cd Core && cargo test -p apkaudio-orchestrator
 ```
 
-Checked 2026-10-30 on a checkout: `build_container.py preflight` passes; the six `test/check-*.py` pass; `cargo test -p apkaudio-orchestrator` — 199 passed; `Manager.py --help` lists the eight subcommands. `test_rust.py --verify` **fails** with "no crate found at …/NODE.BareMetal/SRC", and `Manager.py where` reports the protocol workspace, the komand workspace, the monitor probes and the interface-frames directory as `MISS`, because `Baremetal:Manager/node_paths.py` still looks for the pre-pod layout (`APK:plugins:Build`, `PLUGINS/`, `APK:PODS/…`).
+Checked 2026-10-30 on a checkout: `build_container.py preflight` passes; the six `test/check-*.py` pass; `test_rust.py --verify` exits 0 (33 protocol crates, 13 instrument types); `Manager.py where` reports every path `OK`; `cargo check -p oaRustCore` in `SRC/Core` finishes. `node_paths.py` reads the POD.task layout since LOOSE-baremetal-manager-node-paths.
 
 `./.apk.scripts/check.sh` and its lanes, which earlier versions of this file pointed at, do not exist in this checkout.
 
@@ -131,7 +131,7 @@ and each plugin publishes one retained `incoming/api` document from `apk-plugin-
 - **Speak the industry's vocabulary, without overclaiming.** The roster is also an IS-04 node with stable UUIDv5 ids, served but never registered, and with empty sender/receiver collections because the supervisor does not know transports (`Baremetal:Manager/nmos_node.py`).
 - **The gate is the operator.** No CI runs `test_rust.py`; its header says so, and `build_container.py preflight`'s exit status is the gate for the image (`SRC/test_rust.py`, `SRC/build_container.py`).
 
-Where the code departs from the Bare Metal golden rules: the `mqtt_exchange.db` the compose file says must outlive `--force-recreate` sits at `/var/lib/apkaudio` with **no volume mounted there** (rule 8), and the roster still carries `heartbeat`, whose binary this image does not contain.
+Where the code departs from the Bare Metal golden rules is kept on the wiki's [Principles](Documentation/%F0%9F%8F%9BPhilosophy/PRINCIPLES.md) page. The two listed here before — no volume on `/var/lib/apkaudio` (rule 8) and a `heartbeat` roster entry with no binary — were fixed on 2026-10-30.
 
 ---
 

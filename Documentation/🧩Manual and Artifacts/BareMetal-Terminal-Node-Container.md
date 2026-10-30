@@ -17,9 +17,8 @@ The roster is `SRC/agents.json`, and it is **data**: adding an agent is an entry
 | `mqtt-exchange` | `mqtt_agent.py` — the bus-to-SQLite exchange | yes |
 | `mqtt-store` | `mqtt_db_manager.py --listen` — the standing record | yes |
 | `interfaces-report` | `Manager.py interfaces` — every physical I/O path this box has, every 3600 s | yes |
-| `heartbeat` | `apkaudio-heartbeat` — the bench metronome | **no** (`APK_AGENT_HEARTBEAT=off` in compose; the binary is not in this image — it is `POD.THICK/CLOCK.Heartbeat`) |
 
-The metronome is ONE clock for the bench — N nodes beating onto the same topics is N publishers a subscriber cannot tell apart — so it runs elsewhere.
+The bench metronome is not on the roster: it is ONE clock for the bench — N nodes beating onto the same topics is N publishers a subscriber cannot tell apart — so it is its own container, `POD.THICK/CLOCK.Heartbeat`.
 
 `mqtt_agent.py` and `mqtt_db_manager.py` are copied in from `PODS/POD.databus/DATABUS.agent.MQTT` to `/app/BareMetal/Storage:MQTT`.
 
@@ -44,7 +43,7 @@ docker compose -f 'PODS/POD.THICK/NODE.BareMetal/Docker/docker-compose.yml' \
                -f 'PODS/POD.THICK/NODE.BareMetal/Docker/docker-compose.broker.yml' up -d --build
 ```
 
-The variable is the node's own (`APK_BAREMETAL_MQTT_HOST` / `_PORT`); compose routes it to `MQTT_HOST` / `MQTT_PORT` for the Rust agents and `APK_MQTT_HOST` / `APK_MQTT_PORT` beside them. It read a bare `MQTT_HOST` until 2026-09-05, which the bridge-networked NMOS stack also reads.
+The variable is the node's own (`APK_BAREMETAL_MQTT_HOST` / `_PORT`); compose routes it to `MQTT_HOST` / `MQTT_PORT` for every agent. It read a bare `MQTT_HOST` until 2026-09-05, which the bridge-networked NMOS stack also reads.
 
 There is no discovery and no fallback in it. **The `--broker` flag is what makes a remote bus work**: the Python agents take a flag, and the flag outranks `mqtt_broker_discovery.py`'s candidate walk, which starts at the loopback and would find a local mosquitto first.
 
@@ -122,6 +121,5 @@ Three things it deliberately is not:
 
 ## Known gaps
 
-- **The exchange database is not on a volume.** `APK_MQTT_DB=/var/lib/apkaudio/mqtt_exchange.db` (Dockerfile) and the compose file's comment say it must outlive `--force-recreate`, and `apkaudio-baremetal_baremetal-state` is still declared, but no service mounts it since commit `43f6631`; a recreate starts the exchange empty.
 - **The supervisor reports one heartbeat, not one per agent.** Per-agent state on the bus wants a target under `System/BareMetal/`, which is a contracts change. Until then the per-agent detail is `/status` and `docker logs`.
 - **The build context is the repository root.** Every COPY spans several pods (`POD.THICK`, `POD.THIN/Softapps`, `POD.databus`, `contracts`), so it cannot be narrowed to one subtree; `python3 SRC/build_container.py preflight` lists each source.

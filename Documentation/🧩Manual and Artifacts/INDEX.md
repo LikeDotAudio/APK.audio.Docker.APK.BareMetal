@@ -7,6 +7,8 @@ How to use it and how it is built.
 <!-- wiki:index -->
 | Page | What |
 |---|---|
+| [ARCHITECTURE.md](ARCHITECTURE.md) | Architecture — NODE.BareMetal |
 | [BareMetal-Terminal-Node-Container.md](BareMetal-Terminal-Node-Container.md) | The BareMetal terminal-node container |
+| [SMOKE.md](SMOKE.md) | Smoke test — NODE.BareMetal |
 | [BareMetal/](BareMetal/) | folder |
 <!-- /wiki:index -->
