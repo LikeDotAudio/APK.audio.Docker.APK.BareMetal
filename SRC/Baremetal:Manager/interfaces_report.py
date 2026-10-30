@@ -833,6 +833,30 @@ def _ntp_state():
     return 'synchronised' if fields.get('NTPSynchronized') == 'yes' else 'not synchronised'
 
 
+def _ntp_peer():
+    """The NTP server systemd-timesyncd is actually disciplined by, as it reports it.
+
+    Read off `timedatectl show-timesync`, never assumed: no timesyncd (chrony, a
+    container, no systemd) is no rows, so the Clock pane says "not reported" instead
+    of drawing a server nobody asked. LOOSE-ntp-mount-ntp-clock."""
+    fields = dict(item.partition('=')[::2]
+                  for item in run(['timedatectl', 'show-timesync']).splitlines() if '=' in item)
+    if not fields.get('ServerName') and not fields.get('ServerAddress'):
+        return []
+    message = dict(part.strip().partition('=')[::2]
+                   for part in fields.get('NTPMessage', '').strip('{} ').split(',') if '=' in part)
+    server = fields.get('ServerName') or fields.get('ServerAddress')
+    if fields.get('ServerName') and fields.get('ServerAddress'):
+        server = f"{fields['ServerName']} ({fields['ServerAddress']})"
+    return [
+        ('ntp server', server),
+        ('ntp stratum', message.get('Stratum', DASH)),
+        ('ntp jitter', message.get('Jitter', DASH)),
+        ('ntp root delay', message.get('RootDelay', DASH)),
+        ('ntp poll', fields.get('PollIntervalUSec', DASH)),
+    ]
+
+
 def _pid_one():
     return read_text('/proc/1/comm')
 
@@ -1189,6 +1213,8 @@ def report_clock(ptp_seconds=PTP_CAPTURE_SECONDS):
             '/sys/devices/system/clocksource/clocksource0/available_clocksource')),
         ('rtc', read_text('/sys/class/rtc/rtc0/name')),
         ('time zone', time_zone()),
+        ('time sync', _ntp_state()),
+        *_ntp_peer(),
     ])
 
     snapshot = ptp_wire_capture(ptp_seconds)
