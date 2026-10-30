@@ -45,6 +45,9 @@ pub(crate) fn spawn(dm_mqtt_host: String, dm_mqtt_port: u16) {
                 // Parse incoming JSON payload (containing raw_content or raw_blob) or treat as disk path
                 let mut filename = "uploaded_file".to_string();
                 let mut content_opt: Option<String> = None;
+                // The decoded blob as bytes too: a zipped .shw is binary, and the text
+                // decoding below would destroy it (the WWB importer unzips from bytes).
+                let mut blob_opt: Option<Vec<u8>> = None;
 
                 if let Ok(v) = serde_json::from_str::<serde_json::Value>(&payload_str) {
                     if let Some(fname) = v.get("filename").and_then(|s| s.as_str()) {
@@ -56,6 +59,7 @@ pub(crate) fn spawn(dm_mqtt_host: String, dm_mqtt_port: u16) {
                         use base64::Engine;
                         if let Ok(decoded) = base64::engine::general_purpose::STANDARD.decode(blob.as_bytes()) {
                             content_opt = Some(String::from_utf8_lossy(&decoded).to_string());
+                            blob_opt = Some(decoded);
                         }
                     }
                 }
@@ -73,7 +77,9 @@ pub(crate) fn spawn(dm_mqtt_host: String, dm_mqtt_port: u16) {
                         let _ = oaRustCore::data_migration::soundbase_importer::parse_soundbase_report(&payload_str);
                     }
                 } else if topic.contains("/WWB/") {
-                    if let Some(ref text) = content_opt {
+                    if let Some(ref bytes) = blob_opt {
+                        let _ = oaRustCore::data_migration::wwb_importer::parse_wwb_bytes(bytes, &filename);
+                    } else if let Some(ref text) = content_opt {
                         let _ = oaRustCore::data_migration::wwb_importer::parse_wwb_str(text, &filename);
                     } else {
                         let _ = oaRustCore::data_migration::wwb_importer::parse_wwb_file(&payload_str);
