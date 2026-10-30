@@ -101,7 +101,7 @@ TREE_PATHS = [
 ]
 
 # The root every protocol topic hangs from. One copy, and the same string
-# `orchestrator/src/mqtt.rs` defaults to.
+# `Core/ORCHESTRATOR:hunter:VISA/src/mqtt.rs` defaults to.
 PROTOCOL_ROOT = "APK.audio/System/Protocols"
 
 # THE TAXONOMY, and the one copy of it in this file. A module is a directory
@@ -321,7 +321,7 @@ def read_ini(path: str):
 
 
 def publisher_topic(folder_token: str, sections):
-    """The topic `orchestrator/src/mqtt.rs` DERIVES for this folder.
+    """The topic `ORCHESTRATOR:hunter:VISA/src/mqtt.rs` DERIVES for this folder.
 
     Modelled line for line rather than guessed, because the derivation is the
     finding. Since 2026-09-05 mqtt.rs does:
@@ -936,7 +936,7 @@ def find_disagreements(modules, grouped, tree_readable=True):
             found.append({
                 "module": token, "kind": "status-claims-more-than-it-can-show",
                 "claim": "%s/status = online" % module["declared"]["topic"],
-                "source": "orchestrator/src/mqtt.rs — a literal assigned to every folder"
+                "source": "ORCHESTRATOR:hunter:VISA/src/mqtt.rs — a literal assigned to every folder"
                           " not on its four-name STUB_PROTOCOLS list",
                 "contradictedBy": "zero topics published by the module itself",
                 "detail": "the config publisher wrote this while walking the folder;"
@@ -947,7 +947,7 @@ def find_disagreements(modules, grouped, tree_readable=True):
             found.append({
                 "module": token, "kind": "status-claims-less-than-it-can-show",
                 "claim": "%s/status = stub" % module["declared"]["topic"],
-                "source": "orchestrator/src/mqtt.rs STUB_PROTOCOLS",
+                "source": "ORCHESTRATOR:hunter:VISA/src/mqtt.rs STUB_PROTOCOLS",
                 "contradictedBy": "%d device(s) and %d topic(s) from the module itself"
                                   % (observed.get("devices", 0), observed.get("ownTopics", 0)),
                 "detail": "the crate outgrew the list and the list was not moved with it",

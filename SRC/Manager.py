@@ -289,7 +289,7 @@ def run_discover(args) -> int:
 def run_config(args) -> int:
     """Every crate's `config.ini`, which is also every crate's PUBLIC claim.
 
-    `orchestrator/src/mqtt.rs` serialises each of these files onto the bus
+    `Core/ORCHESTRATOR:hunter:VISA/src/mqtt.rs` serialises each of these files onto the bus
     retained, so a key added here becomes something this node asserts about
     itself whether or not one line of that crate runs.
     """
