@@ -13,10 +13,14 @@
 # ---------- build ----------
 FROM rust:1.94-bookworm AS build
 
-# midir (MIDI) wants ALSA headers; smpte2138 wants protoc.
+# midir (MIDI) wants ALSA headers; smpte2138 wants protoc. python3-dev and
+# maturin build the oaRustCore wheel below: pyo3 reads the interpreter's config
+# at compile time, and bookworm's python3 here is the SAME 3.11 the runtime
+# stage installs, so the wheel's ABI tag matches the interpreter that loads it.
 RUN apt-get update && apt-get install -y --no-install-recommends \
-        libasound2-dev pkg-config protobuf-compiler \
-    && rm -rf /var/lib/apt/lists/*
+        libasound2-dev pkg-config protobuf-compiler python3-dev python3-pip \
+    && rm -rf /var/lib/apt/lists/* \
+    && pip3 install --no-cache-dir --break-system-packages 'maturin>=1.0,<2.0'
 
 WORKDIR /src
 
@@ -113,6 +117,7 @@ COPY ["PODS/POD.THICK/PLUGINS/PLUGIN.NDI/SRC",        "./PODS/POD.THICK/PLUGINS/
 COPY ["PODS/POD.THICK/PLUGINS/PLUGIN.DESKTOP_MONITOR/SRC", "./PODS/POD.THICK/PLUGINS/PLUGIN.DESKTOP_MONITOR/SRC"]
 COPY ["PODS/POD.THICK/PLUGINS/PLUGIN.SERIAL_COM/SRC", "./PODS/POD.THICK/PLUGINS/PLUGIN.SERIAL_COM/SRC"]
 COPY ["PODS/POD.THICK/PLUGINS/PLUGIN.SPACENAVIGATOR/SRC", "./PODS/POD.THICK/PLUGINS/PLUGIN.SPACENAVIGATOR/SRC"]
+COPY ["PODS/POD.THICK/PLUGINS/PLUGIN.MACHINE/SRC",    "./PODS/POD.THICK/PLUGINS/PLUGIN.MACHINE/SRC"]
 # Last, because it is the one that names all the others: the workspace
 # manifest, the lockfile and RUNNER (apk-plugin-runner).
 COPY ["PODS/POD.THICK/DISCOVERY.Engine/SRC",                    "./PODS/POD.THICK/DISCOVERY.Engine/SRC"]
@@ -151,6 +156,19 @@ RUN cargo build --release \
  && cargo build --release \
       --manifest-path "PODS/POD.THICK/AUDIO.komand/Cargo.toml"
 
+# THE PYTHON EXTENSION, oaRustCore (LOOSE-node-baremetal-no-image-builds). Every
+# pyo3 door the protocol crates own (aes70_ocp1, midi_engine, midi_mapper,
+# osc_socket, ptp_clock, ptp_parser, …) reaches Python only through this one
+# cdylib, and until this RUN no image built it: each was a by-hand maturin
+# build on whatever machine wanted it. Same workspace, same target dir as the
+# orchestrator above, so the shared crates are not compiled twice.
+# --compatibility linux: the wheel is installed into the runtime stage below
+# and nowhere else, so manylinux auditing (which wants patchelf) buys nothing.
+RUN maturin build --release --compatibility linux --interpreter python3 \
+      --manifest-path "PODS/POD.THICK/NODE.BareMetal/SRC/Core/Cargo.toml" \
+      --out /wheels \
+ && ls /wheels/oarustcore-*.whl
+
 # The protocol config.ini files, and ONLY those, staged into the layout
 # broker::backend_dir() looks for. The orchestrator reads them to publish
 # protocol config and to resolve each agent endpoints; without them
@@ -184,7 +202,10 @@ RUN cargo build --release \
 #   1. every DISCOVERY.Engine workspace member is in /src: a member dropped
 #      from the COPY list above (or never added to it) stops the build here,
 #      not as a missing /api/config entry;
-#   2. every member that carries a config.ini has it staged, byte for byte;
+#   2. every member that carries a config.ini has it staged, byte for byte —
+#      named from the member's REAL path: `members/PLUGIN.APPLETV` is a link
+#      to PLUGINS/PLUGIN.APPLETV/SRC/Discovery:AppleTV, which the find above
+#      stages as `Discovery:AppleTV`, not as the link's name;
 #   3. staged == found: two crates flattening to one basename overwrite each
 #      other silently, and this is the line that says so.
 RUN set -eu; \
@@ -211,7 +232,8 @@ RUN set -eu; \
       members=$((members + 1)); \
       [ -f "$ws/$m/Cargo.toml" ] || { echo "workspace member $m is not in the image — add its COPY above"; exit 1; }; \
       [ -f "$ws/$m/config.ini" ] || continue; \
-      cmp -s "$ws/$m/config.ini" "$out/$(stage_name "$ws/$m")/config.ini" \
+      real=$(readlink -f "$ws/$m"); \
+      cmp -s "$ws/$m/config.ini" "$out/$(stage_name "$real")/config.ini" \
         || { echo "member $m carries a config.ini that was not staged"; exit 1; }; \
     done; \
     [ "$members" -gt 0 ] || { echo "read no members from $ws/Cargo.toml — the manifest moved"; exit 1; }; \
@@ -244,6 +266,16 @@ COPY PODS/POD.THICK/NODE.BareMetal/SRC/requirements.txt /tmp/requirements.txt
 RUN pip3 install --no-cache-dir --break-system-packages -r /tmp/requirements.txt \
         'psutil>=5.9' 'pyserial>=3.5' \
     && rm /tmp/requirements.txt
+
+# oaRustCore, built above. Installed system-wide so any python3 in this image
+# imports it with no PYTHONPATH. The import line is the gate: a wheel that
+# built for the wrong interpreter, or a protocol crate whose pyo3 submodule
+# stopped registering, fails the BUILD here rather than the first script that
+# reaches for it. numpy is its one Python dependency (pyproject.toml).
+COPY --from=build /wheels/ /tmp/wheels/
+RUN pip3 install --no-cache-dir --break-system-packages /tmp/wheels/oarustcore-*.whl \
+    && rm -rf /tmp/wheels \
+    && python3 -c "import oaRustCore; from oaRustCore import aes70_ocp1, midi_engine, midi_mapper, osc_socket, ptp_clock, ptp_parser; print('oaRustCore ok')"
 
 WORKDIR /app
 

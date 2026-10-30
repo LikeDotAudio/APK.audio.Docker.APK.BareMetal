@@ -90,3 +90,8 @@ apkaudio-contracts = { path = "../contracts/rust" }
 apkaudio-maclookup = { path = "../../../LIBRARY/LIB.MAC_LOOKUP/SRC" }
 [patch."https://github.com/LikeDotAudio/APK.lib.BENCH"]
 apkaudio-bench = { path = "../../../LIBRARY/LIB.BENCH/SRC" }
+# apkaudio-visa takes the known-devices table from APK.plugin.instruments.VISA
+# by rev; without this the image build (no git credentials) fails to clone it
+# (LOOSE-node-baremetal-no-image-builds). The engine workspace patches the same.
+[patch."https://github.com/LikeDotAudio/APK.plugin.instruments.VISA"]
+apkaudio-known-devices = { path = "../../../INSTRUMENTS/_komand" }

@@ -13,8 +13,8 @@ PODS/POD.manager/MANAGER.Docktor/K8/up-stack.sh NODE.BareMetal
 
 `Docker/Dockerfile` has two stages:
 
-1. **build** (`rust:1.94-bookworm`, with `protobuf-compiler` for LIB.SMPTE2138): copies `NODE.BareMetal/SRC`, every `LIBRARY/LIB.*/SRC`, the `PLUGINS/PLUGIN.*/SRC` the Core workspace links, `DISCOVERY.Engine/SRC`, `INSTRUMENTS`, `contracts`, `POD.THIN/Softapps` and `AUDIO.komand`; builds `apkaudio-orchestrator` (Core workspace) and `apkaudio-komand`; stages every crate `config.ini` under `/staged/APK:DOCKERS/APK:BareMetal/` and fails if fewer than 25 are found.
-2. **runtime** (`debian:bookworm-slim`): Python requirements, the two binaries, the staged configs, `Manager.py` and `Baremetal:Manager/`, `DATABUS.agent.MQTT` as `/app/BareMetal/Storage:MQTT`, the DESKTOP_MONITOR and SPACENAVIGATOR probe sources, `INSTRUMENTS` as `/app/Instruments`. `ENTRYPOINT ["python3", "/app/BareMetal/Manager.py", "serve"]`.
+1. **build** (`rust:1.94-bookworm`, with `protobuf-compiler` for LIB.SMPTE2138): copies `NODE.BareMetal/SRC`, every `LIBRARY/LIB.*/SRC`, the `PLUGINS/PLUGIN.*/SRC` the Core workspace links, `DISCOVERY.Engine/SRC`, `INSTRUMENTS`, `contracts`, `POD.THIN/Softapps` and `AUDIO.komand`; builds `apkaudio-orchestrator` (Core workspace) and `apkaudio-komand`, and the `oaRustCore` Python wheel with maturin (`python3-dev` + `maturin` installed for it); stages every crate `config.ini` under `/staged/APK:DOCKERS/APK:BareMetal/` and fails if a DISCOVERY.Engine workspace member is missing, a member's `config.ini` was not staged, or two crates flatten to one name.
+2. **runtime** (`debian:bookworm-slim`): Python requirements, the `oaRustCore` wheel installed system-wide (the build fails if `import oaRustCore` and its `aes70_ocp1`, `midi_engine`, `midi_mapper`, `osc_socket`, `ptp_clock`, `ptp_parser` doors do not import), the two binaries, the staged configs, `Manager.py` and `Baremetal:Manager/`, `DATABUS.agent.MQTT` as `/app/BareMetal/Storage:MQTT`, the DESKTOP_MONITOR and SPACENAVIGATOR probe sources, `INSTRUMENTS` as `/app/Instruments`. `ENTRYPOINT ["python3", "/app/BareMetal/Manager.py", "serve"]`.
 
 ## Test (operator-run)
 
