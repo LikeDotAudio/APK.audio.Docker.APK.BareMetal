@@ -200,6 +200,11 @@ name = "apkaudio-doclinks"
 version = "0.1.0"
 
 [[package]]
+name = "apkaudio-known-devices"
+version = "0.1.0"
+source = "git+https://github.com/LikeDotAudio/APK.plugin.instruments.VISA?rev=2680ce3d5534878b239feb709dadca541ec7e61a#2680ce3d5534878b239feb709dadca541ec7e61a"
+
+[[package]]
 name = "apkaudio-maclookup"
 version = "0.1.0"
 dependencies = [
@@ -302,6 +307,7 @@ dependencies = [
  "apk-plugin-runner",
  "apkaudio-bench",
  "apkaudio-contracts",
+ "apkaudio-known-devices",
  "futures",
  "libc",
  "mdns-sd",
