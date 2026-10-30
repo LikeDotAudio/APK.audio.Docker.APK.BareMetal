@@ -74,3 +74,19 @@ apkaudio-visa = { path = "../../../PLUGINS/PLUGIN.VISA/SRC", features = ["python
 
 [build-dependencies]
 prost-build = "0.12"
+
+# THE PLUGIN SDK AND THE SIBLINGS, LOCAL (PLAN-3397.01). The five plugin crates
+# above build from their own repositories now: they take apk-plugin-runner and
+# apkaudio-contracts from APK.plugin.SDK by tag, apkaudio-maclookup (PTP) and
+# apkaudio-bench (VISA) from those libraries' repositories by rev. These point
+# every such name back at the checkout, spelled exactly as the members above
+# already spell them (cargo keys a path package by its lexical path), so this
+# workspace builds what it built before and never fetches. The engine
+# workspace (DISCOVERY.Engine/SRC/Cargo.toml) carries the same tables.
+[patch."https://github.com/LikeDotAudio/APK.plugin.SDK"]
+apk-plugin-runner = { path = "../../../DISCOVERY.Engine/SRC/RUNNER" }
+apkaudio-contracts = { path = "../contracts/rust" }
+[patch."https://github.com/LikeDotAudio/APK.plugin.protocol.MAC_LOOKUP"]
+apkaudio-maclookup = { path = "../../../LIBRARY/LIB.MAC_LOOKUP/SRC" }
+[patch."https://github.com/LikeDotAudio/APK.lib.BENCH"]
+apkaudio-bench = { path = "../../../LIBRARY/LIB.BENCH/SRC" }
