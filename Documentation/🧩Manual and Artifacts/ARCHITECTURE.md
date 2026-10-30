@@ -23,7 +23,7 @@ How the terminal-node container works inside. How to run and watch it is the [te
 | `protocol_census.py`, `protocol_pages.py`, `census_ledger.py` | what each protocol module is doing — tree, config, bus and roster joined — rendered as pages and kept in the exchange |
 | `bus_watch.py`, `mqtt_broker_discovery.py` | the standing bus subscription; the one broker candidate list |
 | `nmos_node.py` | the roster as an IS-04 node |
-| `instrument_launcher.py`, `instrument_worker.py`, `discovered.py` | one docker container per discovered instrument (via `/var/run/docker.sock`) |
+| `instrument_launcher.py`, `instrument_worker.py`, `discovered.py` | one docker container per discovered instrument (via `/var/run/docker.sock`); a running one whose image the tag (`apk-plugins:local`) has moved off is remade on the next 5 s reconcile once its device is verified — up-stack recreates compose services only |
 | `crate_tests.py`, `cargo_workspace.py`, `container_image.py` | standalone crate modes and `--verify`; the cargo wrapper; the image contract `build_container.py` checks |
 | `interfaces_report.py` | the hourly hardware report |
 

@@ -98,6 +98,19 @@ HOST_IN_ID_RE = re.compile(r"[._]local(?=$|[-_:.])", re.IGNORECASE)
 COMPOSE_LABEL_PREFIX = "com.docker.compose."
 
 
+def image_superseded(container_image_id: Any, current_image_id: Any) -> bool:
+    """True when a container runs an image its tag no longer names.
+
+    `docker build` / `up-stack` moves the tag (`apk-plugins:local`) to a new
+    image; compose recreates its own services, but a container this launcher
+    made keeps the old image id until something makes it again. Unknown on
+    either side is NOT superseded — a guess must not cost a live container.
+    """
+    return (isinstance(container_image_id, str) and isinstance(current_image_id, str)
+            and bool(container_image_id) and bool(current_image_id)
+            and container_image_id != current_image_id)
+
+
 def is_hostname(value: Any) -> bool:
     """True for an mDNS host name (`x.local`, or `x_local` as a topic spells it)."""
     return bool(HOSTNAME_MODEL_RE.match(_text(value)))
@@ -733,6 +746,29 @@ class DockerEngineClient:
                 pass
         return None
 
+    def image_id(self, image: str) -> str:
+        """The id (`sha256:…`) the tag `image` names right now ("" if unknown)."""
+        import urllib.parse
+        if self.use_socket and os.path.exists(self.socket_path):
+            try:
+                status, data = self._socket_request(
+                    "GET", f"/v1.45/images/{urllib.parse.quote(image, safe='')}/json")
+                if status == 200 and isinstance(data, dict):
+                    return str(data.get("Id") or "")
+            except Exception:
+                pass
+        if self._cli_path:
+            try:
+                res = subprocess.run(
+                    [self._cli_path, "image", "inspect", "-f", "{{.Id}}", image],
+                    capture_output=True, text=True, timeout=5,
+                )
+                if res.returncode == 0:
+                    return res.stdout.strip()
+            except Exception:
+                pass
+        return ""
+
     def image_labels(self, image: str) -> Dict[str, str]:
         """The labels `image` hands every container made from it ({} if unknown)."""
         import urllib.parse
@@ -1086,6 +1122,14 @@ class InstrumentPodManager:
                 return cand
         self._chosen_image = candidates[0]
         return self._chosen_image
+
+    def _current_image_id(self, image: str) -> str:
+        """The image id `image` names now; "" when Docker cannot say."""
+        try:
+            found = self.docker.image_id(image)
+        except Exception:
+            return ""
+        return found if isinstance(found, str) else ""
 
     def _catalog(self) -> Dict[str, Tuple[str, str]]:
         """model -> (TYPE, MODEL), read off APK:INSTRUMENTS.
@@ -1704,6 +1748,10 @@ class InstrumentPodManager:
             # adopting it would keep it in a compose project it is not part of.
             if carries_compose_labels((existing.get("Config") or {}).get("Labels")):
                 has_mounts = False
+            # One on an image the tag has moved off (a rebuild since) is
+            # remade too — adopting it would run the superseded image forever.
+            if image_superseded(existing.get("Image"), self._current_image_id(image)):
+                has_mounts = False
             state = existing.get("State", {})
             is_running = state.get("Running", False) if isinstance(state, dict) else (state == "running")
 
@@ -1836,6 +1884,7 @@ class InstrumentPodManager:
         with self.lock:
             live_containers = self.docker.list_containers(all_containers=True, label_filter="apk.audio.role=instrument")
             by_name = {}
+            image_of: Dict[str, str] = {}
             for c in live_containers:
                 names = [n.lstrip("/") for n in c.get("Names", [])]
                 state = c.get("State", "")
@@ -1847,6 +1896,7 @@ class InstrumentPodManager:
                 c_name = names[0] if names else ""
                 for n in names:
                     by_name[n] = (cid, status)
+                    image_of[n] = c.get("ImageID") or ""
 
                 labels = c.get("Labels") or {}
                 dev_id = labels.get("apk.audio.device_id") or ""
@@ -1926,6 +1976,24 @@ class InstrumentPodManager:
                     inst.container_id, inst.container_status = by_name[inst.container_name]
                 elif inst.container_status == "running":
                     inst.container_status = "stopped"
+
+            # A REBUILD MOVES THE TAG, NOT OUR CONTAINERS. up-stack recreates
+            # compose services only; every container this launcher made kept
+            # the superseded image (measured 2026-10-30: apk-media-player-*
+            # still on 4040f3715582 after up-stack DISCOVERY.Engine). Each
+            # running one is remade on the image its tag names now — once,
+            # since the remade one carries the current id. Only a VERIFIED
+            # record is remade: one adopted from labels alone lacks the serial
+            # and make the env is built from, and is remade after its sighting.
+            if self.auto_launch:
+                current = self._current_image_id(self._resolve_image())
+                for dev_id, inst in list(self.instruments.items()):
+                    if (inst.container_status == "running"
+                            and self._is_trusted(dev_id)
+                            and image_superseded(image_of.get(inst.container_name), current)):
+                        logger.info("Remaking %s: image superseded by %s",
+                                    inst.container_name, current[:19])
+                        self._launch_container_locked(inst)
 
     def patrol_liveness(self) -> List[str]:
         """One pass: re-verify every instrument, bury the ones that are not there.

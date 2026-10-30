@@ -1308,6 +1308,75 @@ class TestNoComposeLabels(unittest.TestCase):
         self.docker.create_container.assert_not_called()
 
 
+class TestSupersededImageIsRemade(unittest.TestCase):
+    """A rebuild moves `apk-plugins:local`; a container this launcher made must
+    follow it (measured: apk-media-player-* left on 4040f3715582 after up-stack)."""
+
+    OLD, NEW = "sha256:" + "4" * 64, "sha256:" + "7" * 64
+
+    def setUp(self):
+        self.docker = MagicMock()
+        self.docker.socket_available = False
+        self.docker.image_labels.return_value = {}
+        self.docker.image_id.return_value = self.NEW
+        self.docker.create_container.return_value = "f" * 64
+        self.docker.start_container.return_value = True
+        self.docker.list_containers.return_value = []
+        self.mgr = InstrumentPodManager(docker_client=self.docker, auto_launch=True)
+        self.inst = InstrumentRecord(device_id="appletv-x", family="Media Player", model="AppleTV5,3",
+                                     make="Apple", resource="44.44.44.152", protocol="appletv",
+                                     container_name="apk-media-player-appletv5-3-x",
+                                     container_status="running")
+        self.mgr.instruments["appletv-x"] = self.inst
+
+    def running(self, image_id):
+        return {"Id": "abc", "Image": image_id, "State": {"Running": True},
+                "Mounts": [{"Destination": "/instruments"}], "Config": {"Labels": {}}}
+
+    def listed(self, image_id):
+        return [{"Id": "abc", "Names": ["/apk-media-player-appletv5-3-x"], "State": "running",
+                 "ImageID": image_id, "Labels": {"apk.audio.device_id": "appletv-x",
+                                                 "apk.audio.role": "instrument"}}]
+
+    def test_superseded(self):
+        f = instrument_launcher.image_superseded
+        self.assertTrue(f(self.OLD, self.NEW))
+        self.assertFalse(f(self.NEW, self.NEW))
+        self.assertFalse(f("", self.NEW), "unknown container image is not a reason to kill")
+        self.assertFalse(f(self.OLD, ""), "unknown current image is not a reason to kill")
+        self.assertFalse(f(MagicMock(), self.NEW))
+
+    def test_launch_remakes_a_container_on_an_old_image(self):
+        self.docker.get_container.return_value = self.running(self.OLD)
+        self.assertTrue(self.mgr._launch_container_locked(self.inst))
+        self.docker.remove_container.assert_called_once_with("apk-media-player-appletv5-3-x", force=True)
+        self.docker.create_container.assert_called_once()
+
+    def test_launch_adopts_a_container_on_the_current_image(self):
+        self.docker.get_container.return_value = self.running(self.NEW)
+        self.assertTrue(self.mgr._launch_container_locked(self.inst))
+        self.docker.create_container.assert_not_called()
+
+    def test_reconcile_remakes_a_verified_running_container(self):
+        self.mgr.verified_at["appletv-x"] = self.mgr.clock()
+        self.docker.list_containers.return_value = self.listed(self.OLD)
+        self.docker.get_container.return_value = self.running(self.OLD)
+        self.mgr.reconcile()
+        self.docker.create_container.assert_called_once()
+        # Remade: the next pass sees the current id and leaves it alone.
+        self.docker.create_container.reset_mock()
+        self.docker.list_containers.return_value = self.listed(self.NEW)
+        self.mgr.reconcile()
+        self.docker.create_container.assert_not_called()
+
+    def test_reconcile_leaves_an_unverified_record(self):
+        self.docker.list_containers.return_value = self.listed(self.OLD)
+        self.docker.get_container.return_value = self.running(self.OLD)
+        self.mgr.reconcile()
+        self.docker.create_container.assert_not_called()
+        self.docker.remove_container.assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main()
 
