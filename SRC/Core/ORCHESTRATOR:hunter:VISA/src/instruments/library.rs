@@ -32,8 +32,8 @@ use super::trees::read_panel;
 /// logged anywhere. `Audio:*` and `CLOCK:PTP` went into `AUDIO/` and `CLOCK/` on
 /// 2026-09-04 and `Protocol-*` into `Protocol/` on 2026-09-07; measured at the
 /// repair, this returned **7** crate roots where the tree holds **13**, and the
-/// six it had lost are exactly the six families `check.sh deviceguis` was
-/// reporting as `NO CONSOLE` — avb, dante, dante_channels, midi, nmos, ptp.
+/// six it had lost are exactly the six families the old `check.sh deviceguis`
+/// lane (retired since; nothing replaces it) was reporting as `NO CONSOLE` — avb, dante, dante_channels, midi, nmos, ptp.
 /// Every one of them had a panel authored, in a folder nothing looked in.
 ///
 /// So a directory carrying `gui/` is a crate and is taken; anything else is a
@@ -93,7 +93,9 @@ fn template_root_for(root: &Path, itype: &str) -> Option<PathBuf> {
 /// One table keyed by device type, exactly as the single `manifest.json` was
 /// before the families moved into their crates — so `build` still asks it one
 /// question per device. A family declared twice keeps the first root's entry,
-/// which is the bench, and `check.sh binding` is what holds the set honest.
+/// which is the bench. The root `check.sh instruments` lane holds the bench's
+/// half (`manifest.json` against the `INSTRUMENT.*` folders, both ways); the
+/// crates' own families are held by nothing since `check.sh binding` retired.
 pub(super) fn read_manifest(root: &Path) -> Option<Value> {
     let mut merged = serde_json::Map::new();
     for base in template_roots(root) {

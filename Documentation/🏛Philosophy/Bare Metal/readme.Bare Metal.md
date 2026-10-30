@@ -328,6 +328,9 @@ the reason the script is safe.
 > *"Cargo requires members to live below their root, so the protocol crates now form their
 > own sibling workspace here."*
 
+(A record of the old check.sh, retired in 2240c51e5. No root lane builds either workspace with
+`--workspace` today — `./.apk.scripts/check.sh --list` names what is live.)
+
 The consequence was not noticed. `check.sh`'s `apkaudio-core` lane builds `backend/Core`;
 `ComProtocols` is a different workspace, so it is never reached. The only crate in it that
 any lane touches is named explicitly:

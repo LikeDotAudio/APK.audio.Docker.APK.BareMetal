@@ -29,7 +29,8 @@ services:
       # ⚠️ AND THE LONG FORM IS ONLY HALF OF IT: compose 2.40 re-serialises it
       #    back into source:target:mode UNLESS the mount carries a `bind:`
       #    sub-key. `rprivate` is the default propagation; the sub-key selects
-      #    the Mounts API. check.sh compose-binds holds this at zero.
+      #    the Mounts API. Nothing checks this since the root check.sh
+      #    compose-binds lane retired: keep the sub-key on every bind.
       - type: bind
         source: "../../../POD.databus/DATABUS.Broker.MQTT/SRC/mosquitto.conf"
         target: /mosquitto/config/mosquitto.conf

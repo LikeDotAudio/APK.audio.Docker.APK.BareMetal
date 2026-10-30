@@ -35,9 +35,10 @@
     "thirteen categories that are all drawn correctly today.",
     "",
     "A category that names no template and whose family names no template has NO",
-    "CONSOLE, and that is reported rather than defaulted -- `check.sh deviceguis`",
-    "is the report. There is deliberately no console fallback here to make it",
-    "quiet."
+    "CONSOLE, and that is reported rather than defaulted. The report was the old",
+    "`check.sh deviceguis` lane, retired in 2240c51e5 with nothing in its place,",
+    "so today the missing console shows only on the page. There is deliberately",
+    "no console fallback here to make it quiet."
   ],
 
   "_why_default_group": [

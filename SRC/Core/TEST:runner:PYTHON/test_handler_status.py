@@ -16,8 +16,9 @@
 # machine that has never run maturin, which is what makes them cheap enough to
 # gate. The importers already degrade to STATUS == "unavailable" there.
 #
-# Runs from anywhere: `check.sh corepy` runs it from NODE.BareMetal/SRC/Core with
-# that directory on PYTHONPATH, and `pytest` from this folder works too because
+# Runs from anywhere: `PYTHONPATH=$PWD python3 -m pytest -q TEST:runner:PYTHON`
+# from NODE.BareMetal/SRC/Core (by hand -- the root `check.sh corepy` lane that
+# ran it is retired), and `pytest` from this folder works too because
 # the test puts Core (its parent) on sys.path itself before importing
 # `importer_logging`, which lives there.
 

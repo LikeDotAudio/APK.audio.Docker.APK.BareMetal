@@ -131,8 +131,8 @@ fn a_tab_name_maps_back_to_its_family_and_nothing_else_does() {
     // default group and was re-read as a category on every boot. Measured
     // 2026-09-07: `NMOS`, `PTP` and `All_Discovered` each held a permanent
     // ghost tab in `1_Lab_Instruments/`, NMOS's carrying 4 of the real tab's
-    // 42 rows, and `check.sh deviceguis` reported the ghost as a device family
-    // with no console.
+    // 42 rows, and the old `check.sh deviceguis` lane (since retired) reported
+    // the ghost as a device family with no console. This test is what holds it now.
     let registry = shipped();
     assert_eq!(registry.family_for_tab("NMOS"), Some("nmos"));
     assert_eq!(registry.family_for_tab("PTP"), Some("ptp"));

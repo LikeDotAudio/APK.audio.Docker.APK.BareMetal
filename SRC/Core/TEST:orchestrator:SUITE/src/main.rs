@@ -8,7 +8,8 @@
 //!
 //! Must not: be mistaken for the bench service. Nothing supervises it, it opens
 //! no broker connection, and it exits 0 whatever the stages report — which is
-//! why `check.sh apkaudio-core` builds it rather than running it.
+//! why it is checked by building it (`cargo build --workspace --bins` in Core,
+//! by hand since the root `check.sh apkaudio-core` lane retired), never by running it.
 
 use std::thread;
 use std::time::Duration;

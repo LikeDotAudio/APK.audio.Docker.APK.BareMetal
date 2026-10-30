@@ -15,8 +15,9 @@
 # Must not: import the compiled `oaRustCore`. This has to hold on a machine that
 # has never run maturin, which is what makes it cheap enough to gate.
 #
-# Run from `APK:PODS/POD:APK_THICK/APK:BareMetal/SRC/Core` with that directory on PYTHONPATH --
-# `check.sh corepy` is what does it.
+# Run from `NODE.BareMetal/SRC/Core` with that directory on PYTHONPATH:
+# `PYTHONPATH=$PWD python3 -m pytest -q TEST:runner:PYTHON`. Nothing runs it for
+# you since the root `check.sh corepy` lane retired; run it by hand.
 
 import re
 import subprocess

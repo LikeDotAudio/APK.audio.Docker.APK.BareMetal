@@ -10,7 +10,8 @@ No test reads this tree: the `discovered/` panel tests write their own
 ## Why this is a third manifest vocabulary
 
 The repository has three manifest shapes and this is the third: not `display.json`
-(the registry `check.sh registry` holds), and not the `OcaBin` shape the spec
+(the registry the old `check.sh registry` lane held; today the root
+`check.sh softapp-entries` lane holds its entry files and app paths), and not the `OcaBin` shape the spec
 trees use. That was raised as a defect in the Bare Metal consistency audit and
 carried into PLAN-131.05.
 

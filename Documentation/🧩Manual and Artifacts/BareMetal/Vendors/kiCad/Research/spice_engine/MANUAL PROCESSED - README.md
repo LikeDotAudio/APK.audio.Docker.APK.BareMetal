@@ -14,7 +14,7 @@ adds the pass/fail layer.
 ```bash
 sudo apt install ngspice          # ngspice-42 or later
 sudo apt install kicad            # optional: kicad-cli, for the KiCad round trip
-# The whole suite, the way check.sh runs it. Counted 2026-08-29, not estimated.
+# The whole suite (by hand: the root check.sh lane that ran it is retired). Counted 2026-08-29.
 python3 -m pytest -q                                              # 75 tests
 python3 -m pytest -q -m "not needs_kicad and not needs_ngspice"   # 42 blocking
 python3 -m pytest -q -m needs_ngspice                             # 20, want ngspice

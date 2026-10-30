@@ -160,8 +160,9 @@ impl Registry {
     /// group, gets written to `1_Lab_Instruments/NMOS/NMOS.json`, and is read
     /// back again on the next boot. Measured 2026-09-07 — `NMOS`, `PTP` and
     /// `All_Discovered` each had a permanent second tab holding a stale subset
-    /// of the real one's rows (4 of 42 for NMOS), and `check.sh deviceguis`
-    /// reported the ghost as a device family with no console.
+    /// of the real one's rows (4 of 42 for NMOS), and the old `check.sh
+    /// deviceguis` lane (since retired) reported the ghost as a device family
+    /// with no console. `families_tests.rs` holds the inverse now.
     ///
     /// A DISPLAY NAME AND A CATEGORY ARE DIFFERENT NAMESPACES and this is the
     /// only bridge between them. Do not fold case to cross it: `PTP` as a VISA

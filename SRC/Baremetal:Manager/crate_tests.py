@@ -8,15 +8,16 @@ Owns: the INSTRUMENT mode, which nothing else covers. `check_instrument_manifest
 asserts a class is PRESENT in `Instruments/manifest.json` and says in its own
 header that it must not judge the shape of an entry, so this is the only reader
 that opens an instrument's SCPI JSON and parses it. The protocol modes here are
-kept for a single-crate run; `check.sh comprotocols` covers that ground better —
-23 crates compiled, 175 tests, 5 binaries.
+kept for a single-crate run; a whole-workspace `cargo test --workspace
+--all-features` in DISCOVERY.Engine/SRC covers that ground better, by hand —
+the root `check.sh comprotocols` lane that ran it now tests only apkaudio-aes70.
 
 Must not: hold its own copy of the crate list. A hand-maintained list survives a
 mass rename by going quietly wrong: every protocol mode answers `Protocol
 directory not found` while `--list` keeps printing the literal it was given. The
 crates are read off disk, and a rename cannot desynchronise them from it.
 
-Must not: make `--verify` expensive. It is what the blocking lane runs — every
+Must not: make `--verify` expensive. It is what `test_rust.py` runs — every
 target this script offers resolves to something real, and every instrument's
 SCPI JSON parses — with no cargo, no broker and no network. The heavy modes stay
 opt-in behind their own flags.

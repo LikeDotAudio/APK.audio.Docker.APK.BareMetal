@@ -21,7 +21,7 @@
 // still name the same modules.
 //
 // The six modules that come from the protocol crates under `Protocol/` — a DIFFERENT Cargo
-// workspace, on a different `check.sh` lane — carry a protocol-qualified Python
+// workspace, built and tested apart from this one — carry a protocol-qualified Python
 // name (`osc_socket`, `ptp_parser`) where their Rust name is short. `sys.modules`
 // is process-wide and the bare alias lands in it: registering `socket` here
 // would replace the standard library's for the whole interpreter.
