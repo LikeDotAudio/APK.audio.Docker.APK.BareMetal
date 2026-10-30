@@ -286,10 +286,8 @@ def read_manifests(root):
     """
     out = {}
     roots = [root]
-    if os.path.abspath(str(root)) == os.path.abspath(node_paths.NODE_ROOT) and node_paths.POD_DIRECTORY:
-        roots += [os.path.join(node_paths.POD_DIRECTORY, name, "SRC")
-                  for name in sorted(os.listdir(node_paths.POD_DIRECTORY))
-                  if node_paths._is_module_stack(name)]
+    if os.path.abspath(str(root)) == os.path.abspath(node_paths.NODE_ROOT):
+        roots += [os.path.join(stack, "SRC") for stack in node_paths.module_stacks()]
     for folder, dirs, files in (entry for start in roots for entry in os.walk(start)):
         dirs[:] = [d for d in dirs if d != "target"]
         if "Cargo.toml" in files:
