@@ -855,3 +855,7 @@ mod roster_network_tests;
 #[cfg(test)]
 #[path = "roster_serial_tests.rs"]
 mod roster_serial_tests;
+
+#[cfg(test)]
+#[path = "roster_tracked_tests.rs"]
+mod roster_tracked_tests;
