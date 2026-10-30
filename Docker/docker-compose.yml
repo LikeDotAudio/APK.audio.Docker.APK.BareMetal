@@ -163,6 +163,11 @@ services:
       # the better shape anyway: a volume over that directory would also shadow
       # the agent sources copied in beside the database, so a rebuilt image
       # would go on running the volume older mqtt_agent.py for ever.
+      # (43f6631 dropped this mount while condensing comments and left the
+      # volume declared below with nothing on it — LOOSE-node-baremetal-compose.)
+      - type: volume
+        source: baremetal-state
+        target: /var/lib/apkaudio
       # The orchestrator WRITES its discovered-device panels into this tree. A
       # named volume rather than a bind: on a terminal machine there is no
       # checkout to write them back into, and a panel generated from one bench
