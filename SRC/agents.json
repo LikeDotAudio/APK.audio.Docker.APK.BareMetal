@@ -25,7 +25,12 @@
     "APK:plugin:DESKTOP_MONITOR (every node — no profile) and",
     "APK:plugin:SPACENAVIGATOR (profile `puck`), so APK_AGENT_DESKTOP_MONITOR and",
     "APK_AGENT_SPACENAVIGATOR switch nothing any more. What is left here is the",
-    "node's own services, not plugins."
+    "node's own services, not plugins.",
+    "",
+    "NO `heartbeat` EITHER (LOOSE-node-baremetal-agents). The metronome left Core",
+    "for its own stack and container, POD.THICK/CLOCK.Heartbeat, and this image",
+    "does not build apkaudio-heartbeat; an enabled entry whose binary is absent",
+    "was kept quiet only by APK_AGENT_HEARTBEAT=off in compose."
   ],
 
   "agents": [
@@ -47,19 +52,6 @@
         "(PLAN-3314.01). No --bind in argv: an argv flag would beat the env var.",
         "No --port either, for the same reason: the port is APK_FRAMES_PORT in the",
         "node compose file (default 8000), so a host whose 8000 is taken moves it there."
-      ]
-    },
-    {
-      "id": "heartbeat",
-      "title": "The bench metronome — phase-locked beats on their own topics",
-      "argv": ["apkaudio-heartbeat"],
-      "working_directory": "/app",
-      "broker": {"kind": "environment", "host": "MQTT_HOST", "port": "MQTT_PORT"},
-      "environment": {},
-      "enabled": true,
-      "restart": "always",
-      "why": [
-        "Metronome clock for the bench — phase-locked beats on their own topics."
       ]
     },
     {

@@ -110,11 +110,6 @@ services:
       #    is already on, and leaves the collision for the next stack.
       - MQTT_HOST=${APK_BAREMETAL_MQTT_HOST:-127.0.0.1}
       - MQTT_PORT=${APK_BAREMETAL_MQTT_PORT:-1883}
-      # The metronome reads its own pair; the roster routes it here so a node
-      # that turns the heartbeat on beats against the same broker as everything
-      # else rather than its own loopback.
-      - APK_MQTT_HOST=${APK_BAREMETAL_MQTT_HOST:-127.0.0.1}
-      - APK_MQTT_PORT=${APK_BAREMETAL_MQTT_PORT:-1883}
       # What this node calls itself on the bus. Defaults to the hostname; set it
       # when the hostname is not the name the bench uses.
       - APK_NODE=${APK_NODE:-}
@@ -144,9 +139,8 @@ services:
       - APK_AGENT_KOMAND=${APK_AGENT_KOMAND:-on}
       - APK_AGENT_MQTT_EXCHANGE=${APK_AGENT_MQTT_EXCHANGE:-on}
       - APK_AGENT_INTERFACES_REPORT=${APK_AGENT_INTERFACES_REPORT:-on}
-      # OFF everywhere by default. The metronome is ONE clock for the bench:
-      # turn it on for exactly one node, or leave it to the central stack.
-      - APK_AGENT_HEARTBEAT=${APK_AGENT_HEARTBEAT:-off}
+      # NO APK_AGENT_HEARTBEAT (LOOSE-node-baremetal-agents): the metronome is
+      # POD.THICK/CLOCK.Heartbeat's own container, not a roster entry here.
       # NO APK_AGENT_DESKTOP_MONITOR OR APK_AGENT_SPACENAVIGATOR (PLAN-3316.01):
       # both probes are containers now — APK:plugin:DESKTOP_MONITOR, and
       # APK:plugin:SPACENAVIGATOR under COMPOSE_PROFILES=puck — and a switch

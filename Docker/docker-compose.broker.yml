@@ -61,7 +61,6 @@ services:
         condition: service_healthy
     environment:
       - MQTT_HOST=127.0.0.1
-      - APK_MQTT_HOST=127.0.0.1
 
 volumes:
   broker-data:
