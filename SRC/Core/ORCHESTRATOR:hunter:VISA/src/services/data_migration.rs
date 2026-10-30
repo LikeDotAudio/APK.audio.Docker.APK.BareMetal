@@ -56,64 +56,45 @@ pub(crate) fn spawn(dm_mqtt_host: String, dm_mqtt_port: u16) {
                     continue;
                 }
 
+                // A FILE IS AN EVENT. A retained FilePath is an old upload the
+                // broker would replay into this daemon on every reconnect; the
+                // panel publishes uploads unretained, so a retained one is stale.
+                if pub_msg.retain {
+                    continue;
+                }
+
                 println!("📥 [DATA MIGRATION MQTT] Received payload on topic: '{}'", topic);
 
-                // Parse incoming JSON payload (containing raw_content or raw_blob) or treat as disk path
-                let mut filename = "uploaded_file".to_string();
-                let mut content_opt: Option<String> = None;
-                // The decoded blob as bytes too: a zipped .shw is binary, and the text
-                // decoding below would destroy it (the WWB importer unzips from bytes).
-                let mut blob_opt: Option<Vec<u8>> = None;
-
-                if let Ok(v) = serde_json::from_str::<serde_json::Value>(&payload_str) {
-                    if let Some(fname) = v.get("filename").and_then(|s| s.as_str()) {
-                        filename = fname.to_string();
-                    }
-                    if let Some(raw) = v.get("raw_content").and_then(|s| s.as_str()) {
-                        content_opt = Some(raw.to_string());
-                    } else if let Some(blob) = v.get("raw_blob").and_then(|s| s.as_str()) {
-                        use base64::Engine;
-                        if let Ok(decoded) = base64::engine::general_purpose::STANDARD.decode(blob.as_bytes()) {
-                            content_opt = Some(String::from_utf8_lossy(&decoded).to_string());
-                            blob_opt = Some(decoded);
-                        }
-                    }
-                }
+                // Only the file's CONTENT is accepted: {filename, raw_content} or
+                // {filename, raw_blob (base64)}. A bare string used to be read as
+                // a path on the node's own disk; a browser has no host path to
+                // give, and a bus message must not choose which node file opens
+                // (LOOSE-web-frontend-assets-the-ias-soundbase).
+                let Some(UploadedFile { filename, text, bytes }) = uploaded_file(&payload_str) else {
+                    eprintln!("🛑 [DATA MIGRATION] '{topic}': no raw_content or raw_blob, ignored (a host path is not accepted)");
+                    continue;
+                };
 
                 use oaRustCore::data_migration::{csv_importer, ias_importer, soundbase_importer, wwb_importer};
                 fn json<T: serde::Serialize>(r: Result<T, String>) -> Result<serde_json::Value, String> {
                     r.and_then(|v| serde_json::to_value(v).map_err(|e| e.to_string()))
                 }
                 let outcome: Option<(String, Result<serde_json::Value, String>)> = if topic.contains("/IAS/") {
-                    let r = match content_opt {
-                        Some(ref text) => ias_importer::parse_ias_report_str(text, &filename),
-                        None => ias_importer::parse_ias_report(&payload_str),
-                    };
+                    let r = ias_importer::parse_ias_report_str(&text, &filename);
                     Some((ias_importer::ias_mqtt_topic(), json(r)))
                 } else if topic.contains("/Soundbase/") {
-                    let r = match content_opt {
-                        Some(ref text) => soundbase_importer::parse_soundbase_report_str(text, &filename),
-                        None => soundbase_importer::parse_soundbase_report(&payload_str),
-                    };
+                    let r = soundbase_importer::parse_soundbase_report_str(&text, &filename);
                     Some((soundbase_importer::soundbase_mqtt_topic(), json(r)))
                 } else if topic.contains("/WWB/") {
-                    let r = if let Some(ref bytes) = blob_opt {
-                        wwb_importer::parse_wwb_bytes(bytes, &filename)
-                    } else if let Some(ref text) = content_opt {
-                        wwb_importer::parse_wwb_str(text, &filename)
-                    } else {
-                        wwb_importer::parse_wwb_file(&payload_str)
+                    let r = match bytes {
+                        Some(ref b) => wwb_importer::parse_wwb_bytes(b, &filename),
+                        None => wwb_importer::parse_wwb_str(&text, &filename),
                     };
                     Some((wwb_importer::wwb_mqtt_topic(), json(r)))
                 } else if topic.contains("/CSV/") {
                     // classify_*: the CSV importer's side-effect-free half, so it
                     // too is published here and not to the loopback broker.
-                    let r = match content_opt {
-                        Some(ref text) => csv_importer::classify_csv_str(text, &filename),
-                        None => std::fs::read_to_string(&payload_str)
-                            .map_err(|e| format!("Failed to read file {payload_str:?}: {e}"))
-                            .and_then(|t| csv_importer::classify_csv_str(&t, &payload_str)),
-                    };
+                    let r = csv_importer::classify_csv_str(&text, &filename);
                     Some((csv_importer::csv_importer_mqtt_topic(), json(r)))
                 } else {
                     None
@@ -136,6 +117,31 @@ pub(crate) fn spawn(dm_mqtt_host: String, dm_mqtt_port: u16) {
     });
 }
 
+/// One uploaded file, as the panel's FileBrowserButton sends it.
+struct UploadedFile {
+    filename: String,
+    /// The file as text (the decoded blob, lossily, when it came as `raw_blob`).
+    text: String,
+    /// The decoded bytes, when it came as `raw_blob`: a zipped .shw is binary
+    /// and the text decoding would destroy it (the WWB importer unzips bytes).
+    bytes: Option<Vec<u8>>,
+}
+
+/// `{filename?, raw_content}` or `{filename?, raw_blob}` -> the file. None for
+/// anything else, a bare host path included: this daemon never opens a file
+/// the message names.
+fn uploaded_file(payload: &str) -> Option<UploadedFile> {
+    let v = serde_json::from_str::<serde_json::Value>(payload).ok()?;
+    let filename = v.get("filename").and_then(|s| s.as_str()).unwrap_or("uploaded_file").to_string();
+    if let Some(raw) = v.get("raw_content").and_then(|s| s.as_str()) {
+        return Some(UploadedFile { filename, text: raw.to_string(), bytes: None });
+    }
+    let blob = v.get("raw_blob").and_then(|s| s.as_str())?;
+    use base64::Engine;
+    let decoded = base64::engine::general_purpose::STANDARD.decode(blob.as_bytes()).ok()?;
+    Some(UploadedFile { filename, text: String::from_utf8_lossy(&decoded).to_string(), bytes: Some(decoded) })
+}
+
 /// `APK.audio/System/DataMigration/<Source>/Clear` -> that source's retained
 /// `.../<Source>/ImportedData`, built from the contract. None for anything else.
 fn clear_target(topic: &str) -> Option<String> {
@@ -150,7 +156,18 @@ fn clear_target(topic: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::clear_target;
+    use super::{clear_target, uploaded_file};
+
+    #[test]
+    fn only_file_content_is_accepted_never_a_host_path() {
+        assert!(uploaded_file("/etc/passwd").is_none());
+        assert!(uploaded_file("\"/home/x/report.csv\"").is_none());
+        assert!(uploaded_file(r#"{"filename":"a.csv"}"#).is_none());
+        let f = uploaded_file(r#"{"filename":"a.csv","raw_content":"x,y"}"#).unwrap();
+        assert_eq!((f.filename.as_str(), f.text.as_str(), f.bytes.is_none()), ("a.csv", "x,y", true));
+        let f = uploaded_file(r#"{"raw_blob":"UEsDBA=="}"#).unwrap();
+        assert_eq!((f.filename.as_str(), f.bytes.as_deref()), ("uploaded_file", Some(&b"PK\x03\x04"[..])));
+    }
 
     #[test]
     fn a_clear_names_its_own_sources_imported_data() {
