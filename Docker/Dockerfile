@@ -64,6 +64,10 @@ COPY ["PODS/POD.THICK/NODE.BareMetal/SRC", "./PODS/POD.THICK/NODE.BareMetal/SRC"
 # which cargo cannot read without every member it names. So the whole plugin
 # workspace lands at its checkout paths — the same list as
 # APK:discovery/Docker/Dockerfile; keep the two in step.
+# PLUGIN.SQL is NOT copied: it left the DISCOVERY.Engine workspace
+# (PLAN-3406.01) and Core names it nowhere, so `cargo metadata` on Core
+# resolves without it (checked 2026-10-30 against a tree built from this
+# file's COPY list).
 COPY ["PODS/POD.THICK/LIBRARY/LIB.MAC_LOOKUP/SRC",    "./PODS/POD.THICK/LIBRARY/LIB.MAC_LOOKUP/SRC"]
 COPY ["PODS/POD.THICK/LIBRARY/LIB.EMBER/SRC",         "./PODS/POD.THICK/LIBRARY/LIB.EMBER/SRC"]
 COPY ["PODS/POD.THICK/LIBRARY/LIB.MQTT/SRC",          "./PODS/POD.THICK/LIBRARY/LIB.MQTT/SRC"]
@@ -96,7 +100,6 @@ COPY ["PODS/POD.THICK/PLUGINS/PLUGIN.MIDI/SRC",       "./PODS/POD.THICK/PLUGINS/
 COPY ["PODS/POD.THICK/PLUGINS/PLUGIN.NMOS/SRC",       "./PODS/POD.THICK/PLUGINS/PLUGIN.NMOS/SRC"]
 COPY ["PODS/POD.THICK/PLUGINS/PLUGIN.NMOS_CONTROL/SRC", "./PODS/POD.THICK/PLUGINS/PLUGIN.NMOS_CONTROL/SRC"]
 COPY ["PODS/POD.THICK/PLUGINS/PLUGIN.OSC/SRC",        "./PODS/POD.THICK/PLUGINS/PLUGIN.OSC/SRC"]
-COPY ["PODS/POD.THICK/PLUGINS/PLUGIN.SQL/SRC",        "./PODS/POD.THICK/PLUGINS/PLUGIN.SQL/SRC"]
 COPY ["PODS/POD.THICK/PLUGINS/PLUGIN.VISA/SRC",       "./PODS/POD.THICK/PLUGINS/PLUGIN.VISA/SRC"]
 # Last, because it is the one that names all the others: the workspace
 # manifest, the lockfile and RUNNER (apk-plugin-runner).
