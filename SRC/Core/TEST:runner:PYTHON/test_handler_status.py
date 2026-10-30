@@ -16,14 +16,21 @@
 # machine that has never run maturin, which is what makes them cheap enough to
 # gate. The importers already degrade to STATUS == "unavailable" there.
 #
-# Run from `APK:PODS/POD:APK_THICK/APK:BareMetal/SRC/Core` with that directory on PYTHONPATH —
-# `check.sh corepy` is what does it.
+# Runs from anywhere: `check.sh corepy` runs it from NODE.BareMetal/SRC/Core with
+# that directory on PYTHONPATH, and `pytest` from this folder works too because
+# the test puts Core (its parent) on sys.path itself before importing
+# `importer_logging`, which lives there.
 
 import importlib.util
+import sys
 import unittest
 from pathlib import Path
 
-import importer_logging
+_CORE = str(Path(__file__).resolve().parent.parent)
+if _CORE not in sys.path:
+    sys.path.insert(0, _CORE)
+
+import importer_logging  # noqa: E402  (needs Core on sys.path, set just above)
 
 # The importers are DATATYPE Softapps, at PODS/POD.THIN/Softapps/DATATYPE/. This
 # read through `POD.THICK/APK:web:Frontend-Assets/SRC/APK:Softapps`, a folder that
