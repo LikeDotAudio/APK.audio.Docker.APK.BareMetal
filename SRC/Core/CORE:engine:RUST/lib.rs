@@ -139,7 +139,6 @@ use apkaudio_midi::engine;
 use apkaudio_mqtt::router;
 use apkaudio_osc::socket;
 use apkaudio_smpte2138::codec;
-use apkaudio_snmp::mib_cache;
 use apkaudio_snmp::agent;
 use apkaudio_ptp::clock;
 use apkaudio_ptp::parser;
@@ -200,7 +199,6 @@ fn oaRustCore(m: &Bound<'_, PyModule>) -> PyResult<()> {
     add_submodule!(socket, oaosccore_rs, "osc_socket", "oaOSCCore_rs");
     add_submodule!(fast_api, oafastapi_rs, "fast_api", "oaFastAPI_rs");
     add_submodule!(codec, oast2138codec_rs, "smpte2138_codec", "oaST2138Codec_rs");
-    add_submodule!(mib_cache, oaMIBCache_rs, "snmp_mib_cache", "oaMIBCache_rs");
     add_submodule!(agent, oasnmpagent_rs, "snmp_agent", "oaSNMPAgent_rs");
     add_submodule!(clock, oaptpclock_rs, "ptp_clock", "oaPTPClock_rs");
     add_submodule!(parser, oaptpparser_rs, "ptp_parser", "oaPtpParser_rs");
