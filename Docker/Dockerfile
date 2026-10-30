@@ -1,5 +1,5 @@
-# APK:PODS/APK:BareMetal — the terminal-node image.
-#   docker compose -f 'APK:PODS/APK:BareMetal/Docker/docker-compose.yml' up -d
+# PODS/POD.THICK/NODE.BareMetal — the terminal-node image.
+#   docker compose -f 'PODS/POD.THICK/NODE.BareMetal/Docker/docker-compose.yml' up -d
 # ONE image, deployed to every terminal machine: the supervisor plus every
 # bare-metal agent it can start. Which of them run on a given box is a roster
 # decision (agents.json + APK_AGENT_* overrides), not a second image.
@@ -29,23 +29,24 @@ ENV CARGO_TARGET_DIR=/src/target
 # ⚠️ SOURCE AND DESTINATION ARE THE SAME NAME, AND THAT IS THE WHOLE RULE. The
 #    node lands at the path it has in a checkout, so every relative path a crate
 #    writes resolves inside the image exactly as on disk.
-# The destination therefore carries `APK:PODS/POD:APK/` and `SRC/` too: a crate
+# The destination therefore carries `PODS/POD.THICK/` and `SRC/` too: a crate
 # that leaves the node and comes back counts levels from the repo root. It said
 # `APK:DOCKERS/` until PLAN-3316.01, one level shallower than the checkout, and
 # that is why `SRC/contracts` could not resolve in both: the link counted three
 # levels for the image and a checkout needs four. It counts four now, and so
 # does this destination.
 # `apkaudio-data-migration` is the one that does — Core reaches it OUT with
-# ../../../APK:Softapps/… and it reaches contracts BACK
-# with ../../../../APK:BareMetal/SRC/contracts/rust. With the node at
-# /src/APK:BareMetal the outbound walk went off the top of the tree and cargo
+# ../../../../POD.THIN/Softapps/MANAGEMENT_AND_UTILITIES/MANAGEMENT.DataMigration
+# and it reaches contracts BACK with
+# ../../../../POD.THICK/NODE.BareMetal/SRC/contracts/rust. With the node at a
+# shallower destination the outbound walk went off the top of the tree and cargo
 # reported "failed to read /APK:audio:WebPortal/SRC/…/Cargo.toml", minutes in.
 # Shortening the destination to satisfy one leg breaks the other, and giving
 # each its own copy of contracts makes cargo compile a second
 # apkaudio-contracts — same crate name, different package, type mismatch.
 # Changing a destination changes the depth every relative path counts on and
 # breaks a path dependency or an include_str! at COMPILE time, inside an image.
-# APK:discovery and DATABUS.Broker.MQTT copy the same trees: one layout.
+# DISCOVERY.Engine and DATABUS.Broker.MQTT copy the same trees: one layout.
 COPY rust-toolchain.toml ./
 # THE WHOLE NODE, AT ITS OWN SHAPE. Five separate COPYs naming subdirectories
 # stood here and all five went stale in one commit when `backend/` dissolved —
@@ -124,13 +125,13 @@ COPY ["contracts", "./contracts"]
 # Protocol-visa embeds the device knowledge base at COMPILE time, so a binary
 # running anywhere recognises an instrument with no on-disk copy. A tree without
 # it does not fail at runtime — it fails to build.
-# It lives in APK:INSTRUMENTS/_komand, copied with the members above,
+# It lives in PODS/POD.THICK/INSTRUMENTS/_komand, copied with the members above,
 # and apkaudio-visa's build.rs finds it there by walking up.
 
 # THE ONE CRATE `Core` DEPENDS ON THAT IS NOT UNDER THE NODE. oaRustCore
 # re-exports apkaudio-data-migration as data_migration, so the four report
 # importers compile into the orchestrator even though they address no hardware
-# and therefore live under APK:Softapps/. The destination mirrors the source, so
+# and therefore live under PODS/POD.THIN/Softapps/. The destination mirrors the source, so
 # both legs resolve only if this lands at its real relative position. 3.2 MB,
 # most of it the test_data/ the four test_* runners read through
 # CARGO_MANIFEST_DIR.
@@ -139,11 +140,11 @@ COPY ["PODS/POD.THICK/AUDIO.komand", "./PODS/POD.THICK/AUDIO.komand"]
 
 # Two binaries, two workspaces, one build stage. komand is its own workspace,
 # so it needs its own invocation rather than a -p. apkaudio-heartbeat is NOT
-# built here: it left Core for its own stack and container, APK:clock:Heartbeat.
+# built here: it left Core for its own stack and container, CLOCK.Heartbeat.
 # NO PLUGIN BINARY IS BUILT HERE ANY MORE. apkaudio-playstation was, for the
 # roster entry that ran it; since PLAN-3316.01 every plugin binary comes out of
-# APK:plugins:Build's image and runs as its own container
-# (APK:PODS/POD:APK_THICK/APK:plugin:*), so building it here would be building it twice.
+# DISCOVERY.Engine's image (apk-plugins:local) and runs as its own container
+# (PODS/POD.THICK/PLUGINS/PLUGIN.*), so building it here would be building it twice.
 RUN cargo build --release \
       --manifest-path "PODS/POD.THICK/NODE.BareMetal/SRC/Core/Cargo.toml" \
       -p apkaudio-orchestrator \
@@ -170,9 +171,10 @@ RUN cargo build --release \
 # left the node for their own repositories, and a find over the node alone now
 # stages only Core's handful.
 # A crate at a stack's root is folder `SRC`, which names nothing, so it is staged
-# under the STACK's name (`APK:plugin:DANTE`) — the name broker::module_name
-# gives a `<stack>/SRC` folder. A crate one level further down
-# (`APK:plugin:NETBOX/SRC/apkaudio-netbox`) keeps its own folder name.
+# under the STACK's name (PLUGINS/PLUGIN.DANTE/SRC stages as `PLUGIN.DANTE`) —
+# the name broker::module_name gives a `<stack>/SRC` folder. A crate one level
+# further down (PLUGINS/PLUGIN.NETBOX/SRC/apkaudio-netbox) keeps its own folder
+# name, `apkaudio-netbox`.
 # The STAGED path keeps `APK:DOCKERS/`: that is the runtime layout
 # broker::node_directory reads, not the build layout above.
 # THE GATE NAMES NO NUMBER. A floor (`-ge 25`) went stale with every member
@@ -232,7 +234,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # without psutil (deliberately — a telemetry probe that starts and reports
 # nothing is worse than one that refuses to start), and the serial transport is
 # how an RS232 instrument is reached from a terminal node.
-# The file is shared by APK:plugins:Build and APK:BareMetal rather than copied
+# The file is shared by DISCOVERY.Engine and NODE.BareMetal rather than copied
 # into each, so the orchestrator cannot end up with a different pyvisa than the
 # terminal node that talks to the same instruments.
 COPY PODS/POD.THICK/NODE.BareMetal/SRC/requirements.txt /tmp/requirements.txt
@@ -251,9 +253,9 @@ COPY --from=build /staged/ /app/
 
 # NO FILE CAPABILITIES ON THE ORCHESTRATOR (PLAN-3316.01). It carried
 # cap_net_raw,cap_net_admin,cap_net_bind_service because it ran the AVDECC and
-# PTP agents in-process. Those are the containers APK:plugin:MILAN and
-# APK:plugin:PTP now, and the setcap moved with them to the only two binaries
-# that open raw sockets — see APK:PODS/POD:APK_THICK/APK:plugins:Build/Docker/Dockerfile.
+# PTP agents in-process. Those are the containers Plugin-MILAN and
+# Plugin-PTP now, and the setcap moved with them to the only two binaries
+# that open raw sockets — see PODS/POD.THICK/DISCOVERY.Engine/Docker/Dockerfile.
 # A process that serves an HTTP API holds no raw capability.
 
 # The Python side of the node, at the shape node_paths.py resolves: the three
@@ -285,8 +287,8 @@ COPY PODS/POD.THICK/NODE.BareMetal/SRC/build_container.py ./BareMetal/build_cont
 # THE BENCH ONLY: the twelve protocol families that used to sit beside it are
 # each in the crate that speaks their protocol now, reached through
 # `template_roots` and the crate COPYs above. Its own stack now:
-# APK:INSTRUMENTS, which IS the library — it lost its APK:DATA parent and
-# its SRC/ level in the same rename.
+# PODS/POD.THICK/INSTRUMENTS, which IS the library — it lost its DATA parent
+# and its SRC/ level in the same rename.
 COPY ["PODS/POD.THICK/INSTRUMENTS", "./Instruments"]
 
 # Gui_Frames only — see the note at the top of this file.
@@ -345,8 +347,9 @@ ENV APK_NODE_ROOT=/app/BareMetal \
     MQTT_PORT=1883
 
 # WHICH SOURCE THIS IMAGE WAS BUILT FROM. Nothing here is bind-mounted —
-# compose cannot express a bind whose source crosses APK:PODS, because the
-# daemon splits source:target:mode on the colon (the long `type: bind` form
+# compose cannot express a bind whose source crosses a colon-named folder
+# (Baremetal:Manager, ORCHESTRATOR:hunter:VISA), because the daemon splits
+# source:target:mode on the colon (the long `type: bind` form
 # passes `docker compose config` and dies at create). Everything arrives by
 # COPY, so THE IMAGE IS THE DEPLOYMENT and a fix in the checkout reaches the
 # bench only when somebody rebuilds.
