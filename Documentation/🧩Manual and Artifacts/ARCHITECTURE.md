@@ -37,7 +37,7 @@ How the terminal-node container works inside. How to run and watch it is the [te
 | `DOCS:verifier:LINKS` | `apkaudio-doclinks` | a documentation link checker |
 | `TEST:orchestrator:SUITE` | `test_orchestrator` | Spectrum/Waveform/Audio/Power test binaries |
 
-`DATABASE:schema:SQL`, `DATABASE:storage:JSON`, `Database/` (runtime `state.json`, gitignored, and `bench.json`) and `TEST:runner:PYTHON` sit in `Core/` and are not members. The protocol libraries and plugins are path dependencies from `POD.THICK/LIBRARY/` and `POD.THICK/PLUGINS/`, whose own workspace is `POD.THICK/DISCOVERY.Engine/SRC`.
+`DATABASE:schema:SQL`, `DATABASE:storage:JSON` (`resistors.json`), `Database/` (`bench.json`, the one curated bench roster `roster_path` reads and the merge writes back, and runtime `state.json`, gitignored) and `TEST:runner:PYTHON` sit in `Core/` and are not members. The protocol libraries and plugins are path dependencies from `POD.THICK/LIBRARY/` and `POD.THICK/PLUGINS/`, whose own workspace is `POD.THICK/DISCOVERY.Engine/SRC`.
 
 ## Data flow
 

@@ -86,7 +86,7 @@ On the bus the supervisor publishes its own retained `AgentHeartbeat` at `APK.au
 | `DOCS:verifier:LINKS` | `apkaudio-doclinks` | a documentation link checker |
 | `TEST:orchestrator:SUITE` | `test_orchestrator` | Spectrum/Waveform/Audio/Power test binaries |
 
-`DATABASE:schema:SQL`, `DATABASE:storage:JSON`, `Database/` and `TEST:runner:PYTHON` sit in `Core/` and are not members.
+`DATABASE:schema:SQL`, `DATABASE:storage:JSON`, `Database/` and `TEST:runner:PYTHON` sit in `Core/` and are not members. The bench roster is `Core/Database/bench.json` and nowhere else.
 
 The image builds `apkaudio-orchestrator` from this workspace and `apkaudio-komand` from `POD.THICK/AUDIO.komand`; the protocol libraries and plugins are path dependencies from `POD.THICK/LIBRARY/` and `POD.THICK/PLUGINS/`, whose workspace is `POD.THICK/DISCOVERY.Engine/SRC`.
 

@@ -6,7 +6,7 @@
 //! The merge tests prove the merge never puts two boxes on one name. Nothing
 //! proved the files in the checkout obey it: they are hand-edited, and once the
 //! old `check.sh deviceguis` lane retired nobody looked. On 2026-10-30 both
-//! copies still carried the per-model counters PLAN-519.01 retired, so
+//! copies (there were two then) still carried the per-model counters PLAN-519.01 retired, so
 //! Generator `0` held the 33210A (MY48000299) and the 33220A (MY44044028) and
 //! Oscilloscope `1` held the 54641D (MY42000785) and the DS1104Z
 //! (DS1ZA00000001) — two serials on one index, which is eight buttons driving
@@ -16,14 +16,56 @@ use super::*;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-/// Both copies `bench.json` lives in: the one `roster_path` reads at run time
-/// and the curated one under `DATABASE:storage:JSON`.
+/// The ONE tracked `bench.json`: the file `roster_path` reads at run time.
+///
+/// There were two until LOOSE-bench-json-two-copies: the curated roster under
+/// `DATABASE:storage:JSON` (47 rows, the `_comment` and the `panels`) and a
+/// stripped 39-row copy here that the merge actually read, so every hand edit
+/// to the curated one was dead. The curated rows now live here and the other
+/// file is gone; `only_one_tracked_roster` keeps it that way.
 fn tracked_rosters() -> Vec<PathBuf> {
     let core = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..");
-    vec![
-        core.join("Database/bench.json"),
-        core.join("DATABASE:storage:JSON/bench.json"),
-    ]
+    vec![core.join(ROSTER.trim_start_matches("Core/"))]
+}
+
+/// A second `bench.json` anywhere under `Core/` is an edit that never reaches
+/// the merge. LOOSE-bench-json-two-copies.
+#[test]
+fn only_one_tracked_roster() {
+    let core = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..");
+    let mut found = Vec::new();
+    let mut stack = vec![core.clone()];
+    while let Some(dir) = stack.pop() {
+        let Ok(entries) = std::fs::read_dir(&dir) else { continue };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let name = entry.file_name();
+            if path.is_dir() {
+                if name != "target" && name != ".git" {
+                    stack.push(path);
+                }
+            } else if name == "bench.json" {
+                found.push(path.strip_prefix(&core).unwrap().display().to_string());
+            }
+        }
+    }
+    assert_eq!(found, vec!["Database/bench.json".to_string()],
+               "the roster must live in exactly one place, the one roster_path reads");
+}
+
+/// The roster the code reads is the curated one: it carries its rulings and the
+/// rows no transport claims, not a stripped copy of a scan.
+#[test]
+fn the_read_roster_is_the_curated_one() {
+    let doc: Value = serde_json::from_str(
+        &std::fs::read_to_string(&tracked_rosters()[0]).unwrap()).unwrap();
+    assert!(doc["_comment"].as_str().is_some_and(|c| !c.is_empty()), "curated _comment missing");
+    assert!(doc["panels"].as_array().is_some_and(|p| !p.is_empty()), "curated panels missing");
+    let devices = doc["devices"].as_array().unwrap();
+    assert!(devices.iter().all(|r| r["resource"].as_str().is_some_and(|s| !s.trim().is_empty())),
+            "a row with no address (PLAN-879.01)");
+    assert!(devices.iter().any(|r| r["addressable"] == Value::Bool(false)),
+            "the addressable:false rows (PLAN-2080.01) are gone");
 }
 
 /// Every (path, type, dev, serial, resource) a roster row declares.
