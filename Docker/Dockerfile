@@ -58,12 +58,19 @@ COPY rust-toolchain.toml ./
 # JSON-array form because the tree contains directories with spaces; the shell
 # form splits on whitespace and reads those as several sources.
 COPY ["PODS/POD.THICK/NODE.BareMetal/SRC", "./PODS/POD.THICK/NODE.BareMetal/SRC"]
-# EVERY PLUGIN AND LIBRARY STACK, each its own repository at the pod root.
-# Core depends on a dozen of them by path (`../../../APK:plugin:VISA/SRC`, …),
-# and each of those inherits `edition.workspace` from APK:discovery/SRC,
-# which cargo cannot read without every member it names. So the whole plugin
-# workspace lands at its checkout paths — the same list as
-# APK:discovery/Docker/Dockerfile; keep the two in step.
+# EVERY DISCOVERY.Engine WORKSPACE MEMBER, each its own repository at the pod
+# root, at its checkout path — the same members DISCOVERY.Engine/SRC/Cargo.toml
+# names; keep the two in step. Two readers need them:
+#   cargo — Core depends on some by path (`../../../PLUGINS/PLUGIN.VISA/SRC`, …)
+#     and those inherit `*.workspace` keys from DISCOVERY.Engine/SRC/Cargo.toml
+#     (last COPY below). Cargo needs only that manifest plus Core's own path
+#     deps (RUNNER, AES70, BENCH, MAC_LOOKUP, MIDI, OSC, PTP, VISA), not every
+#     member: `cargo metadata --locked` on Core resolved with NDI,
+#     DESKTOP_MONITOR, SERIAL_COM and SPACENAVIGATOR absent (2026-10-30).
+#   the config.ini staging RUN below — it stages every member's config.ini by
+#     finding it under /src/PODS/POD.THICK, so a member left out here has its
+#     config silently missing from /api/config. That is why the list is the
+#     member list and not merely Core's dependency closure.
 # PLUGIN.SQL is NOT copied: it left the DISCOVERY.Engine workspace
 # (PLAN-3406.01) and Core names it nowhere, so `cargo metadata` on Core
 # resolves without it (checked 2026-10-30 against a tree built from this
@@ -101,6 +108,10 @@ COPY ["PODS/POD.THICK/PLUGINS/PLUGIN.NMOS/SRC",       "./PODS/POD.THICK/PLUGINS/
 COPY ["PODS/POD.THICK/PLUGINS/PLUGIN.NMOS_CONTROL/SRC", "./PODS/POD.THICK/PLUGINS/PLUGIN.NMOS_CONTROL/SRC"]
 COPY ["PODS/POD.THICK/PLUGINS/PLUGIN.OSC/SRC",        "./PODS/POD.THICK/PLUGINS/PLUGIN.OSC/SRC"]
 COPY ["PODS/POD.THICK/PLUGINS/PLUGIN.VISA/SRC",       "./PODS/POD.THICK/PLUGINS/PLUGIN.VISA/SRC"]
+COPY ["PODS/POD.THICK/PLUGINS/PLUGIN.NDI/SRC",        "./PODS/POD.THICK/PLUGINS/PLUGIN.NDI/SRC"]
+COPY ["PODS/POD.THICK/PLUGINS/PLUGIN.DESKTOP_MONITOR/SRC", "./PODS/POD.THICK/PLUGINS/PLUGIN.DESKTOP_MONITOR/SRC"]
+COPY ["PODS/POD.THICK/PLUGINS/PLUGIN.SERIAL_COM/SRC", "./PODS/POD.THICK/PLUGINS/PLUGIN.SERIAL_COM/SRC"]
+COPY ["PODS/POD.THICK/PLUGINS/PLUGIN.SPACENAVIGATOR/SRC", "./PODS/POD.THICK/PLUGINS/PLUGIN.SPACENAVIGATOR/SRC"]
 # Last, because it is the one that names all the others: the workspace
 # manifest, the lockfile and RUNNER (apk-plugin-runner).
 COPY ["PODS/POD.THICK/DISCOVERY.Engine/SRC",                    "./PODS/POD.THICK/DISCOVERY.Engine/SRC"]
