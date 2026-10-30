@@ -192,14 +192,22 @@ services:
       retries: 3
       start_period: 20s
 
-  # THE ORCHESTRATOR'S DOOR FOR THE GATEWAY, AS A UNIX SOCKET. The orchestrator runs on
+  # THE HOST'S LOOPBACK DOORS FOR THE GATEWAY, AS UNIX SOCKETS. The orchestrator runs on
   # the host network (Node-BareMetal, above) and Portal-Gateway on a bridge, and a host
   # firewall (ufw, measured 2026-10-25 on the bench) drops every connection from a bridge
   # to the host — so /api/frames answered 502 although the orchestrator answered 200 on
   # 127.0.0.1. A socket in a shared volume crosses network namespaces without crossing
-  # the firewall: this relay, on the host network, listens on it and dials the
-  # orchestrator's loopback port; the gateway's Caddyfile dials the socket. node:22-alpine
-  # because the bench already has it and the relay is ten lines of `net`.
+  # the firewall: this relay, on the host network, listens on one socket per door and
+  # dials that door's loopback port; the gateway's Caddyfile dials the sockets.
+  # node:22-alpine because the bench already has it and the relay is a few lines of `net`.
+  # THE DOORS (one socket each, all in /run/apk-frames):
+  #   frames.sock -> APK_FRAMES_PORT (orchestrator.env)  /api/frames/*
+  #   node.sock   -> APK_STATUS_PORT (8100)              /plugins* — the supervisor's
+  #                  plugin gateway (PLAN-3404.01). The gateway routes ONLY /plugins
+  #                  there: /agents/<name>/start and the rest of :8100 stay off the web.
+  #   aes67.sock  -> APK_AES67_HTTP_PORT (8130)          /plugins/aes67/ui/* (PLAN-3403.01)
+  # A door whose port is not listening is a refused connection on that socket only.
+  # The container name stays Node-FramesRelay: DockTor and the README know it by it.
   frames-relay:
     image: node:22-alpine
     container_name: Node-FramesRelay
@@ -207,6 +215,9 @@ services:
     network_mode: host
     env_file:
       - orchestrator.env
+    environment:
+      - APK_STATUS_PORT=${APK_STATUS_PORT:-8100}
+      - APK_AES67_HTTP_PORT=${APK_AES67_HTTP_PORT:-8130}
     volumes:
       - type: volume
         source: frames-socket
@@ -215,22 +226,29 @@ services:
       - node
       - -e
       - |
-        const net = require('net'), fs = require('fs');
-        const sock = '/run/apk-frames/frames.sock', port = Number(process.env.APK_FRAMES_PORT || 8090);
-        try { fs.unlinkSync(sock); } catch {}
-        net.createServer((c) => {
-          const u = net.connect(port, '127.0.0.1');
-          c.pipe(u).pipe(c);
-          u.on('error', () => c.destroy());
-          c.on('error', () => u.destroy());
-        }).listen(sock, () => { fs.chmodSync(sock, 0o666); console.log(`frames relay: $${sock} -> 127.0.0.1:$${port}`); });
+        const net = require('net'), fs = require('fs'), env = process.env;
+        const doors = {
+          frames: Number(env.APK_FRAMES_PORT || 8090),
+          node: Number(env.APK_STATUS_PORT || 8100),
+          aes67: Number(env.APK_AES67_HTTP_PORT || 8130),
+        };
+        for (const [name, port] of Object.entries(doors)) {
+          const sock = `/run/apk-frames/$${name}.sock`;
+          try { fs.unlinkSync(sock); } catch {}
+          net.createServer((c) => {
+            const u = net.connect(port, '127.0.0.1');
+            c.pipe(u).pipe(c);
+            u.on('error', () => c.destroy());
+            c.on('error', () => u.destroy());
+          }).listen(sock, () => { fs.chmodSync(sock, 0o666); console.log(`relay: $${sock} -> 127.0.0.1:$${port}`); });
+        }
 
 volumes:
   baremetal-state:
     name: apkaudio-baremetal_baremetal-state
   gui-frames:
     name: apkaudio-baremetal_gui-frames
-  # the orchestrator's socket for Portal-Gateway (frames-relay above; WEB.Traffic-Router mounts it too)
+  # the relay's sockets for Portal-Gateway — frames, node, aes67 (frames-relay above; WEB.Traffic-Router mounts it too)
   frames-socket:
     name: apkaudio_frames-socket
   # LOGGER STORAGE — owned by DATABSE:volume:Log STORAGE, which is up first.

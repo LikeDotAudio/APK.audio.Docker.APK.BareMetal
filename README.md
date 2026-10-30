@@ -12,7 +12,7 @@ The terminal-node container: **one image, deployed to every machine that sits on
 | **Containers** | `Node-BareMetal` (image `node-baremetal:local`, entry `python3 /app/BareMetal/Manager.py serve`) and `Node-FramesRelay` (`node:22-alpine`) |
 | **Ports** (host network, loopback) | `8100` supervisor status / plugin gateway / IS-04 (`APK_STATUS_BIND`, `APK_STATUS_PORT`); `8090` the orchestrator's `/api/frames` (`APK_FRAMES_PORT`, bound to `APK_FRAMES_BIND` = loopback + `docker0`) |
 | **Volumes** | `apkaudio-baremetal_gui-frames` on `/app/FrontEnd/Gui_Frames` (the orchestrator writes device panels there), `apkaudio_frames-socket` (the relay's unix socket), `apk-audio-logs` (external), `/var/run/docker.sock` (instrument containers) |
-| **Web Portal Entry** | none of its own; the gateway reaches `/api/frames` through `frames.sock` |
+| **Web Portal Entry** | none of its own; the gateway reaches `/api/frames` through `frames.sock`, `/plugins*` (this node's `:8100`) through `node.sock`, and PLUGIN.AES67's page (`:8130`) through `aes67.sock` — all kept by `Node-FramesRelay` |
 
 ## Run it
 
@@ -123,7 +123,7 @@ and each plugin publishes one retained `incoming/api` document from `apk-plugin-
 - **One image, one variable.** Everything about a terminal node is the same everywhere except where the bus is; a node differs from its siblings by environment (`APK_BAREMETAL_MQTT_HOST`, `APK_AGENT_<ID>`), never by a second roster (`Docker/docker-compose.yml` header, `SRC/agents.json`).
 - **The roster is data.** Adding an agent is an entry in `agents.json`; the supervisor learns nothing new to run it (`SRC/agents.json` `$comment`, `agent_supervision.py`).
 - **Host network, loopback binds.** Multicast does not cross a docker bridge, so the node is `network_mode: host`; confinement moves to what each process binds — the supervisor and the orchestrator bind the loopback, because both expose unauthenticated writes (`Docker/docker-compose.yml`, `agent_supervision.py` `STATUS_BIND`, `agents.json` orchestrator `why`).
-- **Cross a namespace without crossing the firewall.** The gateway reaches the orchestrator through a unix socket in a shared volume, relayed by ten lines of `net`, instead of opening a port (`Docker/docker-compose.yml`, `frames-relay`).
+- **Cross a namespace without crossing the firewall.** The gateway reaches the host's loopback services — the orchestrator, this supervisor's `/plugins`, AES67's page — through one unix socket each in a shared volume, relayed by a few lines of `net`, instead of opening a port (`Docker/docker-compose.yml`, `frames-relay`). The gateway routes only `/plugins*` to `node.sock`; the supervisor's other routes stay loopback-only.
 - **Measure, don't describe.** `Manager.py` and `protocol_census.py` contain no literal that becomes a module's status; the census joins four sources and reports their disagreements instead of picking a winner (`SRC/Manager.py` docstring, `Baremetal:Manager/protocol_census.py`).
 - **PID 1 does PID 1's job.** The supervisor reaps orphans with `waitpid`, takes exit status only from there, and forwards signals to each agent's process group so `docker stop` is clean (`agent_supervision.py`).
 - **`degraded` means what it says.** Only an agent that should be up and is not degrades the node; a periodic job between runs is not a fault (`agent_supervision.py`, status).

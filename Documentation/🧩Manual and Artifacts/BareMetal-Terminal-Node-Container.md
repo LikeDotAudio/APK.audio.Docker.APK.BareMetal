@@ -77,7 +77,7 @@ The cost is that `ports:` becomes meaningless and confinement moves to what each
 - the supervisor's status server binds `127.0.0.1:8100` — it can stop this node's agents;
 - the broker overlay mounts `POD.databus/DATABUS.Broker.MQTT/SRC/mosquitto.conf`, read-only.
 
-**The gateway reaches the orchestrator through a socket, not a port.** `Portal-Gateway` runs on a bridge, and a host firewall drops bridge-to-host connections. `Node-FramesRelay` (`node:22-alpine`, host network) listens on `/run/apk-frames/frames.sock` in the shared `apkaudio_frames-socket` volume and dials `127.0.0.1:8090`; the gateway's Caddyfile dials the socket.
+**The gateway reaches the host's loopback services through sockets, not ports.** `Portal-Gateway` runs on a bridge, and a host firewall drops bridge-to-host connections. `Node-FramesRelay` (`node:22-alpine`, host network) keeps one socket per service in the shared `apkaudio_frames-socket` volume: `frames.sock` dials `127.0.0.1:8090` (the orchestrator), `node.sock` dials `127.0.0.1:8100` (the gateway routes only `/plugins*` to it), and `aes67.sock` dials `127.0.0.1:8130` (PLUGIN.AES67's page, at `/plugins/aes67/ui/`). The gateway's Caddyfile dials the sockets.
 
 **The node holds no raw capability.** It used to grant `NET_RAW`, `NET_ADMIN` and `NET_BIND_SERVICE` because the orchestrator ran the AVB/Milan and PTP agents as threads; those are `PLUGIN.MILAN` and `PLUGIN.PTP` now, the only containers in the pod that add a capability back.
 
