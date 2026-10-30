@@ -148,6 +148,7 @@ name = "apk-plugin-runner"
 version = "0.1.0"
 dependencies = [
  "apkaudio-contracts",
+ "libc",
  "rumqttc",
  "serde_json",
 ]
@@ -188,7 +189,6 @@ version = "0.1.0"
 dependencies = [
  "apkaudio-contracts",
  "csv",
- "rumqttc",
  "scraper",
  "serde",
  "serde_json",
