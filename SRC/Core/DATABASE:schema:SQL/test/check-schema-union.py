@@ -37,7 +37,7 @@ deep half. A second one here would be a fourth copy of one rule. PLAN-1001.01.
     python3 test/check-schema-union.py --self-test # prove it can still go red
 
 A THIRD STACK JOINS BY BEING IN A COMPOSE FILE. The dependant set is DERIVED —
-every `docker-compose*.yml` under `APK:PODS/` is walked, and a service
+every `docker-compose*.yml` under `PODS/` is walked, and a service
 carrying `SCAN_DB_*` or `APK_SQL_*` credentials is a client by construction. It
 was a hand-written tuple until PLAN-1001.02, which was this file's own defect one
 level up: a container nobody had typed in was queried by nobody here, so its
@@ -60,7 +60,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 
 
 def _checkout_root(start):
-    """The tree that holds `APK:PODS/`, walking up from `start`.
+    """The tree that holds `PODS/`, walking up from `start`.
 
     IT WAS FIVE `..` HOPS AND IT WAS OFF BY ONE. The 2026-09-06 split moved
     every stack's sources under `<stack>/SRC/`, which put this file one
@@ -68,11 +68,14 @@ def _checkout_root(start):
     every path below resolved to `APK:DOCKERS/APK:DOCKERS/...` and the checker
     died on its first `open()` rather than reporting anything. A marker cannot
     be off by one; a count is off by one every time the tree moves.
-    `APK:PODS` is the marker because every path this file reads is under it.
+    `PODS` is the marker because every path this file reads is under it.
+    It was `APK:PODS` until that root was renamed and the checker refused to
+    run at all (LOOSE-schema-union-root); `PODS/POD.database` is required too,
+    so a stray `PODS` directory higher up is not mistaken for the checkout.
     """
     directory = start
     while True:
-        if os.path.isdir(os.path.join(directory, "APK:PODS")):
+        if os.path.isdir(os.path.join(directory, "PODS", "POD.database")):
             return directory
         parent = os.path.dirname(directory)
         if parent == directory:
@@ -103,13 +106,13 @@ parse_columns = _sibling("check-mirror-parity.py", "parse_text")
 
 REPO_ROOT = _checkout_root(HERE)
 if REPO_ROOT is None:                                     # pragma: no cover
-    sys.exit("check-schema-union: no APK:PODS/ above " + HERE
+    sys.exit("check-schema-union: no PODS/POD.database/ above " + HERE
              + " — this is not a checkout of this repository.")
 
-APPLY_SCHEMA = "APK:PODS/POD.database/DATABASE.server.SQL/SRC/api/bin/apply-schema.php"
-DOCKERFILE = "APK:PODS/POD.database/DATABASE.server.SQL/Docker/Dockerfile.php"
+APPLY_SCHEMA = "PODS/POD.database/DATABASE.server.SQL/SRC/api/bin/apply-schema.php"
+DOCKERFILE = "PODS/POD.database/DATABASE.server.SQL/Docker/Dockerfile.php"
 
-DOCKERS = "APK:PODS"
+DOCKERS = "PODS"
 
 # WHO REACHES THE DATABASE IS DERIVED, NOT LISTED. This was a tuple of three
 # hand-written entries, and that was the same defect one level up from the one
@@ -130,7 +133,9 @@ CREDENTIAL = re.compile(r"^\s*(?:SCAN_DB|APK_SQL)_[A-Z0-9_]+\s*:", re.M)
 # The database's service name on the compose network — what a client resolves.
 # A service that only WAITS for it is a weaker signal and gets its own bucket
 # below, because `depends_on` is startup order and order is not a session.
-DB_SERVICE = "mariadb"
+# `sql-proxy` since the Galera cluster replaced the single `mariadb` service
+# (`mariadb` survives only as a network alias, which no `depends_on` can name).
+DB_SERVICE = "sql-proxy"
 
 # WHAT THE SQL IS IN, keyed by IMAGE rather than by service, because the SQL
 # lives in an image and two services can run the same one: `php` serves /api and
@@ -145,15 +150,22 @@ DB_SERVICE = "mariadb"
 SOURCE_ROOTS = {
     "broker-sqlcapture:local": {
         "name": "Broker-SqlCapture (Protocol-sql)",
-        # Its own repository since the plugins became stacks: APK:plugin:SQL/SRC.
-        "roots": (DOCKERS + "/POD:APK_THICK/APK:plugin:SQL/SRC/src",),
+        # Its own repository since the plugins became stacks: PLUGIN.SQL/SRC.
+        "roots": (DOCKERS + "/POD.THICK/PLUGINS/PLUGIN.SQL/SRC/src",),
         "suffix": ".rs",
         "lang": "rust",
     },
     "storage-php:local": {
-        "name": "APK PHP tier (Web_Front/public/api + SQL database/SRC/api)",
-        "roots": (DOCKERS + "/POD:APK_THIN/APK:web:Frontend-Assets/SRC/APK:Softapps/SCAN/Web_Front/public/api",
-                  DOCKERS + "/POD.database/DATABASE.server.SQL/SRC/api"),
+        "name": "Storage-PHP (DATABASE.server.SQL/SRC/api)",
+        "roots": (DOCKERS + "/POD.database/DATABASE.server.SQL/SRC/api",),
+        "suffix": ".php",
+        "lang": "php",
+    },
+    # Scanalyzer's corpus endpoints left storage-php for their own stack
+    # (PLAN-3424.01); its Dockerfile COPYs exactly this directory.
+    "scanalyzer-api:local": {
+        "name": "Scanalyzer-API (SCANALYZER.Like.audio/Web_Front/public/api)",
+        "roots": (DOCKERS + "/POD.THIN/Softapps/SCANALYZER_SUITE/SCANALYZER.Like.audio/Web_Front/public/api",),
         "suffix": ".php",
         "lang": "php",
     },
