@@ -154,43 +154,66 @@ RUN cargo build --release \
 # broker::backend_dir() looks for. The orchestrator reads them to publish
 # protocol config and to resolve each agent endpoints; without them
 # publish_protocol_configs publishes zero configs and /api/config answers 404
-# for all 22 crates, silently. Copying the whole ComProtocols tree would carry
-# ~20 MB of Rust source to say the same thing.
+# for every crate, silently. Copying the whole tree would carry ~20 MB of Rust
+# source to say the same thing.
 # FOUND, NOT GLOBBED, BECAUSE THE CRATES SIT AT FOUR DIFFERENT DEPTHS. Two fixed
-# globs staged 12 of the 31 crates that carry a config.ini; everything under
-# Protocol/, AUDIO/ and CLOCK/ fell through, which looks exactly like a crate
-# with no config rather than one that was never copied.
+# globs once staged a third of the crates that carry a config.ini; the rest fell
+# through, which looks exactly like a crate with no config rather than one that
+# was never copied.
 # Flattening to the basename is correct rather than lossy: module_topic keys on
 # the folder <Kind><sep><token> and the section that names it, so
-# Discovery:PlayStation resolves to [playstation] at any depth. All 31 basenames
-# are distinct; a collision would silently overwrite, so keep them so.
+# Discovery:PlayStation resolves to [playstation] at any depth.
 # `-exec sh -c`, not `find | while read`: /bin/sh is dash, whose read has no -d,
 # and a while on the right of a pipe is a subshell set -e does not kill — the
-# first attempt staged NOTHING and the stage still exited 0. Hence the count
-# check: failing quietly is the whole failure mode this block prevents.
+# first attempt staged NOTHING and the stage still exited 0.
 # EVERY STACK'S SRC/ SINCE THE POD-REPO SPLIT: the plugin and library crates
 # left the node for their own repositories, and a find over the node alone now
-# stages only Core's handful — the gate below is what says so, at build time,
-# rather than a /api/config 404 at run time.
+# stages only Core's handful.
 # A crate at a stack's root is folder `SRC`, which names nothing, so it is staged
 # under the STACK's name (`APK:plugin:DANTE`) — the name broker::module_name
 # gives a `<stack>/SRC` folder. A crate one level further down
 # (`APK:plugin:NETBOX/SRC/apkaudio-netbox`) keeps its own folder name.
 # The STAGED path keeps `APK:DOCKERS/`: that is the runtime layout
 # broker::node_directory reads, not the build layout above.
+# THE GATE NAMES NO NUMBER. A floor (`-ge 25`) went stale with every member
+# added and never saw one go missing. It checks three things instead, each
+# derived from the tree, so failing quietly — the whole failure mode this block
+# prevents — fails the build:
+#   1. every DISCOVERY.Engine workspace member is in /src: a member dropped
+#      from the COPY list above (or never added to it) stops the build here,
+#      not as a missing /api/config entry;
+#   2. every member that carries a config.ini has it staged, byte for byte;
+#   3. staged == found: two crates flattening to one basename overwrite each
+#      other silently, and this is the line that says so.
 RUN set -eu; \
-    find "/src/PODS/POD.THICK" -path "*/target" -prune -o \
+    pod=/src/PODS/POD.THICK; \
+    out="/staged/APK:DOCKERS/APK:BareMetal"; \
+    stage_name() { n=$(basename "$1"); [ "$n" = SRC ] && n=$(basename "$(dirname "$1")"); echo "$n"; }; \
+    mkdir -p "$out"; \
+    find "$pod" -path "*/target" -prune -o \
       -name config.ini -path "*/SRC/*" -exec sh -c \
       'crate=$(dirname "$1"); \
        [ -f "$crate/Cargo.toml" ] || exit 0; \
        name=$(basename "$crate"); \
        [ "$name" = SRC ] && name=$(basename "$(dirname "$crate")"); \
-       staged="/staged/APK:DOCKERS/APK:BareMetal/$name"; \
+       staged="$2/$name"; \
        mkdir -p "$staged"; \
-       cp "$1" "$staged/config.ini"' _ {} \; ; \
-    staged_count=$(ls -1 "/staged/APK:DOCKERS/APK:BareMetal" | wc -l); \
-    echo "staged $staged_count crate configs"; \
-    [ "$staged_count" -ge 25 ] || { echo "too few — the layout moved again"; exit 1; }
+       cp "$1" "$staged/config.ini"' _ {} "$out" \; ; \
+    found=$(find "$pod" -path "*/target" -prune -o -name config.ini -path "*/SRC/*" \
+      -exec sh -c '[ ! -f "$(dirname "$1")/Cargo.toml" ] || echo x' _ {} \; | wc -l); \
+    staged_count=$(ls -1 "$out" | wc -l); \
+    echo "staged $staged_count of $found crate configs"; \
+    [ "$staged_count" -eq "$found" ] || { echo "two crates flatten to one basename — one config overwrote the other"; exit 1; }; \
+    ws="$pod/DISCOVERY.Engine/SRC"; members=0; \
+    for m in $(sed -n '/^members *= *\[/,/^\]/s/^ *"\([^"]*\)".*/\1/p' "$ws/Cargo.toml"); do \
+      members=$((members + 1)); \
+      [ -f "$ws/$m/Cargo.toml" ] || { echo "workspace member $m is not in the image — add its COPY above"; exit 1; }; \
+      [ -f "$ws/$m/config.ini" ] || continue; \
+      cmp -s "$ws/$m/config.ini" "$out/$(stage_name "$ws/$m")/config.ini" \
+        || { echo "member $m carries a config.ini that was not staged"; exit 1; }; \
+    done; \
+    [ "$members" -gt 0 ] || { echo "read no members from $ws/Cargo.toml — the manifest moved"; exit 1; }; \
+    echo "all $members workspace members present"
 
 # ---------- runtime ----------
 FROM debian:bookworm-slim AS runtime

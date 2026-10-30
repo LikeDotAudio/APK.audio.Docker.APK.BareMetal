@@ -42,7 +42,7 @@ How the terminal-node container works inside. How to run and watch it is the [te
 ## Data flow
 
 1. **Boot.** `Manager.py serve` → `Supervisor` loads `agents.json`, applies `APK_AGENT_<ID>` overrides, starts agents in their own sessions with the broker passed per entry (`environment` for Rust, flags for Python).
-2. **Configs.** The image build staged every crate `config.ini` under `/app/APK:DOCKERS/APK:BareMetal/<stack>/`; the orchestrator walks them (`broker/modules/walk.rs`), picks the broker from `LIB.MQTT`'s (`broker/select.rs`), and publishes each retained at `APK.audio/System/Protocols/<module>/config`.
+2. **Configs.** The image build staged every crate `config.ini` under `/app/APK:DOCKERS/APK:BareMetal/<stack>/`; the orchestrator walks them (`broker/modules/walk.rs`), picks the broker from `LIB.MQTT`'s (`broker/select.rs`), and publishes each retained at `APK.audio/System/Protocols/<module>/config`. The build fails if a DISCOVERY.Engine workspace member is missing from the image, if a member's `config.ini` was not staged, or if two crates flatten to one name — it names no expected count.
 3. **Panels.** The orchestrator mirrors discovered devices and writes panels into `/app/FrontEnd/Gui_Frames` (volume `apkaudio-baremetal_gui-frames`) and serves them at `/api/frames/*`; the gateway reaches that through `frames.sock`.
 4. **Exchange.** `mqtt_agent.py` / `mqtt_db_manager.py` record the bus into `/var/lib/apkaudio/mqtt_exchange.db` on the `baremetal-state` volume.
 5. **Status.** The supervisor publishes `AgentHeartbeat` retained at `APK.audio/System/Agents/baremetal-<node>` (with a Last Will) and `AgentCounters` at `APK.audio/System/Counters/baremetal-<node>`; `GET /plugins` reads each plugin's retained `incoming/api`.
