@@ -20,7 +20,7 @@
 // reads this table and every Python import of `oaRustCore` and asserts they
 // still name the same modules.
 //
-// The nine modules that come from the protocol crates under `Protocol/` — a DIFFERENT Cargo
+// The six modules that come from the protocol crates under `Protocol/` — a DIFFERENT Cargo
 // workspace, on a different `check.sh` lane — carry a protocol-qualified Python
 // name (`osc_socket`, `ptp_parser`) where their Rust name is short. `sys.modules`
 // is process-wide and the bare alias lands in it: registering `socket` here
@@ -133,15 +133,18 @@ pub mod state_differ;
 pub mod translator_core;
 
 use apkaudio_aes70::ocp1;
-use apkaudio_ember::tree;
 use apkaudio_midi::mapper;
 use apkaudio_midi::engine;
-use apkaudio_mqtt::router;
 use apkaudio_osc::socket;
-use apkaudio_smpte2138::codec;
-use apkaudio_snmp::agent;
 use apkaudio_ptp::clock;
 use apkaudio_ptp::parser;
+
+// NOT MOUNTED: ember_tree, mqtt_router, smpte2138_codec, snmp_agent. They were
+// registered here with no Python reader anywhere in the repository (rule 1,
+// "write the reader first"), so they left the table and their crates left
+// Cargo.toml (LOOSE-node-baremetal (oarustcore)-oarustcore-still-mounts). A
+// Python caller that needs one adds its `use`, its `add_submodule!` and the
+// crate's `python` feature back in the same commit as the import.
 
 // The importers were extracted to APK:Softapps/DataMigration/ (PLAN-603.01):
 // they parse somebody else's report format and touch no hardware. Re-exported
@@ -192,14 +195,10 @@ fn oaRustCore(m: &Bound<'_, PyModule>) -> PyResult<()> {
     add_submodule!(clock_sync, oaclocksync_rs, "clock_sync", "oaClockSync_rs");
     add_submodule!(core_router, oacorerouter_rs, "core_router", "oaCoreRouter_rs");
     add_submodule!(ocp1, oaaes70core_rs, "aes70_ocp1", "oaAES70Core_rs");
-    add_submodule!(tree, oaembertree_rs, "ember_tree", "oaEmberTree_rs");
     add_submodule!(mapper, oamidimapper_rs, "midi_mapper", "oaMidiMapper_rs");
     add_submodule!(engine, oamidiengine_rs, "midi_engine", "oaMidiEngine_rs");
-    add_submodule!(router, oamqttmanager_rs, "mqtt_router", "oaMQTTManager_rs");
     add_submodule!(socket, oaosccore_rs, "osc_socket", "oaOSCCore_rs");
     add_submodule!(fast_api, oafastapi_rs, "fast_api", "oaFastAPI_rs");
-    add_submodule!(codec, oast2138codec_rs, "smpte2138_codec", "oaST2138Codec_rs");
-    add_submodule!(agent, oasnmpagent_rs, "snmp_agent", "oaSNMPAgent_rs");
     add_submodule!(clock, oaptpclock_rs, "ptp_clock", "oaPTPClock_rs");
     add_submodule!(parser, oaptpparser_rs, "ptp_parser", "oaPtpParser_rs");
     add_submodule!(fast_directory, oaFastDir_rs, "fast_directory", "oaFastDir_rs");

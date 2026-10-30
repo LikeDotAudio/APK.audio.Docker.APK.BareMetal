@@ -81,7 +81,7 @@ On the bus the supervisor publishes its own retained `AgentHeartbeat` at `APK.au
 | Member | Crate | What it is |
 |---|---|---|
 | `ORCHESTRATOR:hunter:VISA` | `apkaudio-orchestrator` | protocol hunters, VISA, the instrument roster, device panels, `/api/frames/{tree,frame,grabbag,config,save}` on `:8090`; the broker choice (`broker/select.rs`, `--local-only`, `--public-host`) |
-| `CORE:engine:RUST` (root package) | `oaRustCore` | the cdylib that mounts the protocol libraries for Python (`ember_tree`, `mqtt_router`, `smpte2138_codec`, `snmp_agent`, `aes70_ocp1`, …) |
+| `CORE:engine:RUST` (root package) | `oaRustCore` | the cdylib that mounts the protocol libraries for Python (`aes70_ocp1`, `midi_engine`, `osc_socket`, `ptp_clock`, …) |
 | `MANAGER:process:BAREMETAL` | `apkaudio-manager` | a Rust re-implementation of parts of `Manager.py`; not what the image runs |
 | `DOCS:verifier:LINKS` | `apkaudio-doclinks` | a documentation link checker |
 | `TEST:orchestrator:SUITE` | `test_orchestrator` | Spectrum/Waveform/Audio/Power test binaries |

@@ -67,13 +67,9 @@ rumqttc = "0.24"
 # Protocol crates now own their pyo3 submodules (oa_*_rs). oaRustCore pulls them
 # in with the `python` feature and re-registers them in its #[pymodule] (lib.rs).
 apkaudio-aes70 = { path = "../../../PLUGINS/PLUGIN.AES70/SRC", features = ["python"] }
-apkaudio-ember = { path = "../../../LIBRARY/LIB.EMBER/SRC", features = ["python"] }
 apkaudio-midi = { path = "../../../PLUGINS/PLUGIN.MIDI/SRC", features = ["python"] }
-apkaudio-mqtt = { path = "../../../LIBRARY/LIB.MQTT/SRC", features = ["python"] }
 apkaudio-osc = { path = "../../../PLUGINS/PLUGIN.OSC/SRC", features = ["python"] }
 apkaudio-ptp = { path = "../../../PLUGINS/PLUGIN.PTP/SRC", features = ["python"] }
-apkaudio-snmp = { path = "../../../LIBRARY/LIB.SNMP/SRC", features = ["python"] }
-apkaudio-smpte2138 = { path = "../../../LIBRARY/LIB.SMPTE2138/SRC", features = ["python"] }
 apkaudio-visa = { path = "../../../PLUGINS/PLUGIN.VISA/SRC", features = ["python"] }
 
 [build-dependencies]

@@ -200,15 +200,6 @@ name = "apkaudio-doclinks"
 version = "0.1.0"
 
 [[package]]
-name = "apkaudio-ember"
-version = "0.1.0"
-dependencies = [
- "apkaudio-contracts",
- "nom",
- "pyo3",
-]
-
-[[package]]
 name = "apkaudio-maclookup"
 version = "0.1.0"
 dependencies = [
@@ -245,16 +236,6 @@ dependencies = [
  "serde",
  "serde_json",
  "tokio",
-]
-
-[[package]]
-name = "apkaudio-mqtt"
-version = "0.1.0"
-dependencies = [
- "apkaudio-contracts",
- "dashmap",
- "pyo3",
- "regex",
 ]
 
 [[package]]
@@ -312,24 +293,6 @@ dependencies = [
  "pyo3",
  "rumqttc",
  "socket2",
-]
-
-[[package]]
-name = "apkaudio-smpte2138"
-version = "0.1.0"
-dependencies = [
- "apkaudio-contracts",
- "prost",
- "prost-build",
- "pyo3",
-]
-
-[[package]]
-name = "apkaudio-snmp"
-version = "0.1.0"
-dependencies = [
- "apkaudio-contracts",
- "pyo3",
 ]
 
 [[package]]
@@ -2068,13 +2031,9 @@ dependencies = [
  "apkaudio-aes70",
  "apkaudio-contracts",
  "apkaudio-data-migration",
- "apkaudio-ember",
  "apkaudio-midi",
- "apkaudio-mqtt",
  "apkaudio-osc",
  "apkaudio-ptp",
- "apkaudio-smpte2138",
- "apkaudio-snmp",
  "apkaudio-visa",
  "axum",
  "crossbeam-channel",

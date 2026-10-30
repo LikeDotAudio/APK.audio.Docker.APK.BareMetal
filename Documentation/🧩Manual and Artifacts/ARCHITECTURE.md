@@ -32,7 +32,7 @@ How the terminal-node container works inside. How to run and watch it is the [te
 | Member | Crate | Role |
 |---|---|---|
 | `ORCHESTRATOR:hunter:VISA` | `apkaudio-orchestrator` | `broker/` (select, choice, module walk), `mqtt.rs` (`publish_protocol_configs`), `discovered/`, `instruments/`, `services/` (bridges, discovered panels, data migration), `api.rs` + `served_trees.rs` (`/api/frames`) |
-| `CORE:engine:RUST` (root package) | `oaRustCore` | the PyO3 cdylib/rlib mounting the protocol libraries for Python (`mqtt_router`, `smpte2138_codec`, `snmp_agent`, `ember_tree`, `aes70_ocp1`, …) and the data-migration importers |
+| `CORE:engine:RUST` (root package) | `oaRustCore` | the PyO3 cdylib/rlib mounting the protocol libraries for Python (`aes70_ocp1`, `midi_engine`, `osc_socket`, `ptp_clock`, …; only modules some Python imports) and the data-migration importers |
 | `MANAGER:process:BAREMETAL` | `apkaudio-manager` | a Rust re-implementation of parts of `Manager.py`; not what the image runs |
 | `DOCS:verifier:LINKS` | `apkaudio-doclinks` | a documentation link checker |
 | `TEST:orchestrator:SUITE` | `test_orchestrator` | Spectrum/Waveform/Audio/Power test binaries |
