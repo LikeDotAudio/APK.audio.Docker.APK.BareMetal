@@ -1,0 +1,138 @@
+# 🔌 NODE.BareMetal
+
+**Written & Maintained by Anthony P. Kuzub** (`i @ Like . audio`)
+
+The terminal-node container: **one image, deployed to every machine that sits on the bench**, running a Python supervisor as PID 1 and the node's own services under it — the Rust orchestrator (protocol hunters + VISA), komand, the bus-to-SQLite exchange and the hourly interface report. Plugins are not in it; each runs as its own container from `PODS/POD.THICK/DISCOVERY.Engine`.
+
+| | |
+|---|---|
+| **Recipe** | `Docker/Dockerfile` (build context: the repository root), `Docker/docker-compose.yml`, overlays `docker-compose.broker.yml` (a local mosquitto) and `docker-compose.hardware.yml` (device nodes) |
+| **Source** | `SRC/` (this repository — https://github.com/LikeDotAudio/APK.audio.Docker.APK.BareMetal.git) |
+| **Family / Category** | NODE — Ring 1/2 bare metal; `network_mode: host` |
+| **Containers** | `Node-BareMetal` (image `node-baremetal:local`, entry `python3 /app/BareMetal/Manager.py serve`) and `Node-FramesRelay` (`node:22-alpine`) |
+| **Ports** (host network, loopback) | `8100` supervisor status / plugin gateway / IS-04 (`APK_STATUS_BIND`, `APK_STATUS_PORT`); `8090` the orchestrator's `/api/frames` (`APK_FRAMES_PORT`, bound to `APK_FRAMES_BIND` = loopback + `docker0`) |
+| **Volumes** | `apkaudio-baremetal_gui-frames` on `/app/FrontEnd/Gui_Frames` (the orchestrator writes device panels there), `apkaudio_frames-socket` (the relay's unix socket), `apk-audio-logs` (external), `/var/run/docker.sock` (instrument containers) |
+| **Web Portal Entry** | none of its own; the gateway reaches `/api/frames` through `frames.sock` |
+
+## Run it
+
+```sh
+# a bench running its own broker
+docker compose -f 'PODS/POD.THICK/NODE.BareMetal/Docker/docker-compose.yml' \
+               -f 'PODS/POD.THICK/NODE.BareMetal/Docker/docker-compose.broker.yml' up -d --build
+# a terminal machine reporting to the house broker
+APK_BAREMETAL_MQTT_HOST=10.0.0.9 docker compose -f 'PODS/POD.THICK/NODE.BareMetal/Docker/docker-compose.yml' up -d --build
+curl -s http://127.0.0.1:8100/status | python3 -m json.tool
+```
+
+The broker is the only thing a node is told. Each roster entry can be switched per box with `APK_AGENT_<ID>=on|off` (id upper-cased, `-` as `_`).
+
+## What is here
+
+```
+NODE.BareMetal/
+  Docker/                      Dockerfile, docker-compose{,.broker,.hardware}.yml, orchestrator.env
+  SRC/
+    Manager.py                 the operator surface and PID 1 (`serve`)
+    Baremetal:Manager/         the Python modules Manager.py drives — a directory on sys.path, not a package
+    agents.json                the roster `serve` starts — data, not code
+    test_rust.py               the pre-build gate (operator-run; nothing runs it automatically)
+    build_container.py         preflight / drift / build / up / down for the image
+    test/                      check-*.py — standalone probes of the manager modules
+    Core/                      the Rust `Core` workspace (Cargo.toml + Cargo.lock)
+    contracts -> ../../../../contracts   the repo-root contracts (schemas, TS/Rust/Python bindings)
+    index.html                 a static "Plugin Manager" page, linked from SOFTAPPS.Launcher; served by nothing here
+  FIRMWARE/ESP32_Beskar2d2/    the one PlatformIO board (serves an HTTP status page; not on the bus)
+  Core/Database/               an older tracked copy of bench.json + state.json; the orchestrator reads SRC/Core/Database/
+  DOCS/                        CONTRACTS.md, the terminal-node container doc, a manual corpus
+  contracts -> SRC/contracts
+```
+
+### The roster (`SRC/agents.json`)
+
+| id | argv | default |
+|---|---|---|
+| `orchestrator` | `apkaudio-orchestrator --no-build` | on, `always` |
+| `heartbeat` | `apkaudio-heartbeat` | on in the roster, **off** in compose (`APK_AGENT_HEARTBEAT=off`), and the binary is not built into this image — it is `POD.THICK/CLOCK.Heartbeat` |
+| `komand` | `apkaudio-komand` | on, `always` |
+| `mqtt-exchange` | `mqtt_agent.py` (from `POD.databus/DATABUS.agent.MQTT`) | on, `always` |
+| `mqtt-store` | `mqtt_db_manager.py --listen` | on, `always` |
+| `interfaces-report` | `Manager.py interfaces --out /var/lib/apkaudio/interfaces` | on, every 3600 s |
+
+### `Manager.py`
+
+`serve` (PID 1) · `agents` · `protocols [--json]` · `instruments` · `discover [--rescan]` · `config [--show NAME]` · `interfaces` · `where`. Only `serve` starts anything.
+
+### The supervisor on `:8100` (`Baremetal:Manager/agent_supervision.py`)
+
+| Route | |
+|---|---|
+| `GET /`, `/status`, `/agents`, `/api` | the roster, what is running, the route list |
+| `POST /agents/<id>/{start,stop,restart}` | **no authentication** — which is why it binds the loopback |
+| `GET /protocols[.json]`, `/protocols/<module>[.json]` | `protocol_census.py` rendered by `protocol_pages.py` |
+| `GET /plugins`, `/plugins/<token>`, `/plugins/<token>/<section>`; `POST /plugins/<token>/refresh` | every plugin's retained `incoming/api` document; refresh presses `outgoing/api_get`. **503** when the broker cannot be reached, never an empty list |
+| `GET /x-nmos/node/v1.3/`, `/self`, `/devices` | the roster as an IS-04 node (`nmos_node.py`); served, never registered |
+| `GET /instruments`, `/instruments/<id>`; `POST /instruments/<id>/{start,stop,restart}`, `/instruments/discover` | `instrument_launcher.py` — one docker container per discovered instrument |
+
+On the bus the supervisor publishes its own retained `AgentHeartbeat` at `APK.audio/System/Agents/baremetal-<node>` with a matching Last Will, and a non-retained `AgentCounters` sample at `APK.audio/System/Counters/baremetal-<node>`.
+
+### The `Core` workspace (`SRC/Core/Cargo.toml`)
+
+| Member | Crate | What it is |
+|---|---|---|
+| `ORCHESTRATOR:hunter:VISA` | `apkaudio-orchestrator` | protocol hunters, VISA, the instrument roster, device panels, `/api/frames/{tree,frame,grabbag,config,save}` on `:8090`; the broker choice (`broker/select.rs`, `--local-only`, `--public-host`) |
+| `CORE:engine:RUST` (root package) | `oaRustCore` | the cdylib that mounts the protocol libraries for Python (`ember_tree`, `mqtt_router`, `smpte2138_codec`, `snmp_agent`, `aes70_ocp1`, …) |
+| `MANAGER:process:BAREMETAL` | `apkaudio-manager` | a Rust re-implementation of parts of `Manager.py`; not what the image runs |
+| `DOCS:verifier:LINKS` | `apkaudio-doclinks` | a documentation link checker |
+| `TEST:orchestrator:SUITE` | `test_orchestrator` | Spectrum/Waveform/Audio/Power test binaries |
+
+`DATABASE:schema:SQL`, `DATABASE:storage:JSON`, `Database/` and `TEST:runner:PYTHON` sit in `Core/` and are not members.
+
+The image builds `apkaudio-orchestrator` from this workspace and `apkaudio-komand` from `POD.THICK/AUDIO.komand`; the protocol libraries and plugins are path dependencies from `POD.THICK/LIBRARY/` and `POD.THICK/PLUGINS/`, whose workspace is `POD.THICK/DISCOVERY.Engine/SRC`.
+
+## Build and test
+
+```sh
+cd PODS/POD.THICK/NODE.BareMetal/SRC
+python3 build_container.py preflight      # every COPY source resolves — no daemon
+python3 test_rust.py --verify             # structural gate
+python3 test_rust.py --cargo              # cargo check on every workspace
+for t in test/check-*.py; do python3 "$t"; done
+cd Core && cargo test -p apkaudio-orchestrator
+```
+
+Checked 2026-10-30 on a checkout: `build_container.py preflight` passes; the six `test/check-*.py` pass; `cargo test -p apkaudio-orchestrator` — 199 passed; `Manager.py --help` lists the eight subcommands. `test_rust.py --verify` **fails** with "no crate found at …/NODE.BareMetal/SRC", and `Manager.py where` reports the protocol workspace, the komand workspace, the monitor probes and the interface-frames directory as `MISS`, because `Baremetal:Manager/node_paths.py` still looks for the pre-pod layout (`APK:plugins:Build`, `PLUGINS/`, `APK:PODS/…`).
+
+`./.apk.scripts/check.sh` and its lanes, which earlier versions of this file pointed at, do not exist in this checkout.
+
+## Self test and plugin descriptions
+
+Every module crate carries `src/self_test.rs` under `apkaudio_contracts::self_test` (`contracts/rust/src/self_test.rs`), reached on the bus at
+
+```
+APK.audio/System/Protocols/<module>/outgoing/selftest        engaged | off        retained
+APK.audio/System/Protocols/<module>/outgoing/selftest_run    self|bus|device|all  not retained
+APK.audio/System/Protocols/<module>/incoming/selftest_result idle|running|pass|fail|refused
+APK.audio/System/Protocols/<module>/incoming/selftest_report the per-check table
+```
+
+and each plugin publishes one retained `incoming/api` document from `apk-plugin-runner`, which `GET /plugins` serves read-only. A check that did not run reads `skipped`, never `pass`.
+
+## Philosophy
+
+- **One image, one variable.** Everything about a terminal node is the same everywhere except where the bus is; a node differs from its siblings by environment (`APK_BAREMETAL_MQTT_HOST`, `APK_AGENT_<ID>`), never by a second roster (`Docker/docker-compose.yml` header, `SRC/agents.json`).
+- **The roster is data.** Adding an agent is an entry in `agents.json`; the supervisor learns nothing new to run it (`SRC/agents.json` `$comment`, `agent_supervision.py`).
+- **Host network, loopback binds.** Multicast does not cross a docker bridge, so the node is `network_mode: host`; confinement moves to what each process binds — the supervisor and the orchestrator bind the loopback, because both expose unauthenticated writes (`Docker/docker-compose.yml`, `agent_supervision.py` `STATUS_BIND`, `agents.json` orchestrator `why`).
+- **Cross a namespace without crossing the firewall.** The gateway reaches the orchestrator through a unix socket in a shared volume, relayed by ten lines of `net`, instead of opening a port (`Docker/docker-compose.yml`, `frames-relay`).
+- **Measure, don't describe.** `Manager.py` and `protocol_census.py` contain no literal that becomes a module's status; the census joins four sources and reports their disagreements instead of picking a winner (`SRC/Manager.py` docstring, `Baremetal:Manager/protocol_census.py`).
+- **PID 1 does PID 1's job.** The supervisor reaps orphans with `waitpid`, takes exit status only from there, and forwards signals to each agent's process group so `docker stop` is clean (`agent_supervision.py`).
+- **`degraded` means what it says.** Only an agent that should be up and is not degrades the node; a periodic job between runs is not a fault (`agent_supervision.py`, status).
+- **"I cannot tell" is not "there are none".** `/plugins` without a broker is a 503 (`agent_supervision.py`).
+- **Speak the industry's vocabulary, without overclaiming.** The roster is also an IS-04 node with stable UUIDv5 ids, served but never registered, and with empty sender/receiver collections because the supervisor does not know transports (`Baremetal:Manager/nmos_node.py`).
+- **The gate is the operator.** No CI runs `test_rust.py`; its header says so, and `build_container.py preflight`'s exit status is the gate for the image (`SRC/test_rust.py`, `SRC/build_container.py`).
+
+Where the code departs from the Bare Metal golden rules: the `mqtt_exchange.db` the compose file says must outlive `--force-recreate` sits at `/var/lib/apkaudio` with **no volume mounted there** (rule 8), and the roster still carries `heartbeat`, whose binary this image does not contain.
+
+---
+
+*© 2026 APK.audio — Written by Anthony P. Kuzub. MIT Licence.*
