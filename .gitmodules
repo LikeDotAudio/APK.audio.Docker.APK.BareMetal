@@ -1,0 +1,3 @@
+[submodule "FIRMWARE/ESP32_Beskar2d2"]
+	path = FIRMWARE/ESP32_Beskar2d2
+	url = https://github.com/LikeDotAudio/APK.firmware.ESP32_Beskar2d2.git
