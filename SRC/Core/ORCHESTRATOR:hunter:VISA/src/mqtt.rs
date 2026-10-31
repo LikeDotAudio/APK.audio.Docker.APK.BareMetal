@@ -269,10 +269,27 @@ pub(crate) fn module_status(conf: &Ini, token: &str) -> &'static str {
 /// name nothing else used. Which of two duplicate folders survives is a naming
 /// decision plus a deletion, and it is not this function's to make quietly.
 fn module_topic<'a>(configuration: &'a Ini, proto: &str) -> Option<(&'a str, String)> {
-    let token = configuration
+    // The section named after the folder; failing that, the ONE section that
+    // declares its own `topic` (LIB.SNMP is `[lib_snmp]`, so its disabled status
+    // stays off PLUGIN.SNMP's `snmp` root). Two or none: nothing describes it.
+    let named = configuration
         .iter()
         .filter_map(|(section, _)| section)
-        .find(|section| section.eq_ignore_ascii_case(proto))?;
+        .find(|section| section.eq_ignore_ascii_case(proto));
+    let token = match named {
+        Some(token) => token,
+        None => {
+            let mut declared = configuration
+                .iter()
+                .filter(|(_, props)| props.get("topic").is_some())
+                .filter_map(|(section, _)| section);
+            let only = declared.next()?;
+            if declared.next().is_some() {
+                return None;
+            }
+            only
+        }
+    };
     let topic = configuration
         .section(Some(token))
         .and_then(|section| section.get("topic"))
@@ -431,6 +448,23 @@ mod tests {
     fn a_module_its_own_config_turns_off_is_published_disabled_not_online() {
         let off = Ini::load_from_str("[snmp]\nenabled = false\n").unwrap();
         assert_eq!(module_status(&off, "snmp"), "disabled");
+    }
+
+    #[test]
+    fn a_folder_section_or_the_one_section_with_a_topic_describes_the_module() {
+        let lib = Ini::load_from_str(
+            "[lib_snmp]\nenabled = false\ntopic = APK.audio/System/Protocols/lib_snmp\n",
+        )
+        .unwrap();
+        let (token, topic) = module_topic(&lib, "SNMP").expect("the one section with a topic");
+        assert_eq!(token, "lib_snmp");
+        assert_eq!(topic, "APK.audio/System/Protocols/lib_snmp");
+        let named = Ini::load_from_str("[snmp]\nenabled = true\n").unwrap();
+        assert_eq!(module_topic(&named, "SNMP").unwrap().0, "snmp");
+        let two = Ini::load_from_str("[a]\ntopic = APK.audio/x/a\n[b]\ntopic = APK.audio/x/b\n").unwrap();
+        assert!(module_topic(&two, "SNMP").is_none(), "two candidates describe nothing");
+        let none = Ini::load_from_str("[other]\nenabled = true\n").unwrap();
+        assert!(module_topic(&none, "SNMP").is_none());
         let on = Ini::load_from_str("[snmp]\nenabled = true\n").unwrap();
         assert_eq!(module_status(&on, "snmp"), "online");
         let silent = Ini::load_from_str("[ptp]\ninterface = eth0\n").unwrap();
