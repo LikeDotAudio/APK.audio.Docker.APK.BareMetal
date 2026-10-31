@@ -81,7 +81,7 @@ On the bus the supervisor publishes its own retained `AgentHeartbeat` at `APK.au
 | Member | Crate | What it is |
 |---|---|---|
 | `ORCHESTRATOR:hunter:VISA` | `apkaudio-orchestrator` | protocol hunters, VISA, the instrument roster, device panels, `/api/frames/{tree,frame,grabbag,config,save}` on `:8090`; the broker choice (`broker/select.rs`, `--local-only`, `--public-host`) |
-| `CORE:engine:RUST` (root package) | `oaRustCore` | the cdylib that mounts the protocol libraries for Python (`aes70_ocp1`, `midi_engine`, `osc_socket`, `ptp_clock`, …); the image builds it with maturin and installs it, so `python3 -c "import oaRustCore"` works in `Node-BareMetal` |
+| `CORE:engine:RUST` (root package) | `oaRustCore` 0.2.0 | the cdylib of the node's own Python modules (audio math, parsers, the data-migration CSV door); no protocol plugin is linked since 0.2.0. The image builds it with maturin and installs it, so `python3 -c "import oaRustCore"` works in `Node-BareMetal` |
 | `MANAGER:process:BAREMETAL` | `apkaudio-manager` | a Rust re-implementation of parts of `Manager.py`; not what the image runs |
 | `DOCS:verifier:LINKS` | `apkaudio-doclinks` | a documentation link checker |
 | `TEST:orchestrator:SUITE` | `test_orchestrator` | Spectrum/Waveform/Audio/Power test binaries |
@@ -93,6 +93,7 @@ The image builds `apkaudio-orchestrator` from this workspace and `apkaudio-koman
 ## Build and test
 
 ```sh
+PODS/POD.THICK/NODE.BareMetal/SRC/check.sh   # all of the below in one command (APK_PARITY=1 adds the monorepo parity tests)
 cd PODS/POD.THICK/NODE.BareMetal/SRC
 python3 build_container.py preflight      # every COPY source resolves — no daemon
 python3 test_rust.py --verify             # structural gate
@@ -101,7 +102,7 @@ for t in test/check-*.py; do python3 "$t"; done
 cd Core && cargo test -p apkaudio-orchestrator
 ```
 
-Checked 2026-10-30 on a checkout: `build_container.py preflight` passes; the six `test/check-*.py` pass; `test_rust.py --verify` exits 0 (33 protocol crates, 13 instrument types); `Manager.py where` reports every path `OK`; `cargo check -p oaRustCore` in `SRC/Core` finishes. `node_paths.py` reads the POD.task layout since LOOSE-baremetal-manager-node-paths.
+Checked 2026-10-30 on a checkout: `build_container.py preflight` passes; the seven `test/check-*.py` pass (`SRC/check.sh` runs them all); `test_rust.py --verify` exits 0 (33 protocol crates, 13 instrument types); `Manager.py where` reports every path `OK`; `cargo check -p oaRustCore` in `SRC/Core` finishes. `node_paths.py` reads the POD.task layout since LOOSE-baremetal-manager-node-paths.
 
 `./.apk.scripts/check.sh` and its lanes, which earlier versions of this file pointed at, do not exist in this checkout.
 

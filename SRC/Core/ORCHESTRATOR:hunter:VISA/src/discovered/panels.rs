@@ -229,7 +229,9 @@ pub fn write_panels_into(
                     description: En::new(format!(
                         "What the {category} agent reports about its own ability to look"
                     )),
-                    topic: format!("APK.audio/System/Protocols/{category}/Agent"),
+                    // The contract's builder; a category that is not a legal
+                    // segment gets no subscription rather than a bad one.
+                    topic: apkaudio_contracts::topics::protocols(category, &["Agent"]).unwrap_or_default(),
                     headers: AGENT_HEADERS.iter().map(|h| h.to_string()).collect(),
                     data: agent_rows(facts),
                     snapshot_at: unix_now() as u64,

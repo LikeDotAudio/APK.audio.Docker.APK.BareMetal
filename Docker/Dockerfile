@@ -39,14 +39,13 @@ ENV CARGO_TARGET_DIR=/src/target
 # that is why `SRC/contracts` could not resolve in both: the link counted three
 # levels for the image and a checkout needs four. It counts four now, and so
 # does this destination.
-# `apkaudio-data-migration` is the one that does — Core reaches it OUT with
-# ../../../../POD.THIN/Softapps/MANAGEMENT_AND_UTILITIES/MANAGEMENT.DataMigration
-# and it reaches contracts BACK with
-# ../../../../POD.THICK/NODE.BareMetal/SRC/contracts/rust. With the node at a
-# shallower destination the outbound walk went off the top of the tree and cargo
-# reported "failed to read /APK:audio:WebPortal/SRC/…/Cargo.toml", minutes in.
-# Shortening the destination to satisfy one leg breaks the other, and giving
-# each its own copy of contracts makes cargo compile a second
+# `apkaudio-data-migration` is the one that does — Core's [patch] reaches it
+# OUT with ../../../../POD.THIN/Softapps/MANAGEMENT_AND_UTILITIES/MANAGEMENT.DataMigration.
+# (It used to reach contracts BACK through this node's SRC/contracts, a cycle
+# across two pods; its manifest has no contracts dependency any more.) With the
+# node at a shallower destination the walk went off the top of the tree and
+# cargo reported "failed to read /APK:audio:WebPortal/SRC/…/Cargo.toml", minutes
+# in. Giving a crate its own copy of contracts makes cargo compile a second
 # apkaudio-contracts — same crate name, different package, type mismatch.
 # Changing a destination changes the depth every relative path counts on and
 # breaks a path dependency or an include_str! at COMPILE time, inside an image.
@@ -65,17 +64,21 @@ COPY rust-toolchain.toml ./
 COPY ["PODS/POD.THICK/NODE.BareMetal/SRC", "./PODS/POD.THICK/NODE.BareMetal/SRC"]
 # EVERY DISCOVERY.Engine WORKSPACE MEMBER, each its own repository at the pod
 # root, at its checkout path — the same members DISCOVERY.Engine/SRC/Cargo.toml
-# names; keep the two in step. Two readers need them:
-#   cargo — Core depends on some by path (`../../../PLUGINS/PLUGIN.VISA/SRC`, …)
-#     and those inherit `*.workspace` keys from DISCOVERY.Engine/SRC/Cargo.toml
-#     (last COPY below). Cargo needs only that manifest plus Core's own path
-#     deps (RUNNER, AES70, BENCH, MAC_LOOKUP, MIDI, OSC, PTP, VISA), not every
-#     member: `cargo metadata --locked` on Core resolved with NDI,
-#     DESKTOP_MONITOR, SERIAL_COM and SPACENAVIGATOR absent (2026-10-30).
-#   the config.ini staging RUN below — it stages every member's config.ini by
-#     finding it under /src/PODS/POD.THICK, so a member left out here has its
-#     config silently missing from /api/config. That is why the list is the
-#     member list and not merely Core's dependency closure.
+# names; keep the two in step (`.apk.scripts/check_baremetal_copies.py` at the
+# monorepo root checks it in a second, with no Docker).
+# KEPT BY DESIGN, AND FOR ONE READER NOW — the config.ini staging RUN below. The
+# orchestrator publishes every module's config retained at
+# APK.audio/System/Protocols/<module>/config and answers /api/config from the
+# staged files; it stages every member's config.ini by finding it under
+# /src/PODS/POD.THICK, so a member left out here has its config silently missing
+# from /api/config. That is why the list is the member list.
+# CARGO NO LONGER NEEDS THEM (2026-10-30 audit). Core links no plugin crate:
+# the five `python`-feature protocol crates and the AES70 dev-dependency are
+# gone, and what is left (RUNNER, BENCH, contracts, DataMigration) is named by
+# repository and version in Core's manifests and patched back to these paths.
+# The plugin images (apk-plugins:local) do not carry the config files at their
+# source shape, and depending on that image here would make this build fail
+# whenever the engine's had not run first — so the sources stay the artefact.
 # PLUGIN.SQL is NOT copied: it left the DISCOVERY.Engine workspace
 # (PLAN-3406.01) and Core names it nowhere, so `cargo metadata` on Core
 # resolves without it (checked 2026-10-30 against a tree built from this
@@ -132,14 +135,20 @@ COPY ["contracts", "./contracts"]
 # It lives in PODS/POD.THICK/INSTRUMENTS/_komand, copied with the members above,
 # and apkaudio-visa's build.rs finds it there by walking up.
 
-# THE ONE CRATE `Core` DEPENDS ON THAT IS NOT UNDER THE NODE. oaRustCore
-# re-exports apkaudio-data-migration as data_migration, so the four report
-# importers compile into the orchestrator even though they address no hardware
-# and therefore live under PODS/POD.THIN/Softapps/. The destination mirrors the source, so
-# both legs resolve only if this lands at its real relative position. 3.2 MB,
-# most of it the test_data/ the four test_* runners read through
-# CARGO_MANIFEST_DIR.
-COPY ["PODS/POD.THIN/Softapps", "./PODS/POD.THIN/Softapps"]
+# THE ONE CRATE `Core` DEPENDS ON THAT IS NOT UNDER POD.THICK. oaRustCore
+# re-exports apkaudio-data-migration as data_migration (the CSV door reads its
+# importer). Its manifest names its four importers and their test_* runners
+# under the sibling DATATYPE.wireless.* softapps by relative path, so those
+# four folders come too — and nothing else of POD.THIN/Softapps. (The whole
+# Softapps tree was copied here until the 2026-10-30 audit.) The destination
+# mirrors the source, so the relative paths resolve only at their real position.
+COPY ["PODS/POD.THIN/Softapps/MANAGEMENT_AND_UTILITIES/MANAGEMENT.DataMigration", "./PODS/POD.THIN/Softapps/MANAGEMENT_AND_UTILITIES/MANAGEMENT.DataMigration"]
+COPY ["PODS/POD.THIN/Softapps/DATATYPE/DATATYPE.wireless.IAS",                    "./PODS/POD.THIN/Softapps/DATATYPE/DATATYPE.wireless.IAS"]
+COPY ["PODS/POD.THIN/Softapps/DATATYPE/DATATYPE.wireless.SOUNDbase",              "./PODS/POD.THIN/Softapps/DATATYPE/DATATYPE.wireless.SOUNDbase"]
+COPY ["PODS/POD.THIN/Softapps/DATATYPE/DATATYPE.wireless.SHUREwirelessWorkbench", "./PODS/POD.THIN/Softapps/DATATYPE/DATATYPE.wireless.SHUREwirelessWorkbench"]
+COPY ["PODS/POD.THIN/Softapps/DATATYPE/DATATYPE.wireless.CSV",                    "./PODS/POD.THIN/Softapps/DATATYPE/DATATYPE.wireless.CSV"]
+# KEPT BY DESIGN: komand is a roster agent of THIS image (agents.json `komand`),
+# so its source is built here — one image per terminal node, no second one.
 COPY ["PODS/POD.THICK/AUDIO.komand", "./PODS/POD.THICK/AUDIO.komand"]
 
 # Two binaries, two workspaces, one build stage. komand is its own workspace,
@@ -155,11 +164,12 @@ RUN cargo build --release \
  && cargo build --release \
       --manifest-path "PODS/POD.THICK/AUDIO.komand/Cargo.toml"
 
-# THE PYTHON EXTENSION, oaRustCore (LOOSE-node-baremetal-no-image-builds). Every
-# pyo3 door the protocol crates own (aes70_ocp1, midi_engine, midi_mapper,
-# osc_socket, ptp_clock, ptp_parser, …) reaches Python only through this one
-# cdylib, and until this RUN no image built it: each was a by-hand maturin
-# build on whatever machine wanted it. Same workspace, same target dir as the
+# THE PYTHON EXTENSION, oaRustCore (LOOSE-node-baremetal-no-image-builds): the
+# node's own pyo3 modules (audio math, parsers, the data-migration CSV door),
+# which until this RUN no image built — each was a by-hand maturin build on
+# whatever machine wanted it. The protocol crates' doors (aes70_ocp1,
+# midi_engine, osc_socket, ptp_*) are no longer in it: those plugins are
+# containers, reached over the bus (2026-10-30 audit). Same workspace, same target dir as the
 # orchestrator above, so the shared crates are not compiled twice.
 # --compatibility linux: the wheel is installed into the runtime stage below
 # and nowhere else, so manylinux auditing (which wants patchelf) buys nothing.
@@ -268,13 +278,13 @@ RUN pip3 install --no-cache-dir --break-system-packages -r /tmp/requirements.txt
 
 # oaRustCore, built above. Installed system-wide so any python3 in this image
 # imports it with no PYTHONPATH. The import line is the gate: a wheel that
-# built for the wrong interpreter, or a protocol crate whose pyo3 submodule
-# stopped registering, fails the BUILD here rather than the first script that
-# reaches for it. numpy is its one Python dependency (pyproject.toml).
+# built for the wrong interpreter, or a submodule that stopped registering,
+# fails the BUILD here rather than the first script that reaches for it. numpy
+# is its one Python dependency (pyproject.toml).
 COPY --from=build /wheels/ /tmp/wheels/
 RUN pip3 install --no-cache-dir --break-system-packages /tmp/wheels/oarustcore-*.whl \
     && rm -rf /tmp/wheels \
-    && python3 -c "import oaRustCore; from oaRustCore import aes70_ocp1, midi_engine, midi_mapper, osc_socket, ptp_clock, ptp_parser; print('oaRustCore ok')"
+    && python3 -c "import oaRustCore; from oaRustCore import csv_parser, config_engine, metering_engine; print('oaRustCore ok')"
 
 WORKDIR /app
 
@@ -303,11 +313,20 @@ COPY --from=build /staged/ /app/
 # reads "Monitor Probes" as two sources and fails with "Monitor: no such file
 # or directory" rather than anything that names the real problem.
 COPY ["PODS/POD.THICK/NODE.BareMetal/SRC/Baremetal:Manager", "./BareMetal/Baremetal:Manager"]
+# KEPT BY DESIGN: mqtt-exchange and mqtt-store are roster agents of THIS image
+# (agents.json), so the program they run is staged here.
 COPY ["PODS/POD.databus/DATABUS.agent.MQTT", "./BareMetal/Storage:MQTT"]
-# The two probes are their own stacks now; they land at the folder names the
-# probes' NODE_ROOT arithmetic and agents.json still use.
-COPY ["PODS/POD.THICK/PLUGINS/PLUGIN.DESKTOP_MONITOR/SRC", "./BareMetal/Monitor Probes/Linux Desktop Monitor"]
-COPY ["PODS/POD.THICK/PLUGINS/PLUGIN.SPACENAVIGATOR/SRC", "./BareMetal/Monitor Probes/SpaceNavigator"]
+# THE PYTHON CONTRACT, apkaudio_contracts, at the node root's `contracts/python`
+# — where node_paths.CONTRACTS_DIRECTORY resolves in a checkout (SRC/contracts
+# is the link to the monorepo's contracts/) and now in the image. bus_client.py
+# takes the broker credentials and the topic roots from it, so it is not
+# optional: the import gate below fails the build if the supervisor's bus
+# modules cannot load it. (It was not in the runtime image before the
+# 2026-10-30 audit, which is why the Python agents spelled topics themselves.)
+COPY ["contracts/python/apkaudio_contracts", "./BareMetal/contracts/python/apkaudio_contracts"]
+# NO PROBES (2026-10-30 audit). PLUGIN.DESKTOP_MONITOR and PLUGIN.SPACENAVIGATOR
+# left the roster for containers of their own (agents.json `$comment`); their
+# sources were still copied here as `Monitor Probes/`, run by nothing.
 COPY PODS/POD.THICK/NODE.BareMetal/SRC/Manager.py         ./BareMetal/Manager.py
 COPY PODS/POD.THICK/NODE.BareMetal/SRC/test_rust.py       ./BareMetal/test_rust.py
 COPY PODS/POD.THICK/NODE.BareMetal/SRC/build_container.py ./BareMetal/build_container.py
@@ -320,9 +339,14 @@ COPY PODS/POD.THICK/NODE.BareMetal/SRC/build_container.py ./BareMetal/build_cont
 # `template_roots` and the crate COPYs above. Its own stack now:
 # PODS/POD.THICK/INSTRUMENTS, which IS the library — it lost its DATA parent
 # and its SRC/ level in the same rename.
+# KEPT BY DESIGN (house rule: INSTRUMENTS is baked into the images that read it).
 COPY ["PODS/POD.THICK/INSTRUMENTS", "./Instruments"]
 
-# Gui_Frames only — see the note at the top of this file.
+# Gui_Frames only — see the note at the top of this file. KEPT BY DESIGN for
+# now: the orchestrator serves this tree at /api/frames/tree and writes its
+# discovered-device panels into it (volume apkaudio-baremetal_gui-frames). Its
+# retirement in favour of panels on the bus (Gui/Panels/<device>, the house
+# rule) is planned in ARCHITECTURE.md; until then the seed is WEB.Frontend-Assets'.
 # WORLD-WRITABLE BECAUSE THE ORCHESTRATOR WRITES HERE AND IS NOT ROOT: compose
 # runs this container as the invoking host user, a uid this image knows nothing
 # about at build time, so there is no account to chown to. Without the chmod
@@ -344,7 +368,8 @@ COPY ["PODS/POD.THICK/AUDIO.komand/config.ini", "./komand/config.ini"]
 # The roster sits at the node root, where `node_paths.ROSTER_PATH` looks for it.
 COPY PODS/POD.THICK/NODE.BareMetal/SRC/agents.json ./BareMetal/agents.json
 RUN chmod +x /app/BareMetal/Manager.py /app/BareMetal/test_rust.py \
-             /app/BareMetal/build_container.py
+             /app/BareMetal/build_container.py \
+ && APK_NODE_ROOT=/app/BareMetal python3 -c "import sys; sys.path.insert(0, '/app/BareMetal/Baremetal:Manager'); import bus_client; from apkaudio_contracts import broker_auth, topics; print('bus_client ok:', bus_client.PROTOCOL_ROOT)"
 
 # THE CENSUS MODULES ARE NO LONGER STAGED SEPARATELY. They used to be copied
 # beside the supervisor in /usr/local/bin, which made `import protocol_census`

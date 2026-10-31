@@ -32,13 +32,28 @@ The node's supervisor publishes outside this mailbox: a retained `AgentHeartbeat
 
 ## Language bindings
 
-- **Rust** — crate `apkaudio-contracts`, `contracts/rust` (every crate here and in the plugin workspace path-depends on it)
+- **Rust** — crate `apkaudio-contracts`, `contracts/rust`. Every Core crate names it as `{ git = "https://github.com/LikeDotAudio/APK.plugin.SDK", tag = "sdk-v0.5" }` and `SRC/Core/Cargo.toml`'s `[patch]` points that back at the checkout, as the plugins do
 - **TypeScript** — package `@apkaudio/contracts`, `contracts/`
-- **Python** — `apkaudio_contracts`, `contracts/python`
+- **Python** — `apkaudio_contracts`, `contracts/python`, staged in the image at `/app/BareMetal/contracts/python`; the node's Python reaches it only through `SRC/Baremetal:Manager/bus_client.py` (topic roots from `families`, credentials from `broker_auth`)
+
+## Versions and deprecations
+
+What this node publishes and what it depends on change by version, written here, never by a sibling's HEAD (2026-10-30 audit).
+
+- **Dependencies.** Every crate from another repository is named in `SRC/Core/**/Cargo.toml` by repository and tag or rev (SDK `sdk-v0.5`, LIB.BENCH `9b71355`, MANAGEMENT.DataMigration `6d430db`). Moving to a new release is editing that tag in one commit; the `[patch]` tables keep the monorepo build local.
+- **`oaRustCore`.** Its version (`SRC/Core/Cargo.toml` and `pyproject.toml`, kept equal) is bumped whenever its Python surface changes — a minor bump for a submodule added or removed while it is 0.x. **0.2.0** (2026-10-30): `aes70_ocp1`, `midi_engine`, `midi_mapper`, `osc_socket`, `ptp_clock`, `ptp_parser` removed (the protocol plugins are containers; no Python in this image imported them).
+- **Topics.** A topic this node stops publishing or starts publishing elsewhere is listed below with its date and its replacement, and the old one is kept for at least one release where a reader still exists.
+- **Tags.** The repository is tagged `baremetal-v<oaRustCore version>` at each bump. *Needs owner:* no tag has been published yet.
+
+| Date | Topic / surface | Status | Replacement |
+|---|---|---|---|
+| 2026-10-30 | `oaRustCore.{aes70_ocp1, midi_engine, midi_mapper, osc_socket, ptp_clock, ptp_parser}` | removed | the plugin's own container on the bus (`APK.audio/System/Protocols/<token>/…`) |
+| 2026-10-30 | `POST /api/frames/save` without a credential | refused (401) | `Authorization: Bearer $APK_FRAMES_WRITE_TOKEN`; panels on the bus at `Gui/Panels/<device>` |
 
 ## Verification
 
 ```bash
 cd contracts && npm install && npm run validate     # cli/validate.ts against vectors/
 cd contracts && npm test                            # vitest
+PODS/POD.THICK/NODE.BareMetal/SRC/check.sh          # this node's side
 ```

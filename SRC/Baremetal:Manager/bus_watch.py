@@ -58,20 +58,18 @@ import threading
 import time
 from datetime import datetime, timezone
 
-try:
-    import paho.mqtt.client as mqtt
-    MQTT_AVAILABLE = True
-except ImportError:
-    MQTT_AVAILABLE = False
+import bus_client
+from bus_client import MQTT_AVAILABLE
 
 # The two roots. The first is what is MEASURED; the second is what this node
 # SAYS about the first. They are different strings on purpose — publishing the
 # census under the protocol root would make every module `live` the moment the
 # census described it. See the contract above.
-PROTOCOL_ROOT = "APK.audio/System/Protocols"
-CENSUS_ROOT = "APK.audio/System/Census"
-DISCOVERY_ROOT = "APK.audio/Discovery"
-GUI_DISCOVERED_ROOT = "APK.audio/System/Gui/Discovered"
+# Built from apkaudio_contracts in bus_client, the node's one copy.
+PROTOCOL_ROOT = bus_client.PROTOCOL_ROOT
+CENSUS_ROOT = bus_client.CENSUS_ROOT
+DISCOVERY_ROOT = bus_client.DISCOVERY_ROOT
+GUI_DISCOVERED_ROOT = bus_client.GUI_DISCOVERED_ROOT
 
 # The rate window. Sixty seconds because the number is reported per minute and
 # a window shorter than its own unit reports a rate nobody can check against a
@@ -230,8 +228,7 @@ class BusWatch:
             self.last_error = "paho-mqtt is not installed in this image"
             return False
         try:
-            self.client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2) \
-                if hasattr(mqtt, "CallbackAPIVersion") else mqtt.Client()
+            self.client = bus_client.new_client()
         except Exception as failure:                  # noqa: BLE001
             self.last_error = "mqtt client: %s" % failure
             return False

@@ -4,7 +4,7 @@ use axum::{
     extract::{Query, State},
     response::{IntoResponse, Json},
     routing::{get, post},
-    Router, http::StatusCode,
+    Router, http::{header, HeaderMap, StatusCode},
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -285,7 +285,52 @@ fn resolve_within(base: &Path, rel: &str) -> Option<PathBuf> {
     Some(parent_real.join(abs.file_name()?))
 }
 
-async fn save_file(State(state): State<ApiState>, Json(mut payload): Json<SavePayload>) -> impl IntoResponse {
+/// The environment variable holding the write token for `POST /save`.
+///
+/// THE ONE WRITE ON THIS SERVER NEEDS A CREDENTIAL (2026-10-30 audit). The
+/// gateway (WEB.Traffic-Router) already puts the bench credential in front of
+/// every non-reading method, but this server also answers on loopback and on
+/// `docker0`, where any local process or any container on the bridge could
+/// overwrite a panel in the shared `gui-frames` volume without passing the
+/// gateway. So the write is checked HERE too, with the gateway's posture: THE
+/// DEFAULT IS A LOCK. Until this variable is set every save answers 401; once
+/// it is, a save must carry `Authorization: Bearer <token>`. No in-tree page
+/// calls `/save` today (panels move to the bus, `Gui/Panels/<device>`), so the
+/// lock costs nothing that works.
+pub const WRITE_TOKEN_ENV: &str = "APK_FRAMES_WRITE_TOKEN";
+
+/// Why a write was refused, or `None` when it may proceed.
+///
+/// `expected` is the configured token (`None` or empty = locked). The compare
+/// is constant-time over the token's bytes so a timing probe learns nothing
+/// but its length.
+fn write_refusal(headers: &HeaderMap, expected: Option<&str>) -> Option<&'static str> {
+    let expected = match expected {
+        Some(token) if !token.is_empty() => token,
+        _ => return Some("frame writes are locked: APK_FRAMES_WRITE_TOKEN is not set on this node"),
+    };
+    let presented = headers
+        .get(header::AUTHORIZATION)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.strip_prefix("Bearer "))
+        .map(str::trim);
+    let Some(presented) = presented else {
+        return Some("a frame write needs `Authorization: Bearer <APK_FRAMES_WRITE_TOKEN>`");
+    };
+    let (a, b) = (presented.as_bytes(), expected.as_bytes());
+    let mut differ = (a.len() != b.len()) as u8;
+    for i in 0..b.len() {
+        differ |= b[i] ^ a.get(i).copied().unwrap_or(0);
+    }
+    if differ == 0 { None } else { Some("the frame write token does not match") }
+}
+
+async fn save_file(State(state): State<ApiState>, headers: HeaderMap, Json(mut payload): Json<SavePayload>) -> impl IntoResponse {
+    let configured = std::env::var(WRITE_TOKEN_ENV).ok();
+    if let Some(why) = write_refusal(&headers, configured.as_deref()) {
+        eprintln!("   🔒 [API] Refused save of {:?}: {why}", payload.path);
+        return (StatusCode::UNAUTHORIZED, Json(json!({"ok": false, "error": why})));
+    }
     let clean_rel = payload.path.trim_start_matches('/');
     let gui_frames_dir = crate::frontend_root(&state.root_dir).join("Gui_Frames");
 
@@ -430,8 +475,16 @@ pub fn build_grabbag(root: &Path) -> Value {
     //
     // AND A THIRD PLACE: the Softapps are grouped by purpose now and the tree
     // lost its prefix — `PODS/POD.THIN/Softapps/MANAGEMENT_AND_UTILITIES/…`.
+    //
+    // AND A FOURTH (2026-10-30): the softapp archived its Python snapshot under
+    // `archive/python-snapshot/` ("the Web Audio strip is the product"). The 43
+    // `sample.json` schemas moved with it unchanged, so the grab-bag reads them
+    // there rather than going back to `components: []`. Whether the grab-bag
+    // should take its widgets from the Web Audio strip instead is that
+    // softapp's decision, not this crate's.
     let oag_root = [
         "Softapps/MANAGEMENT_AND_UTILITIES/PROTOTYPE.PythonAudioConsoleElements/oaGuiElements",
+        "Softapps/MANAGEMENT_AND_UTILITIES/PROTOTYPE.PythonAudioConsoleElements/archive/python-snapshot/oaGuiElements",
         "APK:Softapps/PROTOTYPE.PythonAudioConsoleElements/oaGuiElements",
         "APK:Softapps/PythonAudioConsoleElements/oaGuiElements",
     ]
@@ -575,6 +628,10 @@ fn ascii_escaped(json: &str) -> String {
     }
     out
 }
+
+#[cfg(test)]
+#[path = "api_write_auth_tests.rs"]
+mod api_write_auth_tests;
 
 #[cfg(test)]
 #[path = "api_readme_tests.rs"]

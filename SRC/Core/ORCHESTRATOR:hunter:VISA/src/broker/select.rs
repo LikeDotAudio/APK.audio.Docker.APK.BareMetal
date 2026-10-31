@@ -8,7 +8,6 @@ use std::path::Path;
 use std::time::Duration;
 
 use apkaudio_contracts::topics::{MQTT_DEFAULT_PORT, MQTT_LOOPBACK_HOST};
-use ini::Ini;
 
 use super::choice::{decide, Broker, Endpoint, PUBLIC_PROBE_TIMEOUT};
 use super::modules::{node_directory, protocol_crate_dir};
@@ -31,37 +30,27 @@ pub fn endpoints_from_ini(root: &Path) -> (Endpoint, Option<Endpoint>) {
         return (local, public);
     };
 
-    let Ok(conf) = Ini::load_from_file(&path) else {
+    let Ok(text) = std::fs::read_to_string(&path) else {
         println!("ℹ️  [BROKER] {} not readable; using the loopback.", path.display());
         return (local, public);
     };
-    let Some(section) = conf.section(Some("mqtt")) else {
-        return (local, public);
-    };
-
-    if let Some(port) = section.get("tcp_port").and_then(|p| p.parse::<u16>().ok()) {
-        local.port = port;
-    }
-    if let Some(host) = section.get("host").map(str::trim).filter(|h| !h.is_empty()) {
-        if crate::mqtt::broker_is_local(host) {
-            local.host = host.to_string();
-        } else {
-            println!(
-                "🛑 [BROKER] {} names host {host} under [mqtt], which is not a broker this \
+    // ONE PARSER FOR THE [mqtt] SECTION (LIB.MQTT IMPROVEMENTS #3): the same
+    // `BrokerConfig` every plugin reads, so the node and the plugins cannot
+    // disagree about a port, a refused host or a missing section (which
+    // falls back to the loopback defaults, as it always did here).
+    let config = apkaudio_mqtt::BrokerConfig::from_ini(&text);
+    local = Endpoint::new(&config.host, config.tcp_port);
+    if let Some(host) = config.refused_host.as_deref() {
+        println!(
+            "🛑 [BROKER] {} names host {host} under [mqtt], which is not a broker this \
 bench owns. That key is the LOCAL broker; ignoring it and using {}. Declare a public \
 broker as `public_host` if that is what was meant.",
-                path.display(),
-                local.host
-            );
-        }
+            path.display(),
+            local.host
+        );
     }
-
-    if let Some(host) = section.get("public_host").map(str::trim).filter(|h| !h.is_empty()) {
-        let port = section
-            .get("public_tcp_port")
-            .and_then(|p| p.parse::<u16>().ok())
-            .unwrap_or(MQTT_DEFAULT_PORT);
-        public = Some(Endpoint::new(host, port));
+    if let Some(host) = config.public_host.as_deref() {
+        public = Some(Endpoint::new(host, config.public_tcp_port));
     }
 
     (local, public)

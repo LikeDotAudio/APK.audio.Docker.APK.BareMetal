@@ -178,10 +178,15 @@ fn adding_a_strip_is_a_json_edit_and_not_rust() {
 /// `APK:Softapps/`, the image's build stage copies `DataMigration/` alone —
 /// `Core` has a path dependency on it — and this module is `#[cfg(test)]`, so
 /// a release compile never resolves this path.
+///
+/// OPT-IN (`--features monorepo-parity`): the file is AUDIO.Sampler's, and the
+/// default build of this repository reads no other repository's files.
+#[cfg(feature = "monorepo-parity")]
 const OA_EQ_JS: &str = include_str!(
     "../../../../../../../POD.THIN/Softapps/AUDIO/AUDIO.Sampler/libControl/Effects/Equalizer/oaEq.js"
 );
 
+#[cfg(feature = "monorepo-parity")]
 #[test]
 fn the_scale_in_the_mapping_still_agrees_with_oa_eq_from_trim() {
     let source = OA_EQ_JS;

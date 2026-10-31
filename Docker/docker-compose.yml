@@ -126,6 +126,16 @@ services:
       #    /api/frames/save has no auth of its own — the gateway supplies it.
       #    Do not add 0.0.0.0 here; publish through the gateway instead.
       - APK_FRAMES_BIND=${APK_FRAMES_BIND:-127.0.0.1,docker0}
+      # The write token for POST /api/frames/save (api::WRITE_TOKEN_ENV). Passed
+      # through from the invoking shell / .env and never written here; unset
+      # means every save answers 401 — a lock, like the gateway's credential.
+      - APK_FRAMES_WRITE_TOKEN=${APK_FRAMES_WRITE_TOKEN:-}
+      # Broker credentials (apkaudio_contracts broker_auth): every Rust client
+      # (bus_client.rs) and every paho client (bus_client.py) applies them when
+      # both are set; unset means anonymous, as before. Passed through, never
+      # written here.
+      - APK_MQTT_USERNAME=${APK_MQTT_USERNAME:-}
+      - APK_MQTT_PASSWORD=${APK_MQTT_PASSWORD:-}
       # ITS PORT IS NOT HERE: APK_FRAMES_PORT comes from orchestrator.env (the
       # env_file above), the one file the gateway reads it from too. Listing it
       # here as well would override that file and split the two again.
@@ -217,6 +227,8 @@ services:
     environment:
       - APK_STATUS_PORT=${APK_STATUS_PORT:-8100}
       - APK_AES67_HTTP_PORT=${APK_AES67_HTTP_PORT:-8130}
+      # NO broker credentials here on purpose: the relay opens no MQTT session,
+      # so a password in its environment would be exposure with no use.
     volumes:
       - type: volume
         source: frames-socket

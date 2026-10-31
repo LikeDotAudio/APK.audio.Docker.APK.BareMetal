@@ -10,5 +10,5 @@ serde_json = { version = "1.0", features = ["preserve_order"] }
 tokio = { version = "1.36", features = ["full"] }
 walkdir = "2.5"
 rust-ini = "0.21"
-apkaudio-contracts = { path = "../../contracts/rust" }
+apkaudio-contracts = { git = "https://github.com/LikeDotAudio/APK.plugin.SDK", tag = "sdk-v0.5" }
 sysinfo = "0.30"

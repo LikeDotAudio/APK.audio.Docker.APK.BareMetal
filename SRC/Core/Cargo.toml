@@ -12,7 +12,7 @@ members = [
 
 [package]
 name = "oaRustCore"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 
 [lib]
@@ -25,12 +25,19 @@ path = "CORE:engine:RUST/lib.rs"
 
 
 [dependencies]
-apkaudio-contracts = { path = "../contracts/rust" }
-# The importers are a softapp and live under Softapps/ (PLAN-603.01).
-# lib.rs re-exports this crate as `data_migration`; CORE:engine:RUST/PARSER/csv_parser.rs
-# reads the CSV importer through it. (The orchestrator's DataMigration inbox that
-# also used it is gone: LOOSE-datamigration-frames-to-workers.)
-apkaudio-data-migration = { path = "../../../../POD.THIN/Softapps/MANAGEMENT_AND_UTILITIES/MANAGEMENT.DataMigration" }
+# EVERY CRATE FROM ANOTHER REPOSITORY IS NAMED BY ITS REPOSITORY AND A VERSION
+# (2026-10-30 audit). The tag or rev below is what this node declares it was
+# built and tested against; the [patch] tables at the bottom point each one back
+# at the checkout so a monorepo build never fetches — the same two-part shape
+# every plugin crate uses for the SDK. Bumping a dependency is editing its tag
+# here, in one commit, rather than whatever the sibling's HEAD is today.
+apkaudio-contracts = { git = "https://github.com/LikeDotAudio/APK.plugin.SDK", tag = "sdk-v0.5" }
+# The importers are a softapp and live under Softapps/ (PLAN-603.01), in their
+# own repository. lib.rs re-exports this crate as `data_migration`;
+# CORE:engine:RUST/PARSER/csv_parser.rs reads the CSV importer through it. The
+# dependency runs ONE WAY: the importers depend on nothing of this node's (their
+# manifest has no contracts dependency any more), so there is no cycle.
+apkaudio-data-migration = { git = "https://github.com/LikeDotAudio/APK.softapp.DataMigration", rev = "6d430db78422e5e30485ee5e49e32354462c61ca" }
 pyo3 = { version = "0.21.2", features = ["extension-module"] }
 numpy = "0.21.0"
 serde = { version = "1.0", features = ["derive"] }
@@ -65,34 +72,30 @@ tempfile = "3.8"
 zstd = "0.11"
 rumqttc = "0.24"
 
-# Protocol crates now own their pyo3 submodules (oa_*_rs). oaRustCore pulls them
-# in with the `python` feature and re-registers them in its #[pymodule] (lib.rs).
-apkaudio-aes70 = { path = "../../../PLUGINS/PLUGIN.AES70/SRC", features = ["python"] }
-apkaudio-midi = { path = "../../../PLUGINS/PLUGIN.MIDI/SRC", features = ["python"] }
-apkaudio-osc = { path = "../../../PLUGINS/PLUGIN.OSC/SRC", features = ["python"] }
-apkaudio-ptp = { path = "../../../PLUGINS/PLUGIN.PTP/SRC", features = ["python"] }
-apkaudio-visa = { path = "../../../PLUGINS/PLUGIN.VISA/SRC", features = ["python"] }
+# NO PROTOCOL CRATE IS LINKED HERE ANY MORE (2026-10-30 audit). oaRustCore
+# re-registered the pyo3 submodules of PLUGIN.AES70/MIDI/OSC/PTP/VISA
+# (`aes70_ocp1`, `midi_engine`, `midi_mapper`, `osc_socket`, `ptp_clock`,
+# `ptp_parser`) with their `python` feature, compiling those plugins' internals
+# into the node while the same plugins run as their own containers. No Python in
+# this image imported any of the six; the node talks to the plugins over the bus.
 
 [build-dependencies]
 prost-build = "0.12"
 
-# THE PLUGIN SDK AND THE SIBLINGS, LOCAL (PLAN-3397.01). The five plugin crates
-# above build from their own repositories now: they take apk-plugin-runner and
-# apkaudio-contracts from APK.plugin.SDK by tag, apkaudio-maclookup (PTP) and
-# apkaudio-bench (VISA) from those libraries' repositories by rev. These point
-# every such name back at the checkout, spelled exactly as the members above
-# already spell them (cargo keys a path package by its lexical path), so this
-# workspace builds what it built before and never fetches. The engine
-# workspace (DISCOVERY.Engine/SRC/Cargo.toml) carries the same tables.
+# EVERY GIT DEPENDENCY ABOVE, POINTED BACK AT THE CHECKOUT (PLAN-3397.01, and
+# the 2026-10-30 audit for the rest). Spelled exactly as the engine workspace
+# spells the same paths (cargo keys a path package by its lexical path), so this
+# workspace builds what the checkout holds and never fetches. The engine
+# workspace (DISCOVERY.Engine/SRC/Cargo.toml) carries the same SDK and BENCH
+# tables. A table whose crate nothing here depends on any more is removed rather
+# than left as an "unused patch" warning (MAC_LOOKUP and the VISA known-devices
+# table went with the protocol crates).
 [patch."https://github.com/LikeDotAudio/APK.plugin.SDK"]
 apk-plugin-runner = { path = "../../../DISCOVERY.Engine/SRC/RUNNER" }
 apkaudio-contracts = { path = "../contracts/rust" }
-[patch."https://github.com/LikeDotAudio/APK.plugin.protocol.MAC_LOOKUP"]
-apkaudio-maclookup = { path = "../../../LIBRARY/LIB.MAC_LOOKUP/SRC" }
 [patch."https://github.com/LikeDotAudio/APK.lib.BENCH"]
 apkaudio-bench = { path = "../../../LIBRARY/LIB.BENCH/SRC" }
-# apkaudio-visa takes the known-devices table from APK.plugin.instruments.VISA
-# by rev; without this the image build (no git credentials) fails to clone it
-# (LOOSE-node-baremetal-no-image-builds). The engine workspace patches the same.
-[patch."https://github.com/LikeDotAudio/APK.plugin.instruments.VISA"]
-apkaudio-known-devices = { path = "../../../INSTRUMENTS/_komand" }
+[patch."https://github.com/LikeDotAudio/APK.plugin.protocol.MQTT"]
+apkaudio-mqtt = { path = "../../../LIBRARY/LIB.MQTT/SRC" }
+[patch."https://github.com/LikeDotAudio/APK.softapp.DataMigration"]
+apkaudio-data-migration = { path = "../../../../POD.THIN/Softapps/MANAGEMENT_AND_UTILITIES/MANAGEMENT.DataMigration" }

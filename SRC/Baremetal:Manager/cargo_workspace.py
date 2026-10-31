@@ -546,10 +546,10 @@ class RustBackendManager:
     def _init_mqtt(self):
         if MQTT_AVAILABLE:
             try:
-                try:
-                    self.mqtt_client = mqtt.Client(client_id=f"RustManager_{self.servername}_{os.getpid()}", callback_api_version=mqtt.CallbackAPIVersion.VERSION1)
-                except AttributeError:
-                    self.mqtt_client = mqtt.Client(client_id=f"RustManager_{self.servername}_{os.getpid()}")
+                # bus_client: the node's one constructor — callback API and the
+                # broker credentials (this client connected anonymously).
+                import bus_client
+                self.mqtt_client = bus_client.new_client(f"RustManager_{self.servername}_{os.getpid()}")
                 
                 self.mqtt_client.connect_async(self.broker, self.port, 60)
                 self.mqtt_client.loop_start()

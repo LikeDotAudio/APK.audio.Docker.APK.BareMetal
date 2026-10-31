@@ -144,6 +144,25 @@ PLUGINS_WORKSPACE = next(
 )
 PROTOCOL_WORKSPACE = PLUGINS_WORKSPACE
 CONTRACTS_DIRECTORY = os.path.join(NODE_ROOT, "contracts")
+# The Python binding, `apkaudio_contracts`. In a checkout `SRC/contracts` is the
+# link to the monorepo's `contracts/`; the image COPYs the package to the same
+# relative place (Dockerfile), so one join answers both.
+CONTRACTS_PYTHON_DIRECTORY = os.path.join(CONTRACTS_DIRECTORY, "python")
+
+
+def contracts_on_path():
+    """Put `apkaudio_contracts` on sys.path. True when it is importable from there.
+
+    The one place the node's Python reaches the contract package; bus_client
+    calls it. Never raises — a missing tree is reported by `where`, and the
+    image's build-time import gate is what makes the container's copy certain.
+    """
+    import sys
+    if not os.path.isdir(os.path.join(CONTRACTS_PYTHON_DIRECTORY, "apkaudio_contracts")):
+        return False
+    if CONTRACTS_PYTHON_DIRECTORY not in sys.path:
+        sys.path.insert(0, CONTRACTS_PYTHON_DIRECTORY)
+    return True
 
 
 def _first_directory(*names):
@@ -227,11 +246,6 @@ PLUGINS_DIRECTORY = _first_directory(
     "APK:plugin", "PLUGINS",
     *([os.path.join(POD_DIRECTORY, "APK:plugin")] if POD_DIRECTORY else []))
 
-# The telemetry probes the supervisor starts as agents. The image stages them
-# as `Monitor Probes/`; the checkout's copy is the Linux desktop probe's own
-# stack, `PLUGINS/PLUGIN.DESKTOP_MONITOR/SRC`.
-PROBES_DIRECTORY = _first_directory(
-    "Monitor Probes", "PLUGINS/PLUGIN.DESKTOP_MONITOR/SRC", "APK:plugin:DESKTOP_MONITOR/SRC", "Monitor")
 ROSTER_PATH = os.environ.get("APK_ROSTER") or os.path.join(NODE_ROOT, "agents.json")
 
 # WHERE THE INTERFACE FRAMES GO, and the one copy of it. `interfaces_report`
@@ -344,7 +358,7 @@ def describe():
         ("contracts", CONTRACTS_DIRECTORY),
         ("instruments", INSTRUMENTS_DIRECTORY),
         ("MQTT database", MQTT_DIRECTORY),
-        ("monitor probes", PROBES_DIRECTORY),
+        ("contracts (python)", CONTRACTS_PYTHON_DIRECTORY),
         ("roster", ROSTER_PATH),
         ("interface frames", INTERFACES_DIRECTORY),
     ]

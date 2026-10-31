@@ -57,11 +57,11 @@ import time
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-try:
-    import paho.mqtt.client as mqtt
-    MQTT_AVAILABLE = True
-except ImportError:  # The supervisor still supervises; it just says nothing.
-    MQTT_AVAILABLE = False
+# paho and the broker credentials come through bus_client, the node's one
+# client adapter (it says MQTT_AVAILABLE False when paho is absent — the
+# supervisor still supervises; it just says nothing).
+import bus_client
+from bus_client import MQTT_AVAILABLE
 
 # The protocol plane. Optional on purpose: supervising the seven agents is this
 # process's job and must not stop because the census cannot be imported. When
@@ -636,7 +636,7 @@ class Supervisor:
 # Where this node SAYS what it found. Not under the protocol root: publishing a
 # verdict of `live` beneath the topics the verdict is drawn from would make the
 # census evidence for itself. `bus_watch.CENSUS_ROOT` holds the one copy.
-CENSUS_ROOT = "APK.audio/System/Census"
+CENSUS_ROOT = bus_client.CENSUS_ROOT
 
 
 class ProtocolPlane:
@@ -741,11 +741,11 @@ class ProtocolPlane:
             #    address to probe (instrument_launcher.HUNTER_FRESH_SECS).
             mgr.on_hunter_message(topic, bool(retained))
             # 1. Presence: APK.audio/Discovery/{proto}/{deviceId} — the join only.
-            if topic.startswith("APK.audio/Discovery/"):
+            if topic.startswith(bus_client.DISCOVERY_ROOT + "/"):
                 return
 
             # 2. Protocol device topics:
-            if topic.startswith("APK.audio/System/Protocols/") and "/Device/" in topic:
+            if topic.startswith(bus_client.PROTOCOL_ROOT + "/") and "/Device/" in topic:
                 parts = topic.split("/")
                 # VISA device object: one retained JSON per device; empty = gone.
                 visa = instrument_launcher.visa_device_object(parts, payload, retained=bool(retained))
@@ -831,7 +831,7 @@ class ProtocolPlane:
             pass
         finally:
             # 3. The join: identity through the link, liveness from presence.
-            if topic.startswith(("APK.audio/Discovery/", "APK.audio/System/Protocols/")):
+            if topic.startswith((bus_client.DISCOVERY_ROOT + "/", bus_client.PROTOCOL_ROOT + "/")):
                 try:
                     mgr.on_join_message(topic, payload, verified=not retained)
                 except Exception:
@@ -1135,16 +1135,14 @@ class StatusRoutes(BaseHTTPRequestHandler):
     # "what it last said about itself" is exactly what an operator asks about a
     # container that has gone quiet. `live` comes off the same grain's
     # `departed` flag that the census uses.
-    # ⚠️ THE CONTRACT IS contracts/{rust,python}, AND IT IS NOT IMPORTED HERE.
-    #    `apkaudio_contracts` is copied into the image but never put on this
-    #    process's sys.path, and an import added to the supervisor that resolves
-    #    on the bench and not in the container takes the NODE down, not just
-    #    this route. So the three parts are spelled once, here, and every use
-    #    below is built from them — the same practice the Rescan publish in
-    #    do_POST already follows. If baremetal_io's leaves move, these move.
-    PLUGIN_ROOT = "APK.audio/System/Protocols/"
-    PLUGIN_API_SUFFIX = "/incoming/api"            # baremetal_io::LEAF_API, retained
-    PLUGIN_API_GET_SUFFIX = "/outgoing/api_get"    # baremetal_io::LEAF_API_GET, NOT retained
+    # THE CONTRACT IS contracts/{rust,python}, REACHED THROUGH bus_client SINCE
+    # THE 2026-10-30 AUDIT. `apkaudio_contracts` was not in the runtime image,
+    # so these parts were spelled here; the image now stages it beside the node
+    # and fails its build if bus_client cannot import it. The leaves come from
+    # the contract's own constants.
+    PLUGIN_ROOT = bus_client.PROTOCOL_ROOT + "/"
+    PLUGIN_API_SUFFIX = "/" + bus_client.topics.DIR_INCOMING + "/" + bus_client.topics.LEAF_API          # retained
+    PLUGIN_API_GET_SUFFIX = "/" + bus_client.topics.DIR_OUTGOING + "/" + bus_client.topics.LEAF_API_GET  # NOT retained
 
     def plugin_documents(self) -> dict:
         """{token: document} for every plugin that has described itself.
@@ -1302,7 +1300,7 @@ class StatusRoutes(BaseHTTPRequestHandler):
             if len(parts) == 2 and parts[1] == "discover":
                 if StatusRoutes.plane and StatusRoutes.plane.watch:
                     StatusRoutes.plane.watch.publish(
-                        "APK.audio/System/Protocols/visa/Device/Rescan", "1", retain=False
+                        bus_client.PROTOCOL_ROOT + "/visa/Device/Rescan", "1", retain=False
                     )
                 return self.reply(202, {"accepted": "discover", "message": "discovery sweep requested"})
             if len(parts) == 3:
@@ -1400,13 +1398,12 @@ def publish_presence(supervisor: Supervisor) -> None:
         return
 
     agent_name = supervisor_agent_name()
-    presence_topic = f"APK.audio/System/Agents/{agent_name}"
-    counters_topic = f"APK.audio/System/Counters/{agent_name}"
+    presence_topic = bus_client.agent_topic(agent_name)
+    counters_topic = bus_client.counters_topic(agent_name)
     connected_at = supervisor.started_at
 
     def beat():
-        client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2) \
-            if hasattr(mqtt, "CallbackAPIVersion") else mqtt.Client()
+        client = bus_client.new_client()
         # `lastBeat` HERE IS THE CONNECT TIME, AND THAT IS THE CONTRACT, NOT A
         # BUG IN THIS FILE. PLAN-1012.01 arrived to delete it -- a Will is
         # composed once at CONNECT and fired arbitrarily later, so an agent

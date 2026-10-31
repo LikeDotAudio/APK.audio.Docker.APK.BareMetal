@@ -426,11 +426,7 @@ pub fn spawn(root: &Path, host: String, port: u16) {
     let subscription = map.subscription();
     let window = map.window();
 
-    let mut options = rumqttc::MqttOptions::new(format!("apkaudio-{AGENT}"), &host, port);
-    options.set_keep_alive(Duration::from_secs(30));
-    if let Some((username, password)) = apkaudio_contracts::broker_auth::credentials() {
-        options.set_credentials(username, password);
-    }
+    let options = crate::bus_client::options(format!("apkaudio-{AGENT}"), &host, port);
 
     let (client, mut connection) = rumqttc::Client::new(options, 64);
     if let Err(e) = client.subscribe(&subscription, rumqttc::QoS::AtMostOnce) {

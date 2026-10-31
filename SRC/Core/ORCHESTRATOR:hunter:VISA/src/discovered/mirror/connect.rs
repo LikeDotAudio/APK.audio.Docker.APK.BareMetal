@@ -20,11 +20,7 @@ impl Mirror {
     /// `Connection::iter()` blocks, and this is called from inside the tokio
     /// runtime.
     pub fn spawn(root: PathBuf, out: PathBuf, host: &str, port: u16) -> Self {
-        let mut opts = rumqttc::MqttOptions::new("apkaudio-discovered-gui", host, port);
-        opts.set_keep_alive(Duration::from_secs(30));
-        if let Some((username, password)) = apkaudio_contracts::broker_auth::credentials() {
-            opts.set_credentials(username, password);
-        }
+        let mut opts = crate::bus_client::options("apkaudio-discovered-gui", host, port);
         // rumqttc defaults to a 10 KB incoming limit, and an oversized packet is
         // not skipped — it kills the connection. A single Discovered table on a
         // busy bench passes 10 KB easily (this bench's dnssd rows are 28 KB), so

@@ -164,7 +164,7 @@ def run_instruments(args) -> int:
 
 def run_discover(args) -> int:
     """Run/trigger device discovery and launch a Docker container in the pod for each discovered instrument."""
-    import paho.mqtt.client as mqtt
+    import bus_client
     import instrument_launcher
 
     mgr = instrument_launcher.get_pod_manager(broker_host=args.host, broker_port=args.port)
@@ -184,7 +184,7 @@ def run_discover(args) -> int:
         payload = msg.payload.decode("utf-8", "replace")
         try:
             joined.ingest(topic, payload)
-            if topic.startswith("APK.audio/System/Protocols/") and "/Device/" in topic:
+            if topic.startswith(bus_client.PROTOCOL_ROOT + "/") and "/Device/" in topic:
                 parts = topic.split("/")
                 # VISA device object — see agent_supervision.py.
                 visa = instrument_launcher.visa_device_object(parts, payload)
@@ -241,17 +241,17 @@ def run_discover(args) -> int:
         except Exception:
             pass
 
-    client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2) if hasattr(mqtt, "CallbackAPIVersion") else mqtt.Client()
+    client = bus_client.new_client()
     client.on_message = on_msg
     try:
         client.connect(args.host, args.port, keepalive=10)
-        client.subscribe("APK.audio/Discovery/#", qos=0)
-        client.subscribe("APK.audio/System/Protocols/+/Device/#", qos=0)
+        client.subscribe(bus_client.DISCOVERY_ROOT + "/#", qos=0)
+        client.subscribe(bus_client.PROTOCOL_ROOT + "/+/Device/#", qos=0)
         client.loop_start()
 
         if getattr(args, "rescan", False):
             print("  Triggering VISA rescan sweep...")
-            client.publish("APK.audio/System/Protocols/visa/Device/Rescan", "1", qos=1)
+            client.publish(bus_client.PROTOCOL_ROOT + "/visa/Device/Rescan", "1", qos=1)
 
         time.sleep(args.observe)
         client.loop_stop()

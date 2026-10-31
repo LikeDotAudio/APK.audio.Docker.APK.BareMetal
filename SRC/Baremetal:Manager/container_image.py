@@ -81,7 +81,8 @@ STAGED_PYTHON = (
     # and `PLUGINS/<name>` under the node named nothing. `node_paths` finds them
     # in a checkout and in the image; an absolute path survives the join below.
     (node_paths.MQTT_DIRECTORY, "/app/BareMetal/Storage:MQTT"),
-    (node_paths.PROBES_DIRECTORY, "/app/BareMetal/Monitor Probes"),
+    (os.path.join(node_paths.CONTRACTS_PYTHON_DIRECTORY, "apkaudio_contracts"),
+     "/app/BareMetal/contracts/python/apkaudio_contracts"),
     ("Manager.py", "/app/BareMetal/Manager.py"),
     ("test_rust.py", "/app/BareMetal/test_rust.py"),
     ("build_container.py", "/app/BareMetal/build_container.py"),

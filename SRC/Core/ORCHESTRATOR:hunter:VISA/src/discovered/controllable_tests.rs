@@ -3,12 +3,19 @@
 //! Tests for the Controllable and All_Discovered pivots in `pivots`, held against `controllable.json`.
 
 use super::*;
-use crate::discovered::fixtures::{fields, inlined_frame, PROTOCOLS_TREE};
+use crate::discovered::fixtures::fields;
+#[cfg(feature = "monorepo-parity")]
+use crate::discovered::fixtures::{inlined_frame, PROTOCOLS_TREE};
+#[cfg(feature = "monorepo-parity")]
 use crate::discovered::topics::CONTROLLABLE_TOPIC;
 
 /// The frame the `Controllable` tab is drawn from. `include_str!` for the same
 /// reason `HUNTERS_FRAME` is: a folder rename becomes a build error here rather
 /// than a panic on somebody's full run.
+///
+/// OPT-IN (`--features monorepo-parity`): the frame is WEB.Frontend-Assets',
+/// and the default build of this repository reads no other repository's files.
+#[cfg(feature = "monorepo-parity")]
 const CONTROLLABLE_FRAME: &str = include_str!(
     "../../../../../../../POD.THIN/WEB.Frontend-Assets/SRC/FrontEnd/Gui_Frames/5_Protocols/65_Controllable/controllable.json"
 );
@@ -28,6 +35,7 @@ const CONTROLLABLE_FRAME: &str = include_str!(
 /// claim of this table is that a listed device has a panel that was actually
 /// generated, and a fixture manifest could satisfy the column contract while
 /// the shipped one lists a family nobody authored.
+#[cfg(feature = "monorepo-parity")]
 #[test]
 fn the_controllable_frame_topic_snapshot_and_pivot_agree_on_every_column() {
     let frame: serde_json::Value =

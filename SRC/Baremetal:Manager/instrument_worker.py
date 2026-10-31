@@ -29,6 +29,39 @@ try:
 except ImportError:
     MQTT_AVAILABLE = False
 
+# THE NODE'S CLIENT ADAPTER AND TOPIC ROOTS WHEN THEY ARE HERE (2026-10-30).
+# This worker runs inside an instrument container, which may carry this file
+# without `node_paths` or `contracts/python`; then it builds the same client by
+# hand, credentials included (APK_MQTT_USERNAME / APK_MQTT_PASSWORD — the
+# `broker_auth` contract), under the contract's root spelled once.
+try:
+    import bus_client
+except Exception:  # noqa: BLE001 — any import failure means "not on the node"
+    bus_client = None
+
+
+def _visa_topic(family: str, model: str, device: str, leaf: str) -> str:
+    if bus_client is not None:
+        return bus_client.visa_device_topic(family, model, device, leaf)
+    return f"APK.audio/System/Protocols/visa/Device/{family}/{model}/{device}/{leaf}"
+
+
+def _presence_topic(device_id: str) -> str:
+    if bus_client is not None:
+        return bus_client.discovery_topic("visa", device_id)
+    return f"APK.audio/Discovery/visa/{device_id}"
+
+
+def _new_client():
+    if bus_client is not None:
+        return bus_client.new_client()
+    client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2) if hasattr(mqtt, "CallbackAPIVersion") else mqtt.Client()
+    user = os.environ.get("APK_MQTT_USERNAME", "")
+    password = os.environ.get("APK_MQTT_PASSWORD", "")
+    if user and password:
+        client.username_pw_set(user, password)
+    return client
+
 try:
     import pyvisa
     PYVISA_AVAILABLE = True
@@ -53,18 +86,18 @@ INSTRUMENT_ID = os.environ.get("APK_INSTRUMENT_ID", "device")
 # duplicate came back. Without it this worker keeps its data topics and simply
 # does not claim presence, which the hunter is already publishing correctly.
 DEVICE_ID = os.environ.get("APK_INSTRUMENT_DEVICE_ID", "").strip()
-PRESENCE_TOPIC = f"APK.audio/Discovery/visa/{DEVICE_ID}" if DEVICE_ID else ""
+PRESENCE_TOPIC = _presence_topic(DEVICE_ID) if DEVICE_ID else ""
 FAMILY = os.environ.get("APK_INSTRUMENT_FAMILY", "Instrument")
 MODEL = os.environ.get("APK_INSTRUMENT_MODEL", "Generic")
 MAKE = os.environ.get("APK_INSTRUMENT_MAKE", "")
 RESOURCE = os.environ.get("APK_INSTRUMENT_RESOURCE", "")
 WRITE_TOPIC = os.environ.get(
     "APK_INSTRUMENT_WRITE_TOPIC",
-    f"APK.audio/System/Protocols/visa/Device/{FAMILY}/{MODEL}/{INSTRUMENT_ID}/Write",
+    _visa_topic(FAMILY, MODEL, INSTRUMENT_ID, "Write"),
 )
 READ_TOPIC = os.environ.get(
     "APK_INSTRUMENT_READ_TOPIC",
-    f"APK.audio/System/Protocols/visa/Device/{FAMILY}/{MODEL}/{INSTRUMENT_ID}/Read",
+    _visa_topic(FAMILY, MODEL, INSTRUMENT_ID, "Read"),
 )
 BROKER_HOST = os.environ.get("MQTT_HOST", "127.0.0.1")
 BROKER_PORT = int(os.environ.get("MQTT_PORT", "1883"))
@@ -220,7 +253,7 @@ class InstrumentWorker:
             logger.error("paho-mqtt not available in container; exiting.")
             return 1
 
-        client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2) if hasattr(mqtt, "CallbackAPIVersion") else mqtt.Client()
+        client = _new_client()
         self.client = client
 
         # Set LWT — the three keys, on the contract topic, so a container that

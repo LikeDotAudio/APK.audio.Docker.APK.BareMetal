@@ -32,7 +32,7 @@
 use std::time::Duration;
 
 use apkaudio_contracts::heartbeat::AgentHeartbeatStatus;
-use rumqttc::{Client, LastWill, MqttOptions, QoS};
+use rumqttc::{Client, LastWill, QoS};
 
 /// How often the pulse repeats.
 ///
@@ -96,11 +96,7 @@ pub fn spawn(host: String, port: u16, disclose_host: bool) {
     // `apkaudio-orchestrator` and disconnects; a broker seeing that id arrive
     // twice would kick the first session off, and the two would take turns
     // reconnecting for as long as both ran.
-    let mut options = MqttOptions::new(format!("apkaudio-{AGENT}-beat"), &host, port);
-    options.set_keep_alive(Duration::from_secs(30));
-    if let Some((username, password)) = apkaudio_contracts::broker_auth::credentials() {
-        options.set_credentials(username, password);
-    }
+    let mut options = crate::bus_client::options(format!("apkaudio-{AGENT}-beat"), &host, port);
     options.set_last_will(LastWill::new(&topic, will_payload, QoS::AtLeastOnce, true));
 
     let (client, mut connection) = Client::new(options, 16);

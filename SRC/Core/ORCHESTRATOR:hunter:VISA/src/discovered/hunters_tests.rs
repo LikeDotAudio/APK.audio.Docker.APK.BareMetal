@@ -3,7 +3,9 @@
 //! Tests for the Hunters pivot in `pivots`, held against `hunters.json` and the tree snapshot.
 
 use super::*;
+#[cfg(feature = "monorepo-parity")]
 use crate::discovered::fixtures::{inlined_frame, PROTOCOLS_TREE};
+#[cfg(feature = "monorepo-parity")]
 use crate::discovered::topics::HUNTERS_TOPIC;
 use crate::discovered::{ingest, State};
 
@@ -16,6 +18,10 @@ use crate::discovered::{ingest, State};
 /// four-parents-up stopped naming the repository and started naming
 /// `APK:BareMetal`. `include_str!` cannot rot that way — the next folder
 /// rename is a build error here rather than a panic on somebody's full run.
+///
+/// OPT-IN (`--features monorepo-parity`): the frame is WEB.Frontend-Assets',
+/// and the default build of this repository reads no other repository's files.
+#[cfg(feature = "monorepo-parity")]
 const HUNTERS_FRAME: &str = include_str!(
     "../../../../../../../POD.THIN/WEB.Frontend-Assets/SRC/FrontEnd/Gui_Frames/5_Protocols/0_Hunters/hunters.json"
 );
@@ -42,6 +48,7 @@ const HUNTERS_FRAME: &str = include_str!(
 /// The column is `finding` rather than `detail`: it answers what the agent
 /// FOUND or why it found nothing, and `detail` is the leaf's name on the bus,
 /// not the question. That is a naming decision this test now pins on all four.
+#[cfg(feature = "monorepo-parity")]
 #[test]
 fn the_hunters_frame_topic_snapshot_and_pivot_agree_on_every_column() {
     let frame: serde_json::Value =

@@ -19,8 +19,9 @@ How the terminal-node container works inside. How to run and watch it is the [te
 | Module | Role |
 |---|---|
 | `agent_supervision.py` | the supervisor and the `:8100` routes (`StatusRoutes`): `/status`, `/agents/<id>/{start,stop,restart}`, `/protocols`, `/plugins…`, `/x-nmos/node/v1.3/…`, `/instruments…` |
-| `node_paths.py` | every path the node resolves: node root (`APK_NODE_ROOT` in the image), the pod and its `PLUGINS/` and `LIBRARY/` stacks (`module_stacks()`), the three Rust workspaces, instruments, the MQTT agent, probes, roster, interface frames |
+| `node_paths.py` | every path the node resolves: node root (`APK_NODE_ROOT` in the image), the pod and its `PLUGINS/` and `LIBRARY/` stacks (`module_stacks()`), the three Rust workspaces, instruments, the MQTT agent, the Python contracts (`contracts_on_path()`), roster, interface frames |
 | `protocol_census.py`, `protocol_pages.py`, `census_ledger.py` | what each protocol module is doing — tree, config, bus and roster joined — rendered as pages and kept in the exchange |
+| `bus_client.py` | the one paho client constructor (callback API + `apkaudio_contracts.broker_auth` credentials) and the bus roots, built from `apkaudio_contracts.families` |
 | `bus_watch.py`, `mqtt_broker_discovery.py` | the standing bus subscription; the one broker candidate list |
 | `nmos_node.py` | the roster as an IS-04 node |
 | `instrument_launcher.py`, `instrument_worker.py`, `discovered.py` | one docker container per discovered instrument (via `/var/run/docker.sock`); a running one whose image the tag (`apk-plugins:local`) has moved off is remade on the next 5 s reconcile once its device is verified — up-stack recreates compose services only |
@@ -31,13 +32,27 @@ How the terminal-node container works inside. How to run and watch it is the [te
 
 | Member | Crate | Role |
 |---|---|---|
-| `ORCHESTRATOR:hunter:VISA` | `apkaudio-orchestrator` | `broker/` (select, choice, module walk), `mqtt.rs` (`publish_protocol_configs`), `discovered/`, `instruments/`, `services/` (bridges, discovered panels, data migration), `api.rs` + `served_trees.rs` (`/api/frames`) |
-| `CORE:engine:RUST` (root package) | `oaRustCore` | the PyO3 cdylib/rlib mounting the protocol libraries for Python (`aes70_ocp1`, `midi_engine`, `osc_socket`, `ptp_clock`, …; only modules some Python imports) and the data-migration importers; the image builds it as a wheel with maturin and installs it for its `python3`, failing the build if the protocol doors do not import |
+| `ORCHESTRATOR:hunter:VISA` | `apkaudio-orchestrator` | `broker/` (select, choice, module walk), `bus_client.rs` (the one rumqttc option builder: id, keep-alive, credentials), `mqtt.rs` (`publish_protocol_configs`), `discovered/`, `instruments/`, `services/` (bridges, discovered panels), `api.rs` + `served_trees.rs` (`/api/frames`; `POST /save` needs `Authorization: Bearer $APK_FRAMES_WRITE_TOKEN` and is locked while it is unset) |
+| `CORE:engine:RUST` (root package) | `oaRustCore` 0.2.0 | the PyO3 cdylib/rlib of the node's own modules (audio math, parsers, the data-migration CSV door); the image builds it as a wheel with maturin and installs it for its `python3`, failing the build if it does not import. It links no protocol plugin since 0.2.0 |
 | `MANAGER:process:BAREMETAL` | `apkaudio-manager` | a Rust re-implementation of parts of `Manager.py`; not what the image runs |
 | `DOCS:verifier:LINKS` | `apkaudio-doclinks` | a documentation link checker |
 | `TEST:orchestrator:SUITE` | `test_orchestrator` | Spectrum/Waveform/Audio/Power test binaries |
 
-`DATABASE:schema:SQL`, `DATABASE:storage:JSON` (`resistors.json`), `Database/` (`bench.json`, the one curated bench roster `roster_path` reads and the merge writes back, and runtime `state.json`, gitignored) and `TEST:runner:PYTHON` sit in `Core/` and are not members. The protocol libraries and plugins are path dependencies from `POD.THICK/LIBRARY/` and `POD.THICK/PLUGINS/`, whose own workspace is `POD.THICK/DISCOVERY.Engine/SRC`.
+`DATABASE:schema:SQL`, `DATABASE:storage:JSON` (`resistors.json`), `Database/` (`bench.json`, the one curated bench roster `roster_path` reads and the merge writes back, and runtime `state.json`, gitignored) and `TEST:runner:PYTHON` sit in `Core/` and are not members. ### Dependencies on other repositories
+
+Core links five crates from other repositories, each named by repository and version and patched back to the checkout by `SRC/Core/Cargo.toml`'s `[patch]` tables — the shape every plugin uses for the SDK, kept by design so a monorepo build never fetches (`.apk.scripts/plugin_standalone.py`):
+
+| Crate | Declared as | Patched to | Used by |
+|---|---|---|---|
+| `apkaudio-contracts` | APK.plugin.SDK `sdk-v0.5` | `SRC/contracts/rust` | every member |
+| `apk-plugin-runner` | APK.plugin.SDK `sdk-v0.5` | `DISCOVERY.Engine/SRC/RUNNER` | orchestrator (presence) |
+| `apkaudio-bench` | APK.lib.BENCH `9b71355` | `LIBRARY/LIB.BENCH/SRC` | orchestrator (panel builder) |
+| `apkaudio-mqtt` | APK.plugin.protocol.MQTT `307c19f` | `LIBRARY/LIB.MQTT/SRC` | orchestrator (`[mqtt]` section via `BrokerConfig::from_ini`, `is_local_host`) |
+| `apkaudio-data-migration` | APK.softapp.DataMigration `6d430db` | `POD.THIN/Softapps/MANAGEMENT_AND_UTILITIES/MANAGEMENT.DataMigration` | `oaRustCore` (CSV door) |
+
+`Cargo.lock` records the patched paths, so a build with an unchanged lock never touches the network (`cargo metadata --offline --locked` resolves). Changing a tag/rev, or anything that makes cargo re-resolve, needs the network once to read the named commit — the same as for every plugin. The dependency on DataMigration runs one way: its manifest depends on nothing of this node's, so the cross-pod cycle the audit found is gone. No plugin crate is linked (the five `python`-feature crates and the AES70 dev-dependency left on 2026-10-30): the node talks to the plugins over the bus.
+
+The default `cargo test` reads no other repository's files. The parity tests that hold WEB.Frontend-Assets' hunters/controllable frames, POD.THIN/OS's `Protocols.json` snapshot and AUDIO.Sampler's `oaEq.js` to this crate compile only with `--features monorepo-parity` (`APK_PARITY=1 SRC/check.sh`). The tests that walk the stacks' `config.ini` files are the orchestrator's own job (it publishes them) and stay on.
 
 ## Data flow
 
@@ -46,6 +61,29 @@ How the terminal-node container works inside. How to run and watch it is the [te
 3. **Panels.** The orchestrator mirrors discovered devices and writes panels into `/app/FrontEnd/Gui_Frames` (volume `apkaudio-baremetal_gui-frames`) and serves them at `/api/frames/*`; the gateway reaches that through `frames.sock`.
 4. **Exchange.** `mqtt_agent.py` / `mqtt_db_manager.py` record the bus into `/var/lib/apkaudio/mqtt_exchange.db` on the `baremetal-state` volume.
 5. **Status.** The supervisor publishes `AgentHeartbeat` retained at `APK.audio/System/Agents/baremetal-<node>` (with a Last Will) and `AgentCounters` at `APK.audio/System/Counters/baremetal-<node>`; `GET /plugins` reads each plugin's retained `incoming/api`.
+
+## What the image bakes in, and why
+
+The build context is the monorepo root because the `[patch]` paths and the config staging resolve at checkout depth (Dockerfile header). Each cross-repo `COPY` is there for one reason:
+
+| COPY | Why | Status |
+|---|---|---|
+| `contracts`, `DISCOVERY.Engine/SRC`, `LIBRARY/LIB.BENCH/SRC`, `MANAGEMENT.DataMigration` + its four `DATATYPE.wireless.*` importer folders | the `[patch]` targets cargo builds | needed by cargo; DataMigration narrowed from the whole `POD.THIN/Softapps` tree (2026-10-30) |
+| every other DISCOVERY.Engine member (`LIB.*`, `DATA.*`, 27 `PLUGIN.*` `SRC/`) | the config staging: the orchestrator publishes each module's `config.ini` retained and answers `/api/config` from the staged copies; `.apk.scripts/check_baremetal_copies.py` holds the list to the engine's members | **kept by design** — the plugin image does not carry the files at their source shape, and a `COPY --from=apk-plugins:local` would make this build fail whenever the engine's had not run first |
+| `AUDIO.komand`, `POD.databus/DATABUS.agent.MQTT` | roster agents of this image (`komand`, `mqtt-exchange`, `mqtt-store`) | **kept by design** — one image per terminal node (PRINCIPLES 1) |
+| `INSTRUMENTS` | the panel template library and komand tree | **kept by design** — house rule: INSTRUMENTS is baked into the images that read it |
+| `contracts/python/apkaudio_contracts` | `bus_client.py`'s credentials and topic roots | new 2026-10-30; the build imports it |
+| `WEB.Frontend-Assets/…/Gui_Frames` | seed of the `gui-frames` volume the orchestrator serves and writes | **kept by design until retired** — see below |
+
+Removed on 2026-10-30: the whole `POD.THIN/Softapps` tree and the `PLUGIN.DESKTOP_MONITOR` / `PLUGIN.SPACENAVIGATOR` probe sources (off the roster, run by nothing).
+
+### Retiring the shared `gui-frames` volume
+
+The orchestrator writes discovered-device panels into `/app/FrontEnd/Gui_Frames` (volume `apkaudio-baremetal_gui-frames`), which the web stack also reads — shared mutable state across repositories. The house rule's replacement is a panel each device presents itself, retained at `Gui/Panels/<device>`. The plan: (1) the orchestrator publishes each discovered panel it writes retained at `Gui/Panels/<device>` as well; (2) the shell reads panels from the bus and the static frames from WEB.Frontend-Assets' own image; (3) `/api/frames/save` and the volume are removed, and with them the `Gui_Frames` COPY. Until then the only write, `POST /api/frames/save`, needs the node's write token (locked by default).
+
+### The firmware
+
+`FIRMWARE/ESP32_Beskar2d2/` shares no build with the node (its own PlatformIO project, never on the bus). It belongs in its own repository registered as a submodule here (nested repos stay submodules); that needs a GitHub repository created by the owner, so it stays in place until then.
 
 ## Files
 

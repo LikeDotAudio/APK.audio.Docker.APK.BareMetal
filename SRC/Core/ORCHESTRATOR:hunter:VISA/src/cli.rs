@@ -20,11 +20,12 @@ pub struct Args {
 
     /// SECURITY: loopback by default.
     ///
-    /// The HTTP server exposes `POST /api/frames/save`, which writes files, and there is
-    /// no authentication in front of it. Binding all interfaces therefore hands
-    /// every host on the network a write primitive. Widening this is a deliberate
-    /// act with a prerequisite: put authentication on the mutating routes first.
-    /// Same opt-in discipline as `broker/mosquitto.conf`.
+    /// The HTTP server exposes `POST /api/frames/save`, which writes files. Since
+    /// the 2026-10-30 audit it needs `Authorization: Bearer $APK_FRAMES_WRITE_TOKEN`
+    /// and is locked while that is unset (`api::write_refusal`), but the reads
+    /// are open and a bearer token on plain HTTP is still a token on the wire.
+    /// Widening this is a deliberate act. Same opt-in discipline as
+    /// `broker/mosquitto.conf`.
     ///
     /// MORE THAN ONE ADDRESS, AND THE SECOND ONE IS NOT THE LAN (PLAN-3314.01).
     /// On the host-networked BareMetal node the web gateway (Caddy, on a docker
@@ -48,7 +49,7 @@ pub struct Args {
         default_value = "127.0.0.1",
         help = "Address(es) or interface name(s) to bind the frontend server to, comma-separated \
                 (default 127.0.0.1, loopback only; env APK_FRAMES_BIND; e.g. 127.0.0.1,docker0). \
-                Use 0.0.0.0 to expose on the network — only with auth in front of /api/frames/save."
+                Use 0.0.0.0 to expose on the network — only behind the gateway's TLS and credential."
     )]
     pub bind: Vec<BindTarget>,
 

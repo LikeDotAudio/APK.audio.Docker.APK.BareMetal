@@ -69,11 +69,8 @@ import os
 import time
 from datetime import datetime, timezone
 
-try:
-    import paho.mqtt.client as mqtt
-    MQTT_AVAILABLE = True
-except ImportError:
-    MQTT_AVAILABLE = False
+import bus_client
+from bus_client import MQTT_AVAILABLE
 
 # Where the crate folders are, in the order they are tried. FOUR ENTRIES AND
 # NOT ONE, because this tree moves: `ComProtocols/` was under `backend/` until
@@ -609,8 +606,7 @@ def read_bus(host: str, port: int, observe: float = OBSERVE_SECONDS, watch=None)
 
     seen = {}
     try:
-        client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2) \
-            if hasattr(mqtt, "CallbackAPIVersion") else mqtt.Client()
+        client = bus_client.new_client()
     except Exception as failure:                      # noqa: BLE001
         document["error"] = "mqtt client: %s" % failure
         return document, {}

@@ -32,6 +32,7 @@ import urllib.parse
 from datetime import datetime, timezone
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
+import bus_client
 from discovered import PROTOCOLS_ROOT, Discovered
 
 # A bench family's FOLDER is `INSTRUMENT.<Family>`; its NAME — the type, the
@@ -509,13 +510,47 @@ HUNTER_TICK_SECS = 15.0
 HUNTER_FRESH_SECS = 4 * HUNTER_TICK_SECS
 ABSENT_STATUSES = frozenset({"offline", "unreachable", "gone", "dead"})
 # Serial numbers that identify nothing: the 34401A answers *IDN? with "0".
-NON_SERIALS = frozenset({"", "0", "none", "n/a", "na", "null", "unknown", "-"})
+# THE ONE RULE, NOT A LIST OF ITS OWN (2026-10-30, LIB.BENCH IMPROVEMENTS #1):
+# `apkaudio_contracts.identity.is_placeholder_serial` — all zeros (any length,
+# empty included) or none / n/a / na / unknown, case-insensitive. This file kept
+# its own NON_SERIALS that also called `null` and `-` placeholders and missed
+# `00`; the vectors in PODS/POD.THICK/LIBRARY/LIB.BENCH/SRC/vectors/
+# usable_serial.json now hold both (test/check-usable-serial.py). Widen the root
+# contract first, never this copy. The fallback is the same rule, for a process
+# that cannot see contracts/python.
+def _load_placeholder_rule():
+    if _contracts_on_path():
+        try:
+            from apkaudio_contracts.identity import is_placeholder_serial
+            return is_placeholder_serial
+        except ImportError:
+            pass
+
+    def vendored_rule(serial: str) -> bool:
+        t = serial.strip()
+        return all(c == "0" for c in t) or t.lower() in ("none", "n/a", "na", "unknown")
+    return vendored_rule
+
+
+def _contracts_on_path() -> bool:
+    try:
+        import node_paths
+        return node_paths.contracts_on_path()
+    except Exception:  # noqa: BLE001 — a worker container has no node_paths
+        return False
+
+
+is_placeholder_serial = _load_placeholder_rule()
 
 
 def usable_serial(serial: Any) -> str:
-    """The serial as an identity (upper-cased), or "" when it identifies nothing."""
+    """The serial as an identity (upper-cased), or "" when it identifies nothing.
+
+    Upper-cased because every caller here compares identities across sources
+    that disagree on case; the contract rule itself preserves case.
+    """
     text = _text(serial)
-    return "" if text.lower() in NON_SERIALS else text.upper()
+    return "" if is_placeholder_serial(text) else text.upper()
 
 
 def arp_mac(ip: str, arp_path: str = PROC_NET_ARP) -> Optional[str]:
@@ -1543,10 +1578,10 @@ class InstrumentPodManager:
             topic_model = model or TOPIC_MODEL_FALLBACK
             raw_dev = info.get("raw_dev") or (orig_raw_id if orig_raw_id.lower().startswith("dev") else target_id)
             write_topic = info.get("write_topic") or (
-                f"APK.audio/System/Protocols/visa/Device/{topic_family}/{topic_model}/{raw_dev}/Write"
+                bus_client.visa_device_topic(topic_family, topic_model, raw_dev, "Write")
             )
             read_topic = info.get("read_topic") or (
-                f"APK.audio/System/Protocols/visa/Device/{topic_family}/{topic_model}/{raw_dev}/Read"
+                bus_client.visa_device_topic(topic_family, topic_model, raw_dev, "Read")
             )
 
             inst = self.instruments.get(target_id)

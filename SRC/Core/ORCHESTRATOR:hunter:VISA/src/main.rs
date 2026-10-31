@@ -29,6 +29,7 @@
 mod api;
 mod beat;
 mod broker;
+mod bus_client;
 mod cli;
 mod discovered;
 mod instruments;
@@ -549,8 +550,9 @@ use axum::response::Redirect;
 
     // Run on the frontend port, since orchestrator replaces the python server.
     // SECURITY: binds loopback unless --bind is given explicitly. This server
-    // exposes POST /api/frames/save (a file write) with no authentication, so exposing
-    // it on the network is an opt-in decision, not the default. See cli.rs.
+    // exposes POST /api/frames/save (a file write, token-checked since the
+    // 2026-10-30 audit — api::WRITE_TOKEN_ENV), so exposing it on the network is
+    // an opt-in decision, not the default. See cli.rs.
     let binds = cli::resolve_binds(&args.bind, &cli::host_interfaces());
     let listeners = bind_listeners(&binds, args.port).await;
     // A PORT WE CANNOT HAVE IS A FAILURE, AND EXITS AS ONE. This returned from

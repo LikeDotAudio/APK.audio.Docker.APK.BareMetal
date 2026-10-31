@@ -72,7 +72,7 @@ APK_AGENT_KOMAND=off docker compose ... up -d
 
 The cost is that `ports:` becomes meaningless and confinement moves to what each process binds:
 
-- the orchestrator binds `APK_FRAMES_BIND` (loopback plus the `docker0` gateway) on `APK_FRAMES_PORT` 8090 — its HTTP surface includes `POST /api/frames/save`, which writes files with no authentication of its own;
+- the orchestrator binds `APK_FRAMES_BIND` (loopback plus the `docker0` gateway) on `APK_FRAMES_PORT` 8090 — its HTTP surface includes `POST /api/frames/save`, which writes files and needs `Authorization: Bearer $APK_FRAMES_WRITE_TOKEN` (every save answers 401 while that is unset);
 - the supervisor's status server binds `127.0.0.1:8100` — it can stop this node's agents;
 - the broker overlay mounts `POD.databus/DATABUS.Broker.MQTT/SRC/mosquitto.conf`, read-only.
 
@@ -122,4 +122,4 @@ Three things it deliberately is not:
 ## Known gaps
 
 - **The supervisor reports one heartbeat, not one per agent.** Per-agent state on the bus wants a target under `System/BareMetal/`, which is a contracts change. Until then the per-agent detail is `/status` and `docker logs`.
-- **The build context is the repository root.** Every COPY spans several pods (`POD.THICK`, `POD.THIN/Softapps`, `POD.databus`, `contracts`), so it cannot be narrowed to one subtree; `python3 SRC/build_container.py preflight` lists each source.
+- **The build context is the repository root.** The COPYs span several pods (`POD.THICK`, `POD.THIN/Softapps/…DataMigration` and its four importers, `POD.databus`, `contracts`), so it cannot be narrowed to one subtree; why each is there is ARCHITECTURE.md "What the image bakes in", and `python3 SRC/build_container.py preflight` lists each source.

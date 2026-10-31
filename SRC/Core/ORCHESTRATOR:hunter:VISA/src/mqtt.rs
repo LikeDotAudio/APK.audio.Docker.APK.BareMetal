@@ -3,7 +3,7 @@
 use std::path::Path;
 use std::time::Duration;
 use ini::Ini;
-use rumqttc::{Client, MqttOptions, QoS};
+use rumqttc::{Client, QoS};
 use serde_json::json;
 
 /// The modules whose container runs on `apk-plugin-runner` and so publishes its
@@ -92,11 +92,7 @@ pub fn publish_protocol_configs(
 
     let (host, port) = (broker.host().to_string(), broker.port());
 
-    let mut mqttoptions = MqttOptions::new("apkaudio-orchestrator", &host, port);
-    mqttoptions.set_keep_alive(Duration::from_secs(30));
-    if let Some((username, password)) = apkaudio_contracts::broker_auth::credentials() {
-        mqttoptions.set_credentials(username, password);
-    }
+    let mqttoptions = crate::bus_client::options("apkaudio-orchestrator", &host, port);
     
     // Capacity must hold every queued publish: config/status per protocol
     // crate. rumqttc only puts packets on the wire while the
@@ -192,16 +188,7 @@ pub fn publish_protocol_configs(
             "source": "backend"
         });
 
-        // Phase 0 item 4: stub crates must not claim health the system does not
-        // have (contracts H1 'stub' status).
-        // dnssd left the list 2026-07-18: real mdns-sd browse agent.
-        // sap left it the same day: real multicast SAP/SDP listener.
-        const STUB_PROTOCOLS: [&str; 4] = ["nmos", "rest", "mdns", "websocket"];
-        let status = if STUB_PROTOCOLS.contains(&token.to_lowercase().as_str()) {
-            "stub"
-        } else {
-            "online"
-        };
+        let status = module_status(&conf, token);
         let _ = client.publish(format!("{}/config", topic), QoS::AtLeastOnce, true, payload.to_string());
         let _ = client.publish(format!("{}/status", topic), QoS::AtLeastOnce, true, status);
         if let Some(machine) = host_name.as_deref().filter(|_| disclose_host) {
@@ -235,6 +222,30 @@ pub fn publish_protocol_configs(
     }
 }
 
+/// The retained `/status` word this node publishes for a module it has no
+/// process for.
+///
+/// `disabled` when the module's own section says `enabled = false` — LIB.SNMP
+/// and LIB.SMPTE2138 ship that, because nothing runs them, and this said
+/// `online` for both (LIB.SNMP IMPROVEMENTS #4, LIB.SMPTE2138 #3); the census
+/// already has a `disabled` verdict for it. `stub` for a crate that must not
+/// claim health the system does not have (contracts H1; dnssd and sap left the
+/// list 2026-07-18 with real agents). `online` otherwise.
+pub(crate) fn module_status(conf: &Ini, token: &str) -> &'static str {
+    const STUB_PROTOCOLS: [&str; 4] = ["nmos", "rest", "mdns", "websocket"];
+    let disabled = conf
+        .section(Some(token))
+        .and_then(|section| section.get("enabled"))
+        .is_some_and(|value| matches!(value.trim().to_ascii_lowercase().as_str(), "false" | "no" | "off" | "0"));
+    if disabled {
+        "disabled"
+    } else if STUB_PROTOCOLS.contains(&token.to_lowercase().as_str()) {
+        "stub"
+    } else {
+        "online"
+    }
+}
+
 /// The name a module publishes under, and the topic it hangs from — or `None`
 /// when this node must publish nothing about the folder at all.
 ///
@@ -265,8 +276,13 @@ fn module_topic<'a>(configuration: &'a Ini, proto: &str) -> Option<(&'a str, Str
     let topic = configuration
         .section(Some(token))
         .and_then(|section| section.get("topic"))
-        .map(str::to_string)
-        .unwrap_or_else(|| format!("APK.audio/System/Protocols/{token}"));
+        .map(str::to_string);
+    // The contract's builder, not a literal: a section name that is not a
+    // legal topic segment cannot address a module, so it publishes nothing.
+    let topic = match topic {
+        Some(topic) => topic,
+        None => apkaudio_contracts::topics::protocols(token, &[]).ok()?,
+    };
     Some((token, topic))
 }
 
@@ -304,33 +320,9 @@ fn machine_name() -> Option<String> {
 /// resolve elsewhere tomorrow. Anything not obviously ours is treated as
 /// public, which is the safe direction to be wrong in.
 pub fn broker_is_local(host: &str) -> bool {
-    let host = host.trim().trim_start_matches('[').trim_end_matches(']');
-
-    if host.eq_ignore_ascii_case("localhost")
-        || host.eq_ignore_ascii_case("broker")
-        || host.eq_ignore_ascii_case("localhost.localdomain")
-        || host.ends_with(".local")
-        || host.ends_with(".localhost")
-    {
-        return true;
-    }
-
-    match host.parse::<std::net::IpAddr>() {
-        Ok(std::net::IpAddr::V4(v4)) => {
-            // RFC1918, loopback, and link-local. `is_private` covers 10/8,
-            // 172.16/12 and 192.168/16; the other two are their own predicates.
-            v4.is_loopback() || v4.is_private() || v4.is_link_local()
-        }
-        Ok(std::net::IpAddr::V6(v6)) => {
-            // ::1, fe80::/10 and fc00::/7. The unique-local test is written out
-            // because `is_unique_local` is still unstable on stable Rust.
-            v6.is_loopback()
-                || (v6.segments()[0] & 0xffc0) == 0xfe80
-                || (v6.segments()[0] & 0xfe00) == 0xfc00
-        }
-        // Not an address at all — a hostname we cannot vouch for.
-        Err(_) => false,
-    }
+    // THE ONE RULE IS LIB.MQTT'S (LIB.MQTT IMPROVEMENTS #3) — identical to the
+    // body that stood here, now shared with every plugin that reads [mqtt].
+    apkaudio_mqtt::is_local_host(host)
 }
 
 #[cfg(test)]
@@ -435,72 +427,27 @@ mod tests {
         assert!(published >= 18, "only {published} modules would be published");
     }
 
-    /// THE RETAINED CONFIG AND THE LIVE DATA MUST NAME ONE ADDRESS.
-    ///
-    /// `publish_protocol_configs` puts `Audio:AES70`'s topic on the bus retained
-    /// as where that agent is; `bridges.rs` publishes every OCP.1 event under a
-    /// prefix of its own. Those were two strings —
-    /// `APK.audio/System/Protocols/aes70` retained and
-    /// `APK.audio/Protocol/AES70/` live — a family of one that no subscriber and
-    /// no contract declared, and it went unnoticed because until PLAN-662.01 the
-    /// parser could not read a conformant frame, so the loop published nothing.
-    /// Both sides now read the crate's own `config.ini`; this is what says they
-    /// still do. PLAN-796.01.
     #[test]
-    fn the_aes70_bridge_publishes_where_the_retained_config_says_it_does() {
-        let root = crate::repository_root();
-        let folder = crate::broker::module_dirs(&root)
-            .into_iter()
-            .find(|path| crate::broker::module_name(path) == Some("PLUGIN.AES70"))
-            .expect("PLUGIN.AES70 is not among the module crates");
-        let configuration = Ini::load_from_file(folder.join("config.ini")).unwrap();
-        let (_token, retained) = module_topic(&configuration, "AES70")
-            .expect("PLUGIN.AES70/SRC/config.ini declares no section this folder names");
-
-        // What `bridges.rs` prefixes every event with. Compiled in from the same
-        // file, so a change to it moves both or neither.
-        assert_eq!(
-            apkaudio_aes70::configured_topic(),
-            retained,
-            "the AES70 bridge publishes under a prefix the retained config does not name"
-        );
-        assert!(
-            !retained.ends_with('/'),
-            "the prefix carries its own separator, so `{retained}/<address>` would double it"
-        );
-
-        // AND THE BRIDGE STILL ASKS. The equality above holds by construction
-        // once both sides read one file — which is the fix — so on its own it
-        // would go on passing the day somebody types a prefix back into the
-        // publish. This half is what notices: it reads the shipped source, the
-        // way the repository's other parity tests do, and it fails NAMING what
-        // it looked for rather than skipping.
-        //
-        // THE BRIDGE IS `apk-aes70` SINCE PLAN-3316.01 — the pump left
-        // services/bridges.rs for the crate's own binary — so that is the file
-        // read. Found beside this crate's manifest, not under the repo root.
-        let bridges = std::fs::read_to_string(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../../../../PLUGINS/PLUGIN.AES70/SRC/src/bin/apk-aes70.rs"
-        ))
-        .expect("PODS/POD.THICK/PLUGINS/PLUGIN.AES70/SRC/src/bin/apk-aes70.rs is not where this test looked for it");
-        assert!(
-            bridges.contains("apkaudio_aes70::configured_topic()"),
-            "apk-aes70 no longer takes the AES70 prefix from the crate's config.ini"
-        );
-        // The CONSTRUCTION, not the prose: this file's own comments explain the
-        // family of one by naming it, and a check that forbade the characters
-        // anywhere would forbid explaining what was fixed.
-        //
-        // AND AES70 SPECIFICALLY, not `APK.audio/Protocol/` at large. The OSC
-        // bridge in that same file formats `APK.audio/Protocol/GuiOsc/`, which
-        // is the same shape of undeclared family and is NOT this plan's to
-        // change — a check that failed on it would be this test grading another
-        // agent's decision. PLAN-796.01 names it and leaves it.
-        assert!(
-            !bridges.contains("format!(\"APK.audio/Protocol/AES70"),
-            "a literal `APK.audio/Protocol/AES70` prefix is being formatted in bridges.rs again — \
-             that is the family of one PLAN-796.01 removed"
-        );
+    fn a_module_its_own_config_turns_off_is_published_disabled_not_online() {
+        let off = Ini::load_from_str("[snmp]\nenabled = false\n").unwrap();
+        assert_eq!(module_status(&off, "snmp"), "disabled");
+        let on = Ini::load_from_str("[snmp]\nenabled = true\n").unwrap();
+        assert_eq!(module_status(&on, "snmp"), "online");
+        let silent = Ini::load_from_str("[ptp]\ninterface = eth0\n").unwrap();
+        assert_eq!(module_status(&silent, "ptp"), "online");
+        let stub = Ini::load_from_str("[nmos]\n").unwrap();
+        assert_eq!(module_status(&stub, "nmos"), "stub");
+        // `disabled` wins over `stub`: a stub that is also off is off.
+        let both = Ini::load_from_str("[mdns]\nenabled = false\n").unwrap();
+        assert_eq!(module_status(&both, "mdns"), "disabled");
     }
+
+    // THE AES70 BRIDGE'S HALF OF "THE RETAINED CONFIG AND THE LIVE DATA NAME
+    // ONE ADDRESS" (PLAN-796.01) LEFT THIS CRATE (2026-10-30 audit). It linked
+    // PLUGIN.AES70 as a dev-dependency and read `src/bin/apk-aes70.rs` off the
+    // disk — this repository's test build reading another repository's source.
+    // This node's half is the test above: every module it publishes is
+    // addressed `APK.audio/System/Protocols/<section>` by a section its own
+    // config.ini declares. That `apk-aes70` publishes under the same
+    // `configured_topic()` is PLUGIN.AES70's to assert, in its own tests.
 }

@@ -40,8 +40,11 @@ import json
 from datetime import datetime
 from typing import Dict, List, Optional
 
-DISCOVERY_ROOT = "APK.audio/Discovery/"
-PROTOCOLS_ROOT = "APK.audio/System/Protocols/"
+import bus_client
+
+# From apkaudio_contracts, through bus_client (the node's one copy).
+DISCOVERY_ROOT = bus_client.DISCOVERY_ROOT + "/"
+PROTOCOLS_ROOT = bus_client.PROTOCOL_ROOT + "/"
 LINK_LEAF = "presence_topic"
 
 # Which wire leaves say which field, most specific first; the first one present wins.
