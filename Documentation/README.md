@@ -11,7 +11,7 @@ The documentation for `NODE.BareMetal`, in the same lanes as the APK.audio monor
 | [🔍Audits](%F0%9F%94%8DAudits/INDEX.md) | 1 | Findings against the built thing; known issues, measured. |
 | [🛣Roadmap](%F0%9F%9B%A3Roadmap/INDEX.md) | 1 | Plans are not kept here: every plan is a card in the APK.audio monorepo's `Documentation/🛣Roadmap/roadmap.htm`. |
 | [💡Notes and Ideas](%F0%9F%92%A1Notes%20and%20Ideas/INDEX.md) | 0 | Loose notes and ideas not yet filed. |
-| [🤝Standards and Protocols](%F0%9F%A4%9DStandards%20and%20Protocols/INDEX.md) | 1 | The external specifications this code conforms to. |
+| [🤝Standards and Protocols](%F0%9F%A4%9DStandards%20and%20Protocols/INDEX.md) | 0 | The external specifications this code conforms to. |
 
 **Books and pages of its own**
 
