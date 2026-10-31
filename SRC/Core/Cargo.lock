@@ -162,7 +162,7 @@ dependencies = [
 
 [[package]]
 name = "apkaudio-contracts"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "regress",
  "serde",
@@ -201,7 +201,7 @@ dependencies = [
 
 [[package]]
 name = "apkaudio-mqtt"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "apkaudio-contracts",
  "serde_json",
@@ -245,7 +245,7 @@ dependencies = [
 
 [[package]]
 name = "apkaudio-wireless-ias"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "apkaudio-wireless-kernel",
  "scraper",
@@ -254,11 +254,11 @@ dependencies = [
 
 [[package]]
 name = "apkaudio-wireless-kernel"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "apkaudio-wireless-soundbase"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "apkaudio-wireless-kernel",
  "csv",
@@ -267,7 +267,7 @@ dependencies = [
 
 [[package]]
 name = "apkaudio-wireless-wwb"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "apkaudio-wireless-kernel",
  "serde",

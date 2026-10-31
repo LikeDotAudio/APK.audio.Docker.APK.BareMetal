@@ -31,7 +31,7 @@ path = "CORE.engine.RUST/lib.rs"
 # at the checkout so a monorepo build never fetches — the same two-part shape
 # every plugin crate uses for the SDK. Bumping a dependency is editing its tag
 # here, in one commit, rather than whatever the sibling's HEAD is today.
-apkaudio-contracts = { git = "https://github.com/LikeDotAudio/APK.plugin.SDK", tag = "sdk-v0.7" }
+apkaudio-contracts = { git = "https://github.com/LikeDotAudio/APK.plugin.SDK", tag = "sdk-v0.9" }
 # The importers are a softapp and live under Softapps/ (PLAN-603.01), in their
 # own repository. lib.rs re-exports this crate as `data_migration`;
 # CORE.engine.RUST/PARSER/csv_parser.rs reads the CSV importer through it. The
