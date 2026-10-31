@@ -77,5 +77,72 @@ class Wire(unittest.TestCase):
         self.assertIsInstance(mgr.docker, docktor_client.DockTorBusClient)
 
 
+DOCKTOR_SRC = os.path.normpath(os.path.join(
+    HERE, "..", "..", "..", "..", "POD.manager", "MANAGER.Docktor", "SRC"))
+
+
+def _docktor_validator():
+    """MANAGER.Docktor's own `instrument_problems`, or None outside the monorepo."""
+    if not os.path.isfile(os.path.join(DOCKTOR_SRC, "manager", "docker_bus.py")):
+        return None
+    sys.path.insert(0, DOCKTOR_SRC)
+    try:
+        from manager.docker_bus import instrument_problems
+        return instrument_problems
+    except Exception:  # noqa: BLE001 — its package failed to import here
+        return None
+    finally:
+        sys.path.remove(DOCKTOR_SRC)
+
+
+class CreateDocumentPassesDockTor(unittest.TestCase):
+    """The live-bench refusal (2026-10-30): `labels not allowed:
+    ['com.docker.compose.project', …]`. The launcher's real label set — its own
+    keys plus the image's compose labels it blanks — must reach DockTor as a
+    document DockTor's validator admits."""
+
+    def _body(self, roots):
+        c = Recorder([(201, "{}")])
+        labels = {"com.docker.compose.project": "", "com.docker.compose.service": "",
+                  "com.docker.compose.version": "", "apk.audio.protected": "true",
+                  "apk.audio.role": "instrument", "apk.audio.pod": "POD.THICK",
+                  "apk.audio.family": "DMM", "apk.audio.model": "34401A"}
+        mounts = [{"Type": "bind", "Source": roots[0], "Target": "/instruments", "ReadOnly": False},
+                  {"Type": "bind", "Source": roots[0], "Target": "/APK:PODS/POD:APK_THICK/APK:INSTRUMENTS",
+                   "ReadOnly": False, "Consistency": "default"},
+                  {"Type": "bind", "Source": roots[1], "Target": "/plugins", "ReadOnly": False}]
+        self.assertEqual(c.create_container("apk-dmm-34401a-my1", "apk-plugins:local",
+                                            env={"MQTT_PORT": 1883}, labels=labels,
+                                            network_mode="host", command=["sh", "-c", "true"],
+                                            mounts=mounts), "apk-dmm-34401a-my1")
+        return c.calls[0][2]
+
+    def test_no_refused_label_and_only_admitted_keys_leave(self):
+        body = self._body(["/repo/PODS/POD.THICK/INSTRUMENTS", "/repo/PODS/POD.THICK/PLUGINS"])
+        self.assertEqual(set(body) - docktor_client.CREATE_KEYS, set())
+        self.assertFalse([k for k in body["Labels"] if k.startswith(docktor_client.FORBIDDEN_LABEL_PREFIXES)])
+        self.assertTrue(all(isinstance(v, str) for v in body["Labels"].values()))
+        self.assertEqual(body["Labels"]["apk.audio.role"], "instrument")
+        self.assertTrue(all(set(m) <= {"Type", "Source", "Target", "ReadOnly"}
+                            for m in body["HostConfig"]["Mounts"]))
+
+    def test_docktors_own_validator_admits_the_document(self):
+        problems = _docktor_validator()
+        if problems is None:
+            self.skipTest("MANAGER.Docktor not beside this node")
+        roots = ["/repo/PODS/POD.THICK/INSTRUMENTS", "/repo/PODS/POD.THICK/PLUGINS"]
+        saved = {k: os.environ.get(k) for k in ("APK_INSTRUMENT_BIND_ROOTS", "APK_INSTRUMENT_IMAGE")}
+        os.environ["APK_INSTRUMENT_BIND_ROOTS"] = ";".join(roots)
+        os.environ.pop("APK_INSTRUMENT_IMAGE", None)
+        try:
+            self.assertEqual(problems("apk-dmm-34401a-my1", self._body(roots)), [])
+        finally:
+            for k, v in saved.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

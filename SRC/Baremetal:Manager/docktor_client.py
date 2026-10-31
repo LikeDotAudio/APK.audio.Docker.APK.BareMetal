@@ -66,6 +66,15 @@ CREDENTIAL_PREFIX = "APK_LAUNCHER_MQTT"
 REPLY_WAIT = 8.0       # seconds one call waits for DockTor (a create + start)
 BACKOFF = 20.0         # after an unanswered call, fail fast for this long
 INSTRUMENT_LABEL = "apk.audio.role=instrument"
+# Label keys DockTor's checked create refuses outright (MANAGER.Docktor
+# docker_bus._FORBIDDEN_LABEL_PREFIXES): compose's own — an instrument carrying
+# them would pass for a stack container — and the protected marker. The
+# launcher BLANKS the image's compose labels for the socket path
+# (instrument_launcher.compose_labels_blanked); over the bus the key itself is
+# refused, so it is dropped here, and keeping the image's compose labels off the
+# container is DockTor's to do server-side.
+FORBIDDEN_LABEL_PREFIXES = ("com.docker.compose.", "apk.audio.protected")
+CREATE_KEYS = {"Image", "Env", "Labels", "Cmd", "HostConfig"}
 
 
 def launcher_credentials() -> Optional[Tuple[str, str]]:
@@ -95,6 +104,20 @@ def _json(text: str) -> Any:
         return json.loads(text) if text else {}
     except ValueError:
         return {"raw": text}
+
+
+def create_labels(labels: Optional[Dict[str, Any]]) -> Dict[str, str]:
+    """The labels DockTor's checked create admits: strings only, and none of
+    the refused prefixes (it answers 403 `labels not allowed` otherwise)."""
+    return {str(k): "" if v is None else str(v)
+            for k, v in (labels or {}).items()
+            if not str(k).startswith(FORBIDDEN_LABEL_PREFIXES)}
+
+
+def create_mounts(mounts: Optional[List[Dict[str, Any]]]) -> List[Dict[str, Any]]:
+    """Mount entries with only the keys DockTor admits (Type, Source, Target, ReadOnly)."""
+    keep = ("Type", "Source", "Target", "ReadOnly")
+    return [{k: m[k] for k in keep if k in m} for m in (mounts or [])]
 
 
 class DockTorBusClient:
@@ -222,10 +245,10 @@ class DockTorBusClient:
         if binds:
             host_config["Binds"] = binds
         if mounts:
-            host_config["Mounts"] = mounts
+            host_config["Mounts"] = create_mounts(mounts)
         body: Dict[str, Any] = {"Image": image,
                                 "Env": [f"{k}={v}" for k, v in (env or {}).items()],
-                                "Labels": labels or {}, "HostConfig": host_config}
+                                "Labels": create_labels(labels), "HostConfig": host_config}
         if command:
             body["Cmd"] = command
         answer = self.request("POST", f"/apk/instrument/{name}", body)
