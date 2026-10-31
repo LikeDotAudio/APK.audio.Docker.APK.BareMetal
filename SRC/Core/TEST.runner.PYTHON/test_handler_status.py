@@ -16,7 +16,7 @@
 # machine that has never run maturin, which is what makes them cheap enough to
 # gate. The importers already degrade to STATUS == "unavailable" there.
 #
-# Runs from anywhere: `PYTHONPATH=$PWD python3 -m pytest -q TEST:runner:PYTHON`
+# Runs from anywhere: `PYTHONPATH=$PWD python3 -m pytest -q TEST.runner.PYTHON`
 # from NODE.BareMetal/SRC/Core (by hand -- the root `check.sh corepy` lane that
 # ran it is retired), and `pytest` from this folder works too because
 # the test puts Core (its parent) on sys.path itself before importing
@@ -55,9 +55,9 @@ def load_entry(rel_path):
     spec.loader.exec_module(mod)
     return mod
 
-html_entry = load_entry("DATATYPE.wireless.IAS/IMPORT:file:HTML/Entry.py")
-pdf_entry = load_entry("DATATYPE.wireless.PDF/IMPORT:file:PDF/Entry.py")
-show_entry = load_entry("DATATYPE.wireless.SHUREwirelessWorkbench/IMPORT:file:SHOW/Entry.py")
+html_entry = load_entry("DATATYPE.wireless.IAS/IMPORT.file.HTML/Entry.py")
+pdf_entry = load_entry("DATATYPE.wireless.PDF/IMPORT.file.PDF/Entry.py")
+show_entry = load_entry("DATATYPE.wireless.SHUREwirelessWorkbench/IMPORT.file.SHOW/Entry.py")
 
 IMPORTERS = {
     "DATATYPE.wireless.IAS": html_entry,

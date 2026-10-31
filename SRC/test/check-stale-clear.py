@@ -31,10 +31,10 @@ import tempfile
 import threading
 from pathlib import Path
 
-# `rust.py` became `Baremetal:Manager/cargo_workspace.py` on 2026-09-04. The
+# `rust.py` became `Baremetal.Manager/cargo_workspace.py` on 2026-09-04. The
 # pair this file owns -- `_scan_for_binary()` and `clear_stale()` -- moved with
 # it unchanged; only the module's address changed.
-BM = Path(__file__).resolve().parent.parent / "Baremetal:Manager"
+BM = Path(__file__).resolve().parent.parent / "Baremetal.Manager"
 spec = importlib.util.spec_from_file_location("apk_rust_py", BM / "cargo_workspace.py")
 rust = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(rust)

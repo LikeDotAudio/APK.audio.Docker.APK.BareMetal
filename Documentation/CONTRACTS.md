@@ -26,7 +26,7 @@ APK.audio/System/BareMetal/{target}/{path}/outgoing/{leaf}
 
 A leaf in the wrong direction is refused by `baremetal_io::retains`.
 
-The node's supervisor publishes outside this mailbox: a retained `AgentHeartbeat` at `APK.audio/System/Agents/baremetal-<node>` (with a Last Will) and a non-retained `AgentCounters` at `APK.audio/System/Counters/baremetal-<node>` (`SRC/Baremetal:Manager/agent_supervision.py`).
+The node's supervisor publishes outside this mailbox: a retained `AgentHeartbeat` at `APK.audio/System/Agents/baremetal-<node>` (with a Last Will) and a non-retained `AgentCounters` at `APK.audio/System/Counters/baremetal-<node>` (`SRC/Baremetal.Manager/agent_supervision.py`).
 
 ---
 
@@ -34,7 +34,7 @@ The node's supervisor publishes outside this mailbox: a retained `AgentHeartbeat
 
 - **Rust** — crate `apkaudio-contracts`, `contracts/rust`. Every Core crate names it as `{ git = "https://github.com/LikeDotAudio/APK.plugin.SDK", tag = "sdk-v0.5" }` and `SRC/Core/Cargo.toml`'s `[patch]` points that back at the checkout, as the plugins do
 - **TypeScript** — package `@apkaudio/contracts`, `contracts/`
-- **Python** — `apkaudio_contracts`, `contracts/python`, staged in the image at `/app/BareMetal/contracts/python`; the node's Python reaches it only through `SRC/Baremetal:Manager/bus_client.py` (topic roots from `families`, credentials from `broker_auth`)
+- **Python** — `apkaudio_contracts`, `contracts/python`, staged in the image at `/app/BareMetal/contracts/python`; the node's Python reaches it only through `SRC/Baremetal.Manager/bus_client.py` (topic roots from `families`, credentials from `broker_auth`)
 
 ## Versions and deprecations
 

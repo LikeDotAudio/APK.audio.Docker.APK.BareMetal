@@ -16,7 +16,7 @@
 # has never run maturin, which is what makes it cheap enough to gate.
 #
 # Run from `NODE.BareMetal/SRC/Core` with that directory on PYTHONPATH:
-# `PYTHONPATH=$PWD python3 -m pytest -q TEST:runner:PYTHON`. Nothing runs it for
+# `PYTHONPATH=$PWD python3 -m pytest -q TEST.runner.PYTHON`. Nothing runs it for
 # you since the root `check.sh corepy` lane retired; run it by hand.
 
 import re
@@ -25,7 +25,7 @@ import unittest
 from pathlib import Path
 
 REPOSITORY = Path(__file__).resolve().parents[5]
-LIBRARY_ROOT = Path(__file__).resolve().parents[1] / "CORE:engine:RUST" / "lib.rs"
+LIBRARY_ROOT = Path(__file__).resolve().parents[1] / "CORE.engine.RUST" / "lib.rs"
 
 # add_submodule!(module, init_function, "python name", "legacy camel name");
 REGISTRATION = re.compile(

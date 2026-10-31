@@ -7,7 +7,7 @@
 
 WHAT THIS OWNS
 
-`Baremetal:Manager/nmos_node.py` and the three rules that make it honest rather
+`Baremetal.Manager/nmos_node.py` and the three rules that make it honest rather
 than merely valid:
 
   1. ONE DEVICE PER AGENT, AND NOTHING BENEATH IT. A Sender needs a transport
@@ -45,7 +45,7 @@ import sys
 import uuid
 from pathlib import Path
 
-BM = Path(__file__).resolve().parent.parent / "Baremetal:Manager"
+BM = Path(__file__).resolve().parent.parent / "Baremetal.Manager"
 sys.path.insert(0, str(BM))
 
 import agent_supervision as sup  # noqa: E402

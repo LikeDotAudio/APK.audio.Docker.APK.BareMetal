@@ -3,7 +3,7 @@
 # MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 """The command line for the terminal node's image. THE CONTRACT IS NOT HERE.
 
-Owns: argv, and printing what `Baremetal:Manager/container_image.py` returns.
+Owns: argv, and printing what `Baremetal.Manager/container_image.py` returns.
 That module owns the docker invocations, the preflight and the drift diff, and
 it is the one place the rules governing them are written — do not restate them
 here. Both files carried that contract until PLAN-473.01, almost sentence for
@@ -35,7 +35,7 @@ import os
 import sys
 
 MODULES_DIRECTORY = os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                                 "Baremetal:Manager")
+                                 "Baremetal.Manager")
 if MODULES_DIRECTORY not in sys.path:
     sys.path.insert(0, MODULES_DIRECTORY)
 

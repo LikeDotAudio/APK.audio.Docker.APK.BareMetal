@@ -60,7 +60,7 @@ import subprocess
 import sys
 
 MODULES_DIRECTORY = os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                                 "Baremetal:Manager")
+                                 "Baremetal.Manager")
 if MODULES_DIRECTORY not in sys.path:
     sys.path.insert(0, MODULES_DIRECTORY)
 

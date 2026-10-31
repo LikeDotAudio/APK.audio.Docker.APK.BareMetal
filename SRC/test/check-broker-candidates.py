@@ -35,10 +35,10 @@ import os
 import sys
 from pathlib import Path
 
-# `Baremetal:Manager/` holds the shared list. It sat at the node root until
+# `Baremetal.Manager/` holds the shared list. It sat at the node root until
 # 2026-09-04, when the eight loose scripts here were consolidated into three
 # tools and the modules behind them moved into that folder.
-BM = Path(__file__).resolve().parent.parent / "Baremetal:Manager"
+BM = Path(__file__).resolve().parent.parent / "Baremetal.Manager"
 sys.path.insert(0, str(BM))
 
 import mqtt_broker_discovery as disco  # noqa: E402

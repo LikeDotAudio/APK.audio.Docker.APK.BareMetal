@@ -4,9 +4,9 @@ Audited against the APK.audio multi-repo architecture standard: coupling, bounda
 ← [Audits](INDEX.md) · Improvements: [🛣Roadmap/IMPROVEMENTS.md](../%F0%9F%9B%A3Roadmap/IMPROVEMENTS.md)
 
 ## Bounded context
-The terminal-node image: a Python supervisor (PID 1, `SRC/Manager.py` + `SRC/Baremetal:Manager/`) running the node's own services — the Rust orchestrator (protocol hunters + VISA, `/api/frames`), komand, the bus-to-SQLite exchange and the interface report. Rust (Core workspace, ~180 `.rs` files) + Python (~11.8k lines) + an ESP32 firmware tree (`FIRMWARE/ESP32_Beskar2d2`, PlatformIO). 273 tracked files outside `Documentation/`.
+The terminal-node image: a Python supervisor (PID 1, `SRC/Manager.py` + `SRC/Baremetal.Manager/`) running the node's own services — the Rust orchestrator (protocol hunters + VISA, `/api/frames`), komand, the bus-to-SQLite exchange and the interface report. Rust (Core workspace, ~180 `.rs` files) + Python (~11.8k lines) + an ESP32 firmware tree (`FIRMWARE/ESP32_Beskar2d2`, PlatformIO). 273 tracked files outside `Documentation/`.
 
-Sampled: `Docker/Dockerfile`, `Docker/docker-compose.yml`, `SRC/Core/Cargo.toml`, `SRC/agents.json`, `SRC/requirements.txt`, `SRC/Manager.py`, `SRC/Baremetal:Manager/bus_watch.py`, `SRC/Core/ORCHESTRATOR:hunter:VISA/src/{api.rs,mqtt.rs}`, the `*_tests.rs` that read sibling files, `SRC/test/`, `Documentation/CONTRACTS.md`, the smoke page. Not sampled: the firmware sources, `DATABASE:schema:SQL`, the per-instrument hunters.
+Sampled: `Docker/Dockerfile`, `Docker/docker-compose.yml`, `SRC/Core/Cargo.toml`, `SRC/agents.json`, `SRC/requirements.txt`, `SRC/Manager.py`, `SRC/Baremetal.Manager/bus_watch.py`, `SRC/Core/ORCHESTRATOR.hunter.VISA/src/{api.rs,mqtt.rs}`, the `*_tests.rs` that read sibling files, `SRC/test/`, `Documentation/CONTRACTS.md`, the smoke page. Not sampled: the firmware sources, `DATABASE.schema.SQL`, the per-instrument hunters.
 
 ## Context map
 | Talks to | How (topic / endpoint / file / import) | Relationship |

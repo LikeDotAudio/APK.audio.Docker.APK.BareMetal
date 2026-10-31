@@ -21,7 +21,7 @@ from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE.parent / "Baremetal:Manager"))
+sys.path.insert(0, str(HERE.parent / "Baremetal.Manager"))
 
 import instrument_launcher
 from instrument_launcher import (

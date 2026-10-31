@@ -135,7 +135,7 @@ pub(super) fn group_key(axis: &str, itype: &str, resource: &str) -> String {
 /// (`54:60:09:d1:52:ee`) answered with 8008/8009/8443 open; `.165`
 /// (`30:c9:ab:9e:b6:e5`) answered ARP with every cast port shut.
 ///
-/// The stable key exists and is already carried: `Discovery:ChromeCast` puts the
+/// The stable key exists and is already carried: `Discovery.ChromeCast` puts the
 /// mDNS `id` into `serial` (`sighting.serial(&cast_id)`), and
 /// `Chromecast/src/discovery.rs` already dedupes endpoints on it. It is not used
 /// here because `serial` is NOT universally an identity — this bench has eight

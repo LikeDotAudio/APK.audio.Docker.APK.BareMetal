@@ -19,7 +19,7 @@ use std::path::PathBuf;
 /// The ONE tracked `bench.json`: the file `roster_path` reads at run time.
 ///
 /// There were two until LOOSE-bench-json-two-copies: the curated roster under
-/// `DATABASE:storage:JSON` (47 rows, the `_comment` and the `panels`) and a
+/// `DATABASE.storage.JSON` (47 rows, the `_comment` and the `panels`) and a
 /// stripped 39-row copy here that the merge actually read, so every hand edit
 /// to the curated one was dead. The curated rows now live here and the other
 /// file is gone; `only_one_tracked_roster` keeps it that way.

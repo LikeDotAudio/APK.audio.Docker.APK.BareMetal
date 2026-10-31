@@ -318,7 +318,7 @@ pub fn library_root(root: &Path) -> PathBuf {
 /// THE POD, NOT THE NODE, on a source checkout. The plugin crates left
 /// `APK:BareMetal/` to become one repository each —
 /// `APK:PODS/POD:APK_THICK/APK:plugin:DANTE/SRC/gui`, and a vendor crate one level
-/// further, `APK:plugin:APPLETV/SRC/Discovery:AppleTV/gui` — so the node holds
+/// further, `APK:plugin:APPLETV/SRC/Discovery.AppleTV/gui` — so the node holds
 /// no `gui/` any more and walking it found no family at all. The pod is tried
 /// first; the node spellings stay behind it for a staged fixture or an image.
 ///

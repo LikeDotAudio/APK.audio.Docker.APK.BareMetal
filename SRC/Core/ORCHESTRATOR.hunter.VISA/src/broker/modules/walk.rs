@@ -129,7 +129,7 @@ pub fn module_dirs(root: &Path) -> Vec<PathBuf> {
 ///
 /// Case-folded on both sides because the panel's token is lower case (`dnssd`,
 /// `smpte2138`) and several folders are not (`Audio:Dante`, `CLOCK:PTP`,
-/// `Discovery:ChromeCast`). Current spellings win over legacy ones, and that
+/// `Discovery.ChromeCast`). Current spellings win over legacy ones, and that
 /// tie-break is DEFENSIVE RATHER THAN LOAD-BEARING as of PLAN-267.01:
 /// `apkaudio-MacLookup/` is gone from disk, but the mechanism that put it there
 /// can put it back. `apkaudio-maclookup`'s cache path is `env!(

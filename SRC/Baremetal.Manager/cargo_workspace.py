@@ -105,13 +105,13 @@ def resolve_target(name='auto'):
 
     ACTIVE_TARGET = chosen
     RUST_CORE_DIR = TARGETS[chosen]
-    # `ORCHESTRATOR:hunter:VISA` since the Core crates took the taxonomy; the bare
+    # `ORCHESTRATOR.hunter.VISA` since the Core crates took the taxonomy; the bare
     # `orchestrator` is the older spelling, kept behind it.
     ORCHESTRATOR_DIRECTORY = next(
-        (candidate for candidate in (os.path.join(RUST_CORE_DIR, 'ORCHESTRATOR:hunter:VISA'),
+        (candidate for candidate in (os.path.join(RUST_CORE_DIR, 'ORCHESTRATOR.hunter.VISA'),
                                      os.path.join(RUST_CORE_DIR, 'orchestrator'))
          if os.path.isdir(candidate)),
-        os.path.join(RUST_CORE_DIR, 'ORCHESTRATOR:hunter:VISA'))
+        os.path.join(RUST_CORE_DIR, 'ORCHESTRATOR.hunter.VISA'))
     return chosen, RUST_CORE_DIR
 
 
@@ -132,7 +132,7 @@ resolve_target(os.environ.get('APK_RUST_TARGET', 'auto'))
 #
 # This chain passes `allow_public=True`, so APK_ALLOW_PUBLIC_BROKERS can put the
 # public brokers back on the end. The probes do not, and cannot.
-# `mqtt_broker_discovery` sits beside this file in `Baremetal:Manager/`, not at
+# `mqtt_broker_discovery` sits beside this file in `Baremetal.Manager/`, not at
 # the node root where it lived until 2026-09-04.
 sys.path.insert(0, MODULES_DIRECTORY)
 import mqtt_broker_discovery

@@ -5,7 +5,7 @@
 //
 // Owns: turning `data_migration::csv_importer::parse_and_classify_csv` (the
 // file in DATATYPE.wireless.CSV/SRC/csv_importer.rs) into the
-// `(headers, rows)` pair `IMPORT:file:CSV` hands back to Python.
+// `(headers, rows)` pair `IMPORT.file.CSV` hands back to Python.
 //
 // Must not: parse. Until LOOSE-datatype-wireless-csv-the-python-edge this file
 // was a second CSV parser with its own header aliases, so the same file gave
@@ -14,7 +14,7 @@
 //
 // A file that yields no record is an error here, never an empty list: a caller
 // of `convert_csv_unknown` cannot see `status`, and an empty result reads as an
-// imported, empty show (IMPORT:file:CSV/Tests/test_negative_paths.py).
+// imported, empty show (IMPORT.file.CSV/Tests/test_negative_paths.py).
 
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList};

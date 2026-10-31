@@ -37,7 +37,7 @@ NODE.BareMetal/
   Docker/                      Dockerfile, docker-compose{,.broker,.hardware}.yml, orchestrator.env
   SRC/
     Manager.py                 the operator surface and PID 1 (`serve`)
-    Baremetal:Manager/         the Python modules Manager.py drives — a directory on sys.path, not a package
+    Baremetal.Manager/         the Python modules Manager.py drives — a directory on sys.path, not a package
     agents.json                the roster `serve` starts — data, not code
     test_rust.py               the pre-build gate (operator-run; nothing runs it automatically)
     build_container.py         preflight / drift / build / up / down for the image
@@ -63,7 +63,7 @@ NODE.BareMetal/
 
 `serve` (PID 1) · `agents` · `protocols [--json]` · `instruments` · `discover [--rescan]` · `config [--show NAME]` · `interfaces` · `where`. Only `serve` starts anything.
 
-### The supervisor on `:8100` (`Baremetal:Manager/agent_supervision.py`)
+### The supervisor on `:8100` (`Baremetal.Manager/agent_supervision.py`)
 
 | Route | |
 |---|---|
@@ -80,13 +80,13 @@ On the bus the supervisor publishes its own retained `AgentHeartbeat` at `APK.au
 
 | Member | Crate | What it is |
 |---|---|---|
-| `ORCHESTRATOR:hunter:VISA` | `apkaudio-orchestrator` | protocol hunters, VISA, the instrument roster, device panels, `/api/frames/{tree,frame,grabbag,config}` on `:8090` (read-only); every generated panel presented retained at `Gui/Panels/<key>`; the broker choice (`broker/select.rs`, `--local-only`, `--public-host`) |
-| `CORE:engine:RUST` (root package) | `oaRustCore` 0.2.0 | the cdylib of the node's own Python modules (audio math, parsers, the data-migration CSV door); no protocol plugin is linked since 0.2.0. The image builds it with maturin and installs it, so `python3 -c "import oaRustCore"` works in `Node-BareMetal` |
-| `MANAGER:process:BAREMETAL` | `apkaudio-manager` | a Rust re-implementation of parts of `Manager.py`; not what the image runs |
-| `DOCS:verifier:LINKS` | `apkaudio-doclinks` | a documentation link checker |
-| `TEST:orchestrator:SUITE` | `test_orchestrator` | Spectrum/Waveform/Audio/Power test binaries |
+| `ORCHESTRATOR.hunter.VISA` | `apkaudio-orchestrator` | protocol hunters, VISA, the instrument roster, device panels, `/api/frames/{tree,frame,grabbag,config}` on `:8090` (read-only); every generated panel presented retained at `Gui/Panels/<key>`; the broker choice (`broker/select.rs`, `--local-only`, `--public-host`) |
+| `CORE.engine.RUST` (root package) | `oaRustCore` 0.2.0 | the cdylib of the node's own Python modules (audio math, parsers, the data-migration CSV door); no protocol plugin is linked since 0.2.0. The image builds it with maturin and installs it, so `python3 -c "import oaRustCore"` works in `Node-BareMetal` |
+| `MANAGER.process.BAREMETAL` | `apkaudio-manager` | a Rust re-implementation of parts of `Manager.py`; not what the image runs |
+| `DOCS.verifier.LINKS` | `apkaudio-doclinks` | a documentation link checker |
+| `TEST.orchestrator.SUITE` | `test_orchestrator` | Spectrum/Waveform/Audio/Power test binaries |
 
-`DATABASE:schema:SQL`, `DATABASE:storage:JSON`, `Database/` and `TEST:runner:PYTHON` sit in `Core/` and are not members. The bench roster is `Core/Database/bench.json` and nowhere else.
+`DATABASE.schema.SQL`, `DATABASE.storage.JSON`, `Database/` and `TEST.runner.PYTHON` sit in `Core/` and are not members. The bench roster is `Core/Database/bench.json` and nowhere else.
 
 The image builds `apkaudio-orchestrator` from this workspace and `apkaudio-komand` from `POD.THICK/AUDIO.komand`; the protocol libraries and plugins are path dependencies from `POD.THICK/LIBRARY/` and `POD.THICK/PLUGINS/`, whose workspace is `POD.THICK/DISCOVERY.Engine/SRC`.
 
@@ -125,11 +125,11 @@ and each plugin publishes one retained `incoming/api` document from `apk-plugin-
 - **The roster is data.** Adding an agent is an entry in `agents.json`; the supervisor learns nothing new to run it (`SRC/agents.json` `$comment`, `agent_supervision.py`).
 - **Host network, loopback binds.** Multicast does not cross a docker bridge, so the node is `network_mode: host`; confinement moves to what each process binds — the supervisor and the orchestrator bind the loopback, because both expose unauthenticated writes (`Docker/docker-compose.yml`, `agent_supervision.py` `STATUS_BIND`, `agents.json` orchestrator `why`).
 - **Cross a namespace without crossing the firewall.** The gateway reaches the host's loopback services — the orchestrator, this supervisor's `/plugins`, AES67's page — through one unix socket each in a shared volume, relayed by a few lines of `net`, instead of opening a port (`Docker/docker-compose.yml`, `frames-relay`). The gateway routes only `/plugins*` to `node.sock`; the supervisor's other routes stay loopback-only.
-- **Measure, don't describe.** `Manager.py` and `protocol_census.py` contain no literal that becomes a module's status; the census joins four sources and reports their disagreements instead of picking a winner (`SRC/Manager.py` docstring, `Baremetal:Manager/protocol_census.py`).
+- **Measure, don't describe.** `Manager.py` and `protocol_census.py` contain no literal that becomes a module's status; the census joins four sources and reports their disagreements instead of picking a winner (`SRC/Manager.py` docstring, `Baremetal.Manager/protocol_census.py`).
 - **PID 1 does PID 1's job.** The supervisor reaps orphans with `waitpid`, takes exit status only from there, and forwards signals to each agent's process group so `docker stop` is clean (`agent_supervision.py`).
 - **`degraded` means what it says.** Only an agent that should be up and is not degrades the node; a periodic job between runs is not a fault (`agent_supervision.py`, status).
 - **"I cannot tell" is not "there are none".** `/plugins` without a broker is a 503 (`agent_supervision.py`).
-- **Speak the industry's vocabulary, without overclaiming.** The roster is also an IS-04 node with stable UUIDv5 ids, served but never registered, and with empty sender/receiver collections because the supervisor does not know transports (`Baremetal:Manager/nmos_node.py`).
+- **Speak the industry's vocabulary, without overclaiming.** The roster is also an IS-04 node with stable UUIDv5 ids, served but never registered, and with empty sender/receiver collections because the supervisor does not know transports (`Baremetal.Manager/nmos_node.py`).
 - **The gate is the operator.** No CI runs `test_rust.py`; its header says so, and `build_container.py preflight`'s exit status is the gate for the image (`SRC/test_rust.py`, `SRC/build_container.py`).
 
 Where the code departs from the Bare Metal golden rules is kept on the wiki's [Principles](Documentation/%F0%9F%8F%9BPhilosophy/PRINCIPLES.md) page. The two listed here before — no volume on `/var/lib/apkaudio` (rule 8) and a `heartbeat` roster entry with no binary — were fixed on 2026-10-30.

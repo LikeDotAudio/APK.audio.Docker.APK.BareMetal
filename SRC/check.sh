@@ -18,7 +18,7 @@ cd "$here"
 python3 test_rust.py --verify
 python3 build_container.py preflight
 for t in test/check-*.py; do echo "== $t"; python3 "$t"; done
-(cd Core && PYTHONPATH="$PWD" python3 -m pytest -q "TEST:runner:PYTHON")
+(cd Core && PYTHONPATH="$PWD" python3 -m pytest -q "TEST.runner.PYTHON")
 features=""
 [ "${APK_PARITY:-0}" = 1 ] && features="--features monorepo-parity"
 # shellcheck disable=SC2086

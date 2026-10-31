@@ -83,7 +83,7 @@ services:
     # NO DOCKER GROUP AND NO DOCKER SOCKET (BM-11, owner decision 2026-10-30):
     # only DockTor holds /var/run/docker.sock (Dockers golden rule, law 9). The
     # instrument launcher asks DockTor on the bus instead
-    # (SRC/Baremetal:Manager/docktor_client.py).
+    # (SRC/Baremetal.Manager/docktor_client.py).
 
     # NO SERIAL WIRING (dialout, device_cgroup_rules, the /dev bind, APK_SERIAL_*)
     # SINCE PLAN-3316.01 step 6.6: it was for the VISA scan's serial_hunter, and

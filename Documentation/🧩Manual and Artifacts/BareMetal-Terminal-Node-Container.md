@@ -8,7 +8,7 @@ Plugins are not in it. Since PLAN-3316.01 every plugin (PTP, MILAN, DANTE, the v
 
 ## What is in it
 
-The roster is `SRC/agents.json`, and it is **data**: adding an agent is an entry there, and `Baremetal:Manager/agent_supervision.py` learns nothing new to run it.
+The roster is `SRC/agents.json`, and it is **data**: adding an agent is an entry there, and `Baremetal.Manager/agent_supervision.py` learns nothing new to run it.
 
 | Agent | What it is | On by default |
 |---|---|---|
@@ -100,7 +100,7 @@ The supervisor is PID 1 on purpose. It reaps the orphans a restarting agent leav
 
 ## The same roster, as an AMWA IS-04 node
 
-The node answers the same facts in the media industry's own vocabulary at `/x-nmos/node/v1.3/` (`Baremetal:Manager/nmos_node.py`):
+The node answers the same facts in the media industry's own vocabulary at `/x-nmos/node/v1.3/` (`Baremetal.Manager/nmos_node.py`):
 
 ```sh
 curl -s http://127.0.0.1:8100/x-nmos/node/v1.3/self    | python3 -m json.tool

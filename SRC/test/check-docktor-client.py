@@ -14,7 +14,7 @@ import sys
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, os.path.join(HERE, "..", "Baremetal:Manager"))
+sys.path.insert(0, os.path.join(HERE, "..", "Baremetal.Manager"))
 
 import docktor_client  # noqa: E402
 import instrument_launcher  # noqa: E402

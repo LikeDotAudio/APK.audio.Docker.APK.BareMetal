@@ -98,7 +98,7 @@ TREE_PATHS = [
 ]
 
 # The root every protocol topic hangs from. One copy, and the same string
-# `Core/ORCHESTRATOR:hunter:VISA/src/mqtt.rs` defaults to.
+# `Core/ORCHESTRATOR.hunter.VISA/src/mqtt.rs` defaults to.
 PROTOCOL_ROOT = bus_client.PROTOCOL_ROOT  # from apkaudio_contracts (BM-06)
 
 # THE TAXONOMY, and the one copy of it in this file. A module is a directory
@@ -164,7 +164,7 @@ PUBLISHER_TOPICS = ("config", "status", "host")
 # and the taxonomy are read from the Rust at run time rather than kept a third
 # time here.
 #
-# TWO SPELLINGS OF THE CRATE. It is `Core/ORCHESTRATOR:hunter:VISA/`, and the
+# TWO SPELLINGS OF THE CRATE. It is `Core/ORCHESTRATOR.hunter.VISA/`, and the
 # one-name constant here still said `Core/orchestrator/` -- which found no
 # `broker.rs`, returned `from: None`, and walked UNBOUNDED without a word. Current
 # name first.
@@ -173,8 +173,8 @@ PUBLISHER_TOPICS = ("config", "status", "host")
 # and the three constants read here live in `broker/modules/rules.rs`. That path
 # is first; the two `broker.rs` spellings stay as fallbacks for an older checkout.
 BROKER_RS_CANDIDATES = (
-    os.path.join("Core", "ORCHESTRATOR:hunter:VISA", "src", "broker", "modules", "rules.rs"),
-    os.path.join("Core", "ORCHESTRATOR:hunter:VISA", "src", "broker.rs"),
+    os.path.join("Core", "ORCHESTRATOR.hunter.VISA", "src", "broker", "modules", "rules.rs"),
+    os.path.join("Core", "ORCHESTRATOR.hunter.VISA", "src", "broker.rs"),
     os.path.join("Core", "orchestrator", "src", "broker.rs"),
 )
 BROKER_RS = BROKER_RS_CANDIDATES[0]
@@ -318,7 +318,7 @@ def read_ini(path: str):
 
 
 def publisher_topic(folder_token: str, sections):
-    """The topic `ORCHESTRATOR:hunter:VISA/src/mqtt.rs` DERIVES for this folder.
+    """The topic `ORCHESTRATOR.hunter.VISA/src/mqtt.rs` DERIVES for this folder.
 
     Modelled line for line rather than guessed, because the derivation is the
     finding. Since 2026-09-05 mqtt.rs does:
@@ -490,7 +490,7 @@ def scan_directory(root: str, modules: list, unclassified: list):
         if listed != STACK_SOURCE and prefix.startswith("APK:") and not os.path.isfile(ini_path):
             continue
         # And a stack `SRC/` that is not a crate is a group of vendor crates
-        # (`APK:plugin:APPLETV/SRC/Discovery:AppleTV`), not a module without a
+        # (`APK:plugin:APPLETV/SRC/Discovery.AppleTV`), not a module without a
         # config: the missing-config report is for a crate, so it needs a manifest.
         if (listed == STACK_SOURCE and not os.path.isfile(ini_path)
                 and not os.path.isfile(os.path.join(folder, "Cargo.toml"))):
@@ -932,7 +932,7 @@ def find_disagreements(modules, grouped, tree_readable=True):
             found.append({
                 "module": token, "kind": "status-claims-more-than-it-can-show",
                 "claim": "%s/status = online" % module["declared"]["topic"],
-                "source": "ORCHESTRATOR:hunter:VISA/src/mqtt.rs — a literal assigned to every folder"
+                "source": "ORCHESTRATOR.hunter.VISA/src/mqtt.rs — a literal assigned to every folder"
                           " not on its four-name STUB_PROTOCOLS list",
                 "contradictedBy": "zero topics published by the module itself",
                 "detail": "the config publisher wrote this while walking the folder;"
@@ -943,7 +943,7 @@ def find_disagreements(modules, grouped, tree_readable=True):
             found.append({
                 "module": token, "kind": "status-claims-less-than-it-can-show",
                 "claim": "%s/status = stub" % module["declared"]["topic"],
-                "source": "ORCHESTRATOR:hunter:VISA/src/mqtt.rs STUB_PROTOCOLS",
+                "source": "ORCHESTRATOR.hunter.VISA/src/mqtt.rs STUB_PROTOCOLS",
                 "contradictedBy": "%d device(s) and %d topic(s) from the module itself"
                                   % (observed.get("devices", 0), observed.get("ownTopics", 0)),
                 "detail": "the crate outgrew the list and the list was not moved with it",

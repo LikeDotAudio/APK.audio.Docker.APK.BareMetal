@@ -213,8 +213,8 @@ RUN maturin build --release --compatibility linux --interpreter python3 \
 #      not as a missing /api/config entry;
 #   2. every member that carries a config.ini has it staged, byte for byte —
 #      named from the member's REAL path: `members/PLUGIN.APPLETV` is a link
-#      to PLUGINS/PLUGIN.APPLETV/SRC/Discovery:AppleTV, which the find above
-#      stages as `Discovery:AppleTV`, not as the link's name;
+#      to PLUGINS/PLUGIN.APPLETV/SRC/Discovery.AppleTV, which the find above
+#      stages as `Discovery.AppleTV`, not as the link's name;
 #   3. staged == found: two crates flattening to one basename overwrite each
 #      other silently, and this is the line that says so.
 RUN set -eu; \
@@ -316,13 +316,13 @@ COPY --from=build /staged/ /app/
 # interfaces_reporter.py one level too deep and made it write frames into the
 # wrong tree.
 # Both probes reach the shared broker list by inserting a directory on sys.path.
-# It is `Baremetal:Manager/` now, and the probes were updated with this COPY —
+# It is `Baremetal.Manager/` now, and the probes were updated with this COPY —
 # the import is what keeps every telemetry chain off a public unauthenticated
 # broker, so it is not allowed to silently miss.
 # Directory names containing a SPACE need the JSON exec form: the shell form
 # reads "Monitor Probes" as two sources and fails with "Monitor: no such file
 # or directory" rather than anything that names the real problem.
-COPY ["PODS/POD.THICK/NODE.BareMetal/SRC/Baremetal:Manager", "./BareMetal/Baremetal:Manager"]
+COPY ["PODS/POD.THICK/NODE.BareMetal/SRC/Baremetal.Manager", "./BareMetal/Baremetal.Manager"]
 # KEPT BY DESIGN: mqtt-exchange and mqtt-store are roster agents of THIS image
 # (agents.json), so the program they run is staged here.
 COPY ["PODS/POD.databus/DATABUS.agent.MQTT", "./BareMetal/Storage:MQTT"]
@@ -378,12 +378,12 @@ COPY ["PODS/POD.THICK/AUDIO.komand/config.ini", "./komand/config.ini"]
 COPY PODS/POD.THICK/NODE.BareMetal/SRC/agents.json ./BareMetal/agents.json
 RUN chmod +x /app/BareMetal/Manager.py /app/BareMetal/test_rust.py \
              /app/BareMetal/build_container.py \
- && APK_NODE_ROOT=/app/BareMetal python3 -c "import sys; sys.path.insert(0, '/app/BareMetal/Baremetal:Manager'); import bus_client; from apkaudio_contracts import broker_auth, topics; print('bus_client ok:', bus_client.PROTOCOL_ROOT)"
+ && APK_NODE_ROOT=/app/BareMetal python3 -c "import sys; sys.path.insert(0, '/app/BareMetal/Baremetal.Manager'); import bus_client; from apkaudio_contracts import broker_auth, topics; print('bus_client ok:', bus_client.PROTOCOL_ROOT)"
 
 # THE CENSUS MODULES ARE NO LONGER STAGED SEPARATELY. They used to be copied
 # beside the supervisor in /usr/local/bin, which made `import protocol_census`
 # depend on which directory the entrypoint binary lived in. Manager.py puts
-# `Baremetal:Manager/` on sys.path explicitly instead.
+# `Baremetal.Manager/` on sys.path explicitly instead.
 
 # Where the agents keep state that must outlive a --force-recreate: the MQTT
 # exchange database and the interface reports. Declared here so a run with no
@@ -391,7 +391,7 @@ RUN chmod +x /app/BareMetal/Manager.py /app/BareMetal/test_rust.py \
 RUN mkdir -p /var/lib/apkaudio/interfaces && chmod 0777 /var/lib/apkaudio /var/lib/apkaudio/interfaces
 
 # The supervisor own status surface. Loopback by default — see APK_STATUS_BIND
-# in Baremetal:Manager/agent_supervision.py for why widening it is a deliberate
+# in Baremetal.Manager/agent_supervision.py for why widening it is a deliberate
 # act.
 EXPOSE 8100
 
@@ -412,10 +412,9 @@ ENV APK_NODE_ROOT=/app/BareMetal \
     MQTT_PORT=1883
 
 # WHICH SOURCE THIS IMAGE WAS BUILT FROM. Nothing here is bind-mounted —
-# compose cannot express a bind whose source crosses a colon-named folder
-# (Baremetal:Manager, ORCHESTRATOR:hunter:VISA), because the daemon splits
-# source:target:mode on the colon (the long `type: bind` form
-# passes `docker compose config` and dies at create). Everything arrives by
+# originally because compose could not bind a source under a colon-named folder
+# (`Baremetal:Manager`, `ORCHESTRATOR:hunter:VISA` before the 2026-10-31
+# rename to dots); the rule stands by choice. Everything arrives by
 # COPY, so THE IMAGE IS THE DEPLOYMENT and a fix in the checkout reaches the
 # bench only when somebody rebuilds.
 # That is defensible for a terminal machine with no checkout, but it was

@@ -147,7 +147,7 @@ So the cost is paid in a check rather than in vigilance:
 
 | | what it proves | when it runs |
 |---|---|---|
-| `test/check-mirror-parity.py` | the three files *declare* the same tables, columns, views and indexes | by hand (`python3 test/check-mirror-parity.py` in `DATABASE:schema:SQL`) — no Docker, ~20 ms; the root `check.sh sql-mirrors` lane that ran it on every commit is retired |
+| `test/check-mirror-parity.py` | the three files *declare* the same tables, columns, views and indexes | by hand (`python3 test/check-mirror-parity.py` in `DATABASE.schema.SQL`) — no Docker, ~20 ms; the root `check.sh sql-mirrors` lane that ran it on every commit is retired |
 | `test/verify-mirrors.sh` | the three schemas *work*, and answer one question identically | by hand or in CI — three throwaway containers, minutes |
 
 The static check is the one that closes the decay risk, because it is the one

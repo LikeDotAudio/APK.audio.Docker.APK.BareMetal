@@ -45,14 +45,14 @@ from __future__ import annotations
 
 import os
 
-# This file is `<node>/Baremetal:Manager/node_paths.py`, so the node root is two
+# This file is `<node>/Baremetal.Manager/node_paths.py`, so the node root is two
 # directories up. `APK_NODE_ROOT` wins: see the container note in the contract.
 MODULES_DIRECTORY = os.path.dirname(os.path.abspath(__file__))
 NODE_ROOT = os.environ.get("APK_NODE_ROOT") or os.path.dirname(MODULES_DIRECTORY)
 
 # The repository root, for the tools that write into other top-level trees
 # (`interfaces_report` writes APK:OS frames). Five levels up from this file:
-# Baremetal:Manager -> SRC -> APK:BareMetal -> POD:APK -> APK:PODS -> repo.
+# Baremetal.Manager -> SRC -> APK:BareMetal -> POD:APK -> APK:PODS -> repo.
 # It was four until every stack became its own repository under a pod folder,
 # and four then named `APK:PODS/` — a root holding none of the trees asked for.
 # In the container this resolves to nonsense and nothing asks for it; the
@@ -352,7 +352,7 @@ def config_files():
     """`(crate_directory, config.ini path)` for every crate, sorted by folder.
 
     This is the set `Manager.py config` reports on and the set
-    `Core/ORCHESTRATOR:hunter:VISA/src/mqtt.rs` serialises onto the bus retained — so a key
+    `Core/ORCHESTRATOR.hunter.VISA/src/mqtt.rs` serialises onto the bus retained — so a key
     added to any of these files becomes a public claim about this node.
     """
     return [(folder, os.path.join(folder, "config.ini")) for folder in crate_directories()]

@@ -24,16 +24,16 @@ fn a_colon_is_as_good_a_separator_as_a_hyphen() {
     assert_eq!(protocol_token("Audio:AES70"), Some("AES70"));
     assert_eq!(protocol_token("CLOCK:PTP"), Some("PTP"));
     assert_eq!(protocol_token("Discovery:dnssd"), Some("dnssd"));
-    assert_eq!(protocol_token("Discovery:ChromeCast"), Some("ChromeCast"));
+    assert_eq!(protocol_token("Discovery.ChromeCast"), Some("ChromeCast"));
     // The kind is case-folded; the token is not, because it is a topic.
     assert_eq!(protocol_token("clock:PTP"), Some("PTP"));
     // The taxonomy stays closed. `APK:audio:komand` is the definition plane
     // and not a wire protocol, `Storage:MQTT` is a Python agent, and
-    // `Baremetal:Manager` is this node's supervisor -- none of them has a
+    // `Baremetal.Manager` is this node's supervisor -- none of them has a
     // module's config.ini contract and none may be published as one.
     assert_eq!(protocol_token("APK:audio:komand"), None);
     assert_eq!(protocol_token("Storage:MQTT"), None);
-    assert_eq!(protocol_token("Baremetal:Manager"), None);
+    assert_eq!(protocol_token("Baremetal.Manager"), None);
     assert_eq!(protocol_token("Audio:"), None);
 }
 

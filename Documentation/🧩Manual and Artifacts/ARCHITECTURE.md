@@ -8,13 +8,13 @@ How the terminal-node container works inside. How to run and watch it is the [te
 |---|---|---|
 | `SRC/Manager.py serve` | the image's `ENTRYPOINT` (PID 1) | `agent_supervision.Supervisor`: reads `agents.json`, starts each enabled agent, reaps, restarts, serves `:8100`, publishes the node heartbeat |
 | `SRC/Manager.py agents \| protocols \| instruments \| discover \| config \| interfaces \| where` | an operator | read-only reports (except `discover`, which launches instrument containers) |
-| `apkaudio-orchestrator --no-build` | roster entry `orchestrator` | `SRC/Core/ORCHESTRATOR:hunter:VISA` — broker choice, config publishing, discovered-device panels, `/api/frames/*` on `APK_FRAMES_PORT` |
+| `apkaudio-orchestrator --no-build` | roster entry `orchestrator` | `SRC/Core/ORCHESTRATOR.hunter.VISA` — broker choice, config publishing, discovered-device panels, `/api/frames/*` on `APK_FRAMES_PORT` |
 | `apkaudio-komand` | roster entry `komand` | `POD.THICK/AUDIO.komand` — GUI intent to vendor SCPI |
 | `mqtt_agent.py`, `mqtt_db_manager.py --listen` | roster entries `mqtt-exchange`, `mqtt-store` | from `POD.databus/DATABUS.agent.MQTT`, staged as `/app/BareMetal/Storage:MQTT`; bus to SQLite at `APK_MQTT_DB` |
 | `Manager.py interfaces --out /var/lib/apkaudio/interfaces` | roster entry `interfaces-report`, every 3600 s | `interfaces_report.py` — one frame per physical I/O kind |
 | `SRC/test_rust.py`, `SRC/build_container.py`, `SRC/test/check-*.py` | an operator | the pre-build gate, the image preflight, standalone probes |
 
-## The Python side (`SRC/Baremetal:Manager/`, a directory on `sys.path`)
+## The Python side (`SRC/Baremetal.Manager/`, a directory on `sys.path`)
 
 | Module | Role |
 |---|---|
@@ -32,13 +32,13 @@ How the terminal-node container works inside. How to run and watch it is the [te
 
 | Member | Crate | Role |
 |---|---|---|
-| `ORCHESTRATOR:hunter:VISA` | `apkaudio-orchestrator` | `broker/` (select, choice, module walk), `bus_client.rs` (the one rumqttc option builder: id, keep-alive, credentials), `mqtt.rs` (`publish_protocol_configs`), `discovered/`, `instruments/`, `services/` (bridges, discovered panels), `api.rs` + `served_trees.rs` (`/api/frames`; `POST /save` needs `Authorization: Bearer $APK_FRAMES_WRITE_TOKEN` and is locked while it is unset) |
-| `CORE:engine:RUST` (root package) | `oaRustCore` 0.2.0 | the PyO3 cdylib/rlib of the node's own modules (audio math, parsers, the data-migration CSV door); the image builds it as a wheel with maturin and installs it for its `python3`, failing the build if it does not import. It links no protocol plugin since 0.2.0 |
-| `MANAGER:process:BAREMETAL` | `apkaudio-manager` | a Rust re-implementation of parts of `Manager.py`; not what the image runs |
-| `DOCS:verifier:LINKS` | `apkaudio-doclinks` | a documentation link checker |
-| `TEST:orchestrator:SUITE` | `test_orchestrator` | Spectrum/Waveform/Audio/Power test binaries |
+| `ORCHESTRATOR.hunter.VISA` | `apkaudio-orchestrator` | `broker/` (select, choice, module walk), `bus_client.rs` (the one rumqttc option builder: id, keep-alive, credentials), `mqtt.rs` (`publish_protocol_configs`), `discovered/`, `instruments/`, `services/` (bridges, discovered panels), `api.rs` + `served_trees.rs` (`/api/frames`; `POST /save` needs `Authorization: Bearer $APK_FRAMES_WRITE_TOKEN` and is locked while it is unset) |
+| `CORE.engine.RUST` (root package) | `oaRustCore` 0.2.0 | the PyO3 cdylib/rlib of the node's own modules (audio math, parsers, the data-migration CSV door); the image builds it as a wheel with maturin and installs it for its `python3`, failing the build if it does not import. It links no protocol plugin since 0.2.0 |
+| `MANAGER.process.BAREMETAL` | `apkaudio-manager` | a Rust re-implementation of parts of `Manager.py`; not what the image runs |
+| `DOCS.verifier.LINKS` | `apkaudio-doclinks` | a documentation link checker |
+| `TEST.orchestrator.SUITE` | `test_orchestrator` | Spectrum/Waveform/Audio/Power test binaries |
 
-`DATABASE:schema:SQL`, `DATABASE:storage:JSON` (`resistors.json`), `Database/` (`bench.json`, the one curated bench roster `roster_path` reads and the merge writes back, and runtime `state.json`, gitignored) and `TEST:runner:PYTHON` sit in `Core/` and are not members. ### Dependencies on other repositories
+`DATABASE.schema.SQL`, `DATABASE.storage.JSON` (`resistors.json`), `Database/` (`bench.json`, the one curated bench roster `roster_path` reads and the merge writes back, and runtime `state.json`, gitignored) and `TEST.runner.PYTHON` sit in `Core/` and are not members. ### Dependencies on other repositories
 
 Core links five crates from other repositories, each named by repository and version and patched back to the checkout by `SRC/Core/Cargo.toml`'s `[patch]` tables — the shape every plugin uses for the SDK, kept by design so a monorepo build never fetches (`.apk.scripts/plugin_standalone.py`):
 

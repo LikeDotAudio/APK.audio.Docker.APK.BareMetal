@@ -5,7 +5,7 @@
 what hardware it is sitting on.
 
 Owns: the one operator surface for a terminal node, and PID 1 of its container.
-Every answer comes from a module in `Baremetal:Manager/`; this file chooses
+Every answer comes from a module in `Baremetal.Manager/`; this file chooses
 which one is asked and prints what comes back.
 
     Manager.py serve                supervise the roster, serve :8100  (PID 1)
@@ -33,9 +33,8 @@ AES70 doing anything" are asked of two different modules here.
 
 Non-obvious constraints:
 
-  · `Baremetal:Manager/` IS A DIRECTORY, NOT A PACKAGE. The colon is legal in a
-    path and illegal in an identifier, so `import Baremetal:Manager.x` can
-    never work. The directory goes on `sys.path` and the modules are imported
+  · `Baremetal.Manager/` IS A DIRECTORY, NOT A PACKAGE. The dot makes `import
+    Baremetal.Manager.x` mean a package `Baremetal`, which does not exist. The directory goes on `sys.path` and the modules are imported
     by their own names; that is the whole trick, and it is why no `__init__.py`
     is here to suggest otherwise.
 
@@ -57,7 +56,7 @@ import sys
 import time
 
 MODULES_DIRECTORY = os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                                 "Baremetal:Manager")
+                                 "Baremetal.Manager")
 if MODULES_DIRECTORY not in sys.path:
     sys.path.insert(0, MODULES_DIRECTORY)
 
@@ -289,7 +288,7 @@ def run_discover(args) -> int:
 def run_config(args) -> int:
     """Every crate's `config.ini`, which is also every crate's PUBLIC claim.
 
-    `Core/ORCHESTRATOR:hunter:VISA/src/mqtt.rs` serialises each of these files onto the bus
+    `Core/ORCHESTRATOR.hunter.VISA/src/mqtt.rs` serialises each of these files onto the bus
     retained, so a key added here becomes something this node asserts about
     itself whether or not one line of that crate runs.
     """

@@ -4,7 +4,7 @@
 //! kind prefixes and stack planes name one, which folders group stacks and which
 //! are never descended into.
 //!
-//! `protocol_census.py` (`Baremetal:Manager/`) reads `MAX_MODULE_DEPTH`,
+//! `protocol_census.py` (`Baremetal.Manager/`) reads `MAX_MODULE_DEPTH`,
 //! `KIND_PREFIXES` and `STACK_PLANES` out of THIS FILE at run time, by path, so the
 //! census and the orchestrator walk one tree by one set of rules. Keep the three
 //! together here, in their `const NAME: … = …;` shapes, or move the census's
@@ -34,7 +34,7 @@ pub(in crate::broker) const NEVER_A_GROUP: [&str; 3] = ["target", "node_modules"
 /// `Vendors/<vendor>/` puts its crates at 3. Measured on 2026-09-07, depth 4
 /// holds no module and never has.
 ///
-/// `Vendors/Google/Discovery:ChromeCast` is the single busiest module on this
+/// `Vendors/Google/Discovery.ChromeCast` is the single busiest module on this
 /// bus — 150 retained topics — and until 2026-09-05 neither the publisher nor
 /// the census could see it, because both walked exactly one level under the
 /// node. The census reported it, and `appletv` beside it, as

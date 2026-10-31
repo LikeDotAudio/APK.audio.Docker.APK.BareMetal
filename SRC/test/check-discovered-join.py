@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 # MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
-"""Tests for the presence ⋈ identity join (`Baremetal:Manager/discovered.py`)
+"""Tests for the presence ⋈ identity join (`Baremetal.Manager/discovered.py`)
 for `Manager.py discover`, which now reads identity through it, and for the
 PID-1 serve path (`agent_supervision.ProtocolPlane.on_bus_message`), which
 reads it STREAMING.
@@ -20,7 +20,7 @@ from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE.parent / "Baremetal:Manager"))
+sys.path.insert(0, str(HERE.parent / "Baremetal.Manager"))
 
 import discovered
 import instrument_launcher

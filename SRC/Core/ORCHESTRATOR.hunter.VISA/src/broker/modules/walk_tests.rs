@@ -87,7 +87,7 @@ fn a_vendor_crate_is_a_module_too() {
     let node = directory.join("APK:BareMetal");
     std::fs::create_dir_all(node.join("Protocol-mqtt")).unwrap();
     std::fs::write(node.join("Protocol-mqtt/config.ini"), "[mqtt]\n").unwrap();
-    let vendor = node.join("Vendors/Google/Discovery:ChromeCast");
+    let vendor = node.join("Vendors/Google/Discovery.ChromeCast");
     std::fs::create_dir_all(&vendor).unwrap();
     std::fs::write(vendor.join("config.ini"), "[chromecast]\n").unwrap();
 
@@ -110,7 +110,7 @@ fn the_plugin_pod_beside_the_node_is_walked_too() {
     let mqtt = pod.join("APK:lib:MQTT/SRC");
     std::fs::create_dir_all(&mqtt).unwrap();
     std::fs::write(mqtt.join("config.ini"), "[mqtt]\n").unwrap();
-    let vendor = pod.join("APK:plugin:CHROMECAST/SRC/Discovery:ChromeCast");
+    let vendor = pod.join("APK:plugin:CHROMECAST/SRC/Discovery.ChromeCast");
     std::fs::create_dir_all(&vendor).unwrap();
     std::fs::write(vendor.join("config.ini"), "[chromecast]\n").unwrap();
     // Not a module: the builder's plane is not one, and a target dir is skipped.
