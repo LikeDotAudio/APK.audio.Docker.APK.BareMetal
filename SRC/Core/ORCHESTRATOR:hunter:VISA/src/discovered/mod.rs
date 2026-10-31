@@ -11,6 +11,11 @@
 //! - **live row topics** under `APK.audio/System/Gui/Discovered/<category>`, which
 //!   the `OcaTable` widget subscribes to.
 //!
+//! The panel files are this node's working copy. Each tab folder is also
+//! presented RETAINED at `APK.audio/System/Gui/Panels/<key>` (`presented`,
+//! published by `instruments::present`), which is how it reaches a browser:
+//! no other container reads these files (PLAN-3427.01).
+//!
 //! The split matters. A panel file is a snapshot, so a table written to disk
 //! only changes when something regenerates it AND the browser is reloaded. The
 //! live topic carries rows appearing, vanishing and changing state without
@@ -29,6 +34,8 @@ mod mirror;
 mod panel_docs;
 mod panels;
 mod pivots;
+/// The Discovered tabs as panel documents for `Gui/Panels/<key>` (PLAN-3427.01).
+pub(crate) mod presented;
 mod publishing;
 mod rows;
 mod send;

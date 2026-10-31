@@ -20,11 +20,10 @@ pub struct Args {
 
     /// SECURITY: loopback by default.
     ///
-    /// The HTTP server exposes `POST /api/frames/save`, which writes files. Since
-    /// the 2026-10-30 audit it needs `Authorization: Bearer $APK_FRAMES_WRITE_TOKEN`
-    /// and is locked while that is unset (`api::write_refusal`), but the reads
-    /// are open and a bearer token on plain HTTP is still a token on the wire.
-    /// Widening this is a deliberate act. Same opt-in discipline as
+    /// The HTTP server answers the front end, the panel tree and the static
+    /// trees, all reads: its one write, the panel save into the shared
+    /// `gui-frames` volume, went with that volume (PLAN-3427.01). Widening this
+    /// is still a deliberate act. Same opt-in discipline as
     /// `broker/mosquitto.conf`.
     ///
     /// MORE THAN ONE ADDRESS, AND THE SECOND ONE IS NOT THE LAN (PLAN-3314.01).
@@ -176,8 +175,10 @@ pub struct Args {
     /// Where the Discovered mirror WRITES its panel files — the Discovered
     /// tables, the device consoles, their stamps and `.presented-panels.json`.
     ///
-    /// Unset, the node (the image: `/app`, the `gui-frames` volume) writes its
-    /// own `FrontEnd/Gui_Frames` exactly as before, and a SOURCE CHECKOUT writes
+    /// Unset, the node (the image: `/app`) writes its own `FrontEnd/Gui_Frames`,
+    /// a scratch working copy in the container's layer that no other container
+    /// reads (PLAN-3427.01 retired the `gui-frames` volume: every panel a browser
+    /// sees is on the bus), and a SOURCE CHECKOUT writes
     /// NOWHERE: its frame tree is the thin client's committed source, and device
     /// panels reach a browser on the bus (`APK.audio/System/Gui/Panels/<device>`),
     /// never as files committed there. Name a scratch directory here to see what

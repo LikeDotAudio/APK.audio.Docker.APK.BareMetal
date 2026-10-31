@@ -37,7 +37,7 @@ Checked 2026-10-30 (after the audit work): `SRC/check.sh` — `--verify` exit 0,
 | Where | What |
 |---|---|
 | every terminal machine on the bench | containers `Node-BareMetal` (host network; `:8100` supervisor on loopback, `APK_FRAMES_PORT` orchestrator on loopback + `docker0`) and `Node-FramesRelay` (`node:22-alpine`) in compose project `apk-audio` |
-| volumes | `apkaudio-baremetal_baremetal-state` → `/var/lib/apkaudio`, `apkaudio-baremetal_gui-frames` → `/app/FrontEnd/Gui_Frames`, `apkaudio_frames-socket` (relay sockets), `apk-audio-logs` (external) |
+| volumes | `apkaudio-baremetal_baremetal-state` → `/var/lib/apkaudio` (also the presented-panels ledger), `apkaudio_frames-socket` (relay sockets), `apk-audio-logs` (external) |
 | the web | not directly: `Portal-Gateway` (`POD.THIN/WEB.Traffic-Router`) routes `/api/frames/*` and `/plugins*` to the relay sockets |
 | GitHub | `https://github.com/LikeDotAudio/APK.audio.Docker.APK.BareMetal.git`, a monorepo submodule; pushed by `.apk.scripts/deploy_all.py` |
 
@@ -48,6 +48,14 @@ Other images copy parts of this repository: `POD.manager/MANAGER.Docktor` takes 
 - No CI builds the image or runs any test (the gate is the operator — PRINCIPLES 12); `SRC/check.sh` is the one command. The monorepo's `.github/workflows/ci.yml` only deploys the static site.
 - No registry: every machine builds `node-baremetal:local` itself.
 - A compose change (such as the `baremetal-state` mount) reaches a running node only with `up -d` (a recreate); an image change needs `--build`.
+
+## Delivered 2026-10-31: PLAN-3427.01, panels on the bus, no shared volume
+
+- Every panel the orchestrator generates is presented retained at `APK.audio/System/Gui/Panels/<key>` (contract builder `topics::gui_panels`): the device consoles as before, and now each Discovered tab folder (`discovered/presented.rs`, keys `Discovered-<tab>`, placement `Discovered/<group>`). The presented ledger moved to `APK_STATE_DIRECTORY`.
+- `POST /api/frames/save`, `api::write_refusal`, `APK_FRAMES_WRITE_TOKEN` and `api_write_auth_tests.rs` are gone; `/api/frames/*` is read-only.
+- The `Gui_Frames` COPY and the `gui-frames` volume are gone; the image makes an empty world-writable `/app/FrontEnd/Gui_Frames` as the orchestrator's scratch working copy.
+- Reaching a node needs `up --build` of NODE.BareMetal, then `docker volume rm apkaudio-baremetal_gui-frames` (the volume is orphaned, not deleted by compose).
+- Verified: `APK_PARITY=1 SRC/check.sh` (orchestrator 208 tests, incl. `discovered::presented` ×2).
 
 ## Delivered from the 2026-10-30 audit
 - **Release tag `baremetal-v0.2.0`** (oaRustCore 0.2.0) at e03b46a — pushed 2026-10-31 with the owner's go-ahead.

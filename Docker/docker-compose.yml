@@ -123,14 +123,10 @@ services:
       # daemon sets `host-gateway-ip`, so a daemon with another `bip` needs
       # nothing here. An entry that cannot resolve or bind is skipped, so
       # loopback always serves.
-      # ⚠️ Every container on this host can reach it there, and POST
-      #    /api/frames/save has no auth of its own — the gateway supplies it.
-      #    Do not add 0.0.0.0 here; publish through the gateway instead.
+      # ⚠️ Every container on this host can reach it there. It is read-only
+      #    since PLAN-3427.01 (the panel save went with the gui-frames volume),
+      #    but do not add 0.0.0.0 here; publish through the gateway instead.
       - APK_FRAMES_BIND=${APK_FRAMES_BIND:-127.0.0.1,docker0}
-      # The write token for POST /api/frames/save (api::WRITE_TOKEN_ENV). Passed
-      # through from the invoking shell / .env and never written here; unset
-      # means every save answers 401 — a lock, like the gateway's credential.
-      - APK_FRAMES_WRITE_TOKEN=${APK_FRAMES_WRITE_TOKEN:-}
       # Broker credentials (apkaudio_contracts broker_auth): every Rust client
       # (bus_client.rs) and every paho client (bus_client.py) applies them when
       # both are set; unset means anonymous, as before. Passed through, never
@@ -179,13 +175,11 @@ services:
       - type: volume
         source: baremetal-state
         target: /var/lib/apkaudio
-      # The orchestrator WRITES its discovered-device panels into this tree. A
-      # named volume rather than a bind: on a terminal machine there is no
-      # checkout to write them back into, and a panel generated from one bench
-      # instruments is not a file anybody wants in git.
-      - type: volume
-        source: gui-frames
-        target: /app/FrontEnd/Gui_Frames
+      # NO gui-frames VOLUME (PLAN-3427.01). The orchestrator's generated panels
+      # are presented retained at Gui/Panels/<key>; the files it writes under
+      # /app/FrontEnd/Gui_Frames are a scratch working copy nobody else reads.
+      # The old volume is orphaned; remove it by hand (`docker volume rm` on the
+      # node-scoped gui-frames volume, named in DELIVERY.md).
       # LOGGER STORAGE: APK:Documentation/LOGS on the host.
       - type: volume
         source: apk-audio-logs
@@ -259,8 +253,6 @@ services:
 volumes:
   baremetal-state:
     name: apkaudio-baremetal_baremetal-state
-  gui-frames:
-    name: apkaudio-baremetal_gui-frames
   # the relay's sockets for Portal-Gateway — frames, node, aes67 (frames-relay above; WEB.Traffic-Router mounts it too)
   frames-socket:
     name: apkaudio_frames-socket

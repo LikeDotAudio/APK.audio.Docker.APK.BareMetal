@@ -58,7 +58,7 @@ The default `cargo test` reads no other repository's files. The parity tests tha
 
 1. **Boot.** `Manager.py serve` → `Supervisor` loads `agents.json`, applies `APK_AGENT_<ID>` overrides, starts agents in their own sessions with the broker passed per entry (`environment` for Rust, flags for Python).
 2. **Configs.** The image build staged every crate `config.ini` under `/app/APK:DOCKERS/APK:BareMetal/<stack>/`; the orchestrator walks them (`broker/modules/walk.rs`), picks the broker from `LIB.MQTT`'s (`broker/select.rs`), and publishes each retained at `APK.audio/System/Protocols/<module>/config`. The build fails if a DISCOVERY.Engine workspace member is missing from the image, if a member's `config.ini` was not staged, or if two crates flatten to one name — it names no expected count.
-3. **Panels.** The orchestrator mirrors discovered devices and writes panels into `/app/FrontEnd/Gui_Frames` (volume `apkaudio-baremetal_gui-frames`) and serves them at `/api/frames/*`; the gateway reaches that through `frames.sock`.
+3. **Panels.** The orchestrator mirrors discovered devices, writes its panels (the Discovered tabs, the device consoles) into `/app/FrontEnd/Gui_Frames` — a scratch working copy in the container, no volume — and presents every one retained at `APK.audio/System/Gui/Panels/<key>` (`instruments/present.rs`; the Discovered tabs as `Discovered-<tab>` keys, `discovered/presented.rs`). The shell draws them from the bus. `/api/frames/{tree,frame,grabbag,config}` stays as a read-only view of the working copy; the gateway reaches it through `frames.sock`.
 4. **Exchange.** `mqtt_agent.py` / `mqtt_db_manager.py` record the bus into `/var/lib/apkaudio/mqtt_exchange.db` on the `baremetal-state` volume.
 5. **Status.** The supervisor publishes `AgentHeartbeat` retained at `APK.audio/System/Agents/baremetal-<node>` (with a Last Will) and `AgentCounters` at `APK.audio/System/Counters/baremetal-<node>`; `GET /plugins` reads each plugin's retained `incoming/api`.
 
@@ -73,13 +73,16 @@ The build context is the monorepo root because the `[patch]` paths and the confi
 | `AUDIO.komand`, `POD.databus/DATABUS.agent.MQTT` | roster agents of this image (`komand`, `mqtt-exchange`, `mqtt-store`) | **kept by design** — one image per terminal node (PRINCIPLES 1) |
 | `INSTRUMENTS` | the panel template library and komand tree | **kept by design** — house rule: INSTRUMENTS is baked into the images that read it |
 | `contracts/python/apkaudio_contracts` | `bus_client.py`'s credentials and topic roots | new 2026-10-30; the build imports it |
-| `WEB.Frontend-Assets/…/Gui_Frames` | seed of the `gui-frames` volume the orchestrator serves and writes | **kept by design until retired** — see below |
 
-Removed on 2026-10-30: the whole `POD.THIN/Softapps` tree and the `PLUGIN.DESKTOP_MONITOR` / `PLUGIN.SPACENAVIGATOR` probe sources (off the roster, run by nothing).
+Removed on 2026-10-30: the whole `POD.THIN/Softapps` tree and the `PLUGIN.DESKTOP_MONITOR` / `PLUGIN.SPACENAVIGATOR` probe sources (off the roster, run by nothing). Removed on 2026-10-31: the `WEB.Frontend-Assets/…/Gui_Frames` seed (PLAN-3427.01, below).
 
-### Retiring the shared `gui-frames` volume
+### The shared `gui-frames` volume, retired (PLAN-3427.01)
 
-The orchestrator writes discovered-device panels into `/app/FrontEnd/Gui_Frames` (volume `apkaudio-baremetal_gui-frames`), which the web stack also reads — shared mutable state across repositories. The house rule's replacement is a panel each device presents itself, retained at `Gui/Panels/<device>`. The plan: (1) the orchestrator publishes each discovered panel it writes retained at `Gui/Panels/<device>` as well; (2) the shell reads panels from the bus and the static frames from WEB.Frontend-Assets' own image; (3) `/api/frames/save` and the volume are removed, and with them the `Gui_Frames` COPY. Until then the only write, `POST /api/frames/save`, needs the node's write token (locked by default).
+The orchestrator wrote discovered-device panels into `/app/FrontEnd/Gui_Frames`, a volume seeded from WEB.Frontend-Assets that the web stack also read and `POST …/save` wrote: shared mutable state across repositories. The house rule is that a panel is presented retained at `Gui/Panels/<key>`, and that is now the only way a panel this node generates reaches a browser:
+
+1. **Published.** After every build `instruments::present` publishes, only when changed, each device console *and* each Discovered tab folder (`discovered::presented`: key `Discovered-<path folded by sanitize_segment>`, placement `Discovered/<group>`, frames = the folder's own `.json` files), and empties the key of a folder that went. Topics come from the contract builder `topics::gui_panels`. The presented-panels ledger lives in `APK_STATE_DIRECTORY` (the `baremetal-state` volume) so a recreate still knows which keys are its own to clear.
+2. **Read from the bus.** The OS's Discovered display names `"panels": "Discovered"`; `OS/Apps/Frames/bus-panels` grafts each document into the display's static tree (walked by the OS API from WEB.Frontend-Assets' image), and a bus frame of the same path replaces the image's copy.
+3. **Removed.** `POST /api/frames/save` and its `APK_FRAMES_WRITE_TOKEN`, the `gui-frames` volume and its compose entry, and the `Gui_Frames` COPY. The image makes an empty, world-writable `/app/FrontEnd/Gui_Frames` for the working copy. `/api/frames/*` is read-only and still routed through `frames.sock` (tree, frame, grabbag, config). The orphaned volume needs `docker volume rm apkaudio-baremetal_gui-frames` by hand.
 
 ### The firmware
 

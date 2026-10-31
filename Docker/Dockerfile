@@ -5,10 +5,10 @@
 # decision (agents.json + APK_AGENT_* overrides), not a second image.
 # ⚠️ The build context is the REPO ROOT (`context: ../..`), so every COPY below
 #    is repo-root-relative.
-# WHAT IS NOT HERE: the front end. This node job is the bus, not a UI. Only
-# Gui_Frames is carried, because the orchestrator WRITES its discovered-device
-# panels into that tree and a missing one is created silently in the wrong
-# place.
+# WHAT IS NOT HERE: the front end. This node job is the bus, not a UI — not
+# even Gui_Frames any more (PLAN-3427.01): the orchestrator presents every panel
+# it generates retained at Gui/Panels/<key>, and the static frames are
+# WEB.Frontend-Assets' own image's.
 
 # ---------- build ----------
 FROM rust:1.94-bookworm AS build
@@ -342,24 +342,20 @@ COPY PODS/POD.THICK/NODE.BareMetal/SRC/build_container.py ./BareMetal/build_cont
 # KEPT BY DESIGN (house rule: INSTRUMENTS is baked into the images that read it).
 COPY ["PODS/POD.THICK/INSTRUMENTS", "./Instruments"]
 
-# Gui_Frames only — see the note at the top of this file. KEPT BY DESIGN for
-# now: the orchestrator serves this tree at /api/frames/tree and writes its
-# discovered-device panels into it (volume apkaudio-baremetal_gui-frames). Its
-# retirement in favour of panels on the bus (Gui/Panels/<device>, the house
-# rule) is planned in ARCHITECTURE.md; until then the seed is WEB.Frontend-Assets'.
+# NO Gui_Frames COPY AND NO gui-frames VOLUME (PLAN-3427.01). The orchestrator
+# still WRITES its generated panels (the Discovered tabs, the device consoles,
+# their stamps) under /app/FrontEnd/Gui_Frames, but that is its own scratch
+# working copy: every panel reaches a browser retained on the bus
+# (APK.audio/System/Gui/Panels/<key>), and no other container reads the files.
+# The seed from WEB.Frontend-Assets and the shared volume were state two
+# repositories wrote and read; the presented-panels ledger, the one file that
+# must outlive a recreate, is in APK_STATE_DIRECTORY (baremetal-state).
 # WORLD-WRITABLE BECAUSE THE ORCHESTRATOR WRITES HERE AND IS NOT ROOT: compose
 # runs this container as the invoking host user, a uid this image knows nothing
 # about at build time, so there is no account to chown to. Without the chmod
 # every panel write fails with "panel write failed: Permission denied (os error
-# 13)" once per discovery pass — a warning in a log otherwise scrolling with
-# successful discoveries, so the node looks healthy and never produces a panel.
-# ⚠️ A volume mounted here is seeded from the image ONCE and keeps the ownership
-#    it was seeded with, so fixing this chmod does not fix an existing volume.
-#    `docker volume rm apkaudio-baremetal_gui-frames` is the other half, and it
-#    costs nothing — every file under it is generated.
-COPY ["PODS/POD.THIN/WEB.Frontend-Assets/SRC/FrontEnd/Gui_Frames", "./FrontEnd/Gui_Frames"]
-RUN find /app/FrontEnd/Gui_Frames -type d -exec chmod 0777 {} + \
- && find /app/FrontEnd/Gui_Frames -type f -exec chmod 0666 {} +
+# 13)" once per discovery pass, and the node never presents a panel.
+RUN mkdir -p /app/FrontEnd/Gui_Frames && chmod 0777 /app/FrontEnd /app/FrontEnd/Gui_Frames
 
 # komand reads the config.ini of whatever directory it was launched from, so it
 # gets a directory rather than a stray file at /app.

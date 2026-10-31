@@ -39,7 +39,7 @@ fn a_legacy_checkout_writes_no_panel_files() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
-/// The node: `/app` holds `FrontEnd/` (the `gui-frames` volume) and the staged
+/// The node: `/app` holds `FrontEnd/` (its scratch panel tree) and the staged
 /// `APK:DOCKERS/` configs, and no pods. It keeps writing its own tree — this is
 /// the path the live Node-BareMetal depends on.
 #[test]

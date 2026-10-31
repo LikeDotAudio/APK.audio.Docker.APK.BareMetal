@@ -24,7 +24,7 @@ The bench metronome is not on the roster: it is ONE clock for the bench — N no
 
 ### Not in it, deliberately
 
-- **The front end.** Only `Gui_Frames` is carried (from `POD.THIN/WEB.Frontend-Assets`), because the orchestrator *writes* its discovered-device panels into that tree; it is the `apkaudio-baremetal_gui-frames` volume.
+- **The front end.** Not even `Gui_Frames` (PLAN-3427.01): the orchestrator writes its generated panels into its own scratch `/app/FrontEnd/Gui_Frames` and presents each retained at `APK.audio/System/Gui/Panels/<key>`; the shell reads them from the bus.
 - **A broker, in the base stack.** See below.
 
 ---

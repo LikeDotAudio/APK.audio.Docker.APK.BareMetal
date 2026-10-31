@@ -549,10 +549,10 @@ use axum::response::Redirect;
         .service(app);
 
     // Run on the frontend port, since orchestrator replaces the python server.
-    // SECURITY: binds loopback unless --bind is given explicitly. This server
-    // exposes POST /api/frames/save (a file write, token-checked since the
-    // 2026-10-30 audit — api::WRITE_TOKEN_ENV), so exposing it on the network is
-    // an opt-in decision, not the default. See cli.rs.
+    // SECURITY: binds loopback unless --bind is given explicitly. The server is
+    // read-only since PLAN-3427.01 (its one write, the panel save, went with the
+    // shared gui-frames volume), but exposing it on the network is still an
+    // opt-in decision, not the default. See cli.rs.
     let binds = cli::resolve_binds(&args.bind, &cli::host_interfaces());
     let listeners = bind_listeners(&binds, args.port).await;
     // A PORT WE CANNOT HAVE IS A FAILURE, AND EXITS AS ONE. This returned from

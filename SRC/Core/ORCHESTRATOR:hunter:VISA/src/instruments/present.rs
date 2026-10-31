@@ -27,8 +27,12 @@
 //!
 //! Only CHANGED panels are republished: the payload's text is the fingerprint,
 //! so an idle bench puts nothing on the wire. What has been published is kept
-//! in `PRESENTED_LEDGER` beside the trees, so a restarted node still knows which
-//! retained topics are its own to clear.
+//! in `PRESENTED_LEDGER` (the node's state directory, else beside the trees), so
+//! a restarted node still knows which retained topics are its own to clear.
+//!
+//! The Discovered tabs ride the same pass (`discovered::presented`,
+//! PLAN-3427.01): every panel this node writes is on the bus, and the files are
+//! read by nobody else.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -117,7 +121,10 @@ pub fn present(
     ledger: &mut Option<BTreeMap<String, String>>,
 ) -> (usize, usize) {
     let ledger = ledger.get_or_insert_with(|| load_ledger(root));
-    let documents = panel_documents(root);
+    let mut documents = panel_documents(root);
+    // And the Discovered tabs, the other panels this node writes (PLAN-3427.01).
+    // Their keys all start `Discovered-`, which no device folder's slug does.
+    documents.extend(crate::discovered::presented::panel_documents(root));
     let (mut published, mut cleared) = (0, 0);
 
     for (key, document) in &documents {
@@ -125,7 +132,7 @@ pub fn present(
         if ledger.get(key) == Some(&text) {
             continue;
         }
-        let topic = format!("{PANELS_TOPIC_ROOT}/{key}");
+        let topic = panel_topic(key);
         match client.publish(topic.as_str(), rumqttc::QoS::AtLeastOnce, true, text.clone().into_bytes()) {
             Ok(()) => {
                 ledger.insert(key.clone(), text);
@@ -137,7 +144,7 @@ pub fn present(
 
     let gone: Vec<String> = ledger.keys().filter(|k| !documents.contains_key(*k)).cloned().collect();
     for key in gone {
-        let topic = format!("{PANELS_TOPIC_ROOT}/{key}");
+        let topic = panel_topic(&key);
         if client.publish(topic.as_str(), rumqttc::QoS::AtLeastOnce, true, Vec::<u8>::new()).is_ok() {
             ledger.remove(&key);
             cleared += 1;
@@ -146,6 +153,14 @@ pub fn present(
 
     save_ledger(root, ledger);
     (published, cleared)
+}
+
+/// The contract's `gui_panels` topic for `key`. A VISA slug may carry a `.`
+/// (`device_slug` keeps them), which MQTT accepts and the contract's segment
+/// rule does not; such a key keeps the topic it has always had, under the
+/// contract's own root, rather than losing its panel.
+fn panel_topic(key: &str) -> String {
+    apkaudio_contracts::topics::gui_panels(key).unwrap_or_else(|_| format!("{PANELS_TOPIC_ROOT}/{key}"))
 }
 
 /// Every `.json` under a device folder, as `{path, content}` relative to it, in
@@ -212,8 +227,20 @@ fn read_stamp(directory: &Path) -> Value {
         .unwrap_or(Value::Null)
 }
 
+/// The node's state directory, when it has one (`APK_STATE_DIRECTORY`, set in
+/// the image to the `baremetal-state` volume).
+const STATE_DIRECTORY_ENV: &str = "APK_STATE_DIRECTORY";
+
+/// Where the ledger lives: the node's STATE directory when it has one, so it
+/// outlives a recreate — the panel tree beside it is a scratch working copy
+/// since the `gui-frames` volume went (PLAN-3427.01), and a ledger lost with it
+/// would leave a device that left while the node was down retained for ever.
+/// Beside the trees otherwise (a checkout run's scratch directory, the tests).
 fn ledger_path(root: &Path) -> PathBuf {
-    crate::frontend_root(root).join("Gui_Frames").join(PRESENTED_LEDGER)
+    match std::env::var(STATE_DIRECTORY_ENV) {
+        Ok(dir) if !dir.trim().is_empty() => PathBuf::from(dir.trim()).join(PRESENTED_LEDGER.trim_start_matches('.')),
+        _ => crate::frontend_root(root).join("Gui_Frames").join(PRESENTED_LEDGER),
+    }
 }
 
 /// Only the KEYS survive a restart — the payloads are re-read from the trees —

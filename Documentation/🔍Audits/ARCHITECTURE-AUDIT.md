@@ -16,9 +16,9 @@ Sampled: `Docker/Dockerfile`, `Docker/docker-compose.yml`, `SRC/Core/Cargo.toml`
 | MANAGEMENT.DataMigration (POD.THIN Softapp) | git dep by rev, `[patch]`ed to the checkout; one-way (it depends on nothing here) | Customer–Supplier, by version |
 | every DISCOVERY.Engine member (`LIB.*`, `DATA.*`, `PLUGIN.*`) | build-stage `COPY` for the `config.ini` staging only | Baked by design (ARCHITECTURE.md) |
 | INSTRUMENTS, AUDIO.komand, DATABUS.agent.MQTT | `COPY`; roster agents / template library of this image | Baked by design |
-| WEB.Frontend-Assets | `COPY …/Gui_Frames` seeding the `gui-frames` volume | Shared Kernel via filesystem, retirement planned |
+| WEB.Frontend-Assets | none since PLAN-3427.01 (the `Gui_Frames` COPY and the `gui-frames` volume are gone; panels go over the bus) | Published Language (`Gui/Panels/<key>`) |
 | Bus (Broker-Mosquitto) | `APK.audio/System/Protocols/…`, `APK.audio/Discovery/#`, `APK.audio/System/Agents/baremetal-<node>` (`Documentation/CONTRACTS.md`) | Published Language |
-| Web gateway | `/api/frames` on `:8090` (write needs a token), `/plugins*` + IS-04 on `:8100`, via `Node-FramesRelay` sockets | Open Host Service |
+| Web gateway | `/api/frames` on `:8090` (read-only), `/plugins*` + IS-04 on `:8100`, via `Node-FramesRelay` sockets | Open Host Service |
 
 ## Scorecard
 | Category | Score (0–3) | Finding |

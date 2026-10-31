@@ -39,7 +39,8 @@ pub(crate) fn is_checkout(root: &Path) -> bool {
 /// `OS/system/trees/*.json`. Device panels reach a browser on the bus
 /// (`APK.audio/System/Gui/Panels/<device>`), so a checkout run writes nowhere
 /// unless the operator names a scratch directory. The node is untouched: its
-/// root is `/app`, whose `FrontEnd/Gui_Frames` is the `gui-frames` volume.
+/// root is `/app`, whose `FrontEnd/Gui_Frames` is its own scratch working copy
+/// (no volume since PLAN-3427.01; browsers read the panels off the bus).
 /// PLAN-3391.01.
 pub(crate) fn panel_output(root: &Path, named: Option<&Path>) -> Option<PathBuf> {
     match named {

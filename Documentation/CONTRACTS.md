@@ -49,6 +49,7 @@ What this node publishes and what it depends on change by version, written here,
 |---|---|---|---|
 | 2026-10-30 | `oaRustCore.{aes70_ocp1, midi_engine, midi_mapper, osc_socket, ptp_clock, ptp_parser}` | removed | the plugin's own container on the bus (`APK.audio/System/Protocols/<token>/…`) |
 | 2026-10-30 | `POST /api/frames/save` without a credential | refused (401) | `Authorization: Bearer $APK_FRAMES_WRITE_TOKEN`; panels on the bus at `Gui/Panels/<device>` |
+| 2026-10-31 | `POST /api/frames/save`, `APK_FRAMES_WRITE_TOKEN`, the `apkaudio-baremetal_gui-frames` volume | removed (PLAN-3427.01) | every generated panel retained at `APK.audio/System/Gui/Panels/<key>` — device consoles by slug, Discovered tabs as `Discovered-<tab>` |
 
 ## Verification
 
