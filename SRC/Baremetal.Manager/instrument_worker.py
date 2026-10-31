@@ -13,7 +13,6 @@ Owns:
 """
 from __future__ import annotations
 
-import json
 import logging
 import os
 import signal
@@ -21,7 +20,6 @@ import socket
 import sys
 import threading
 import time
-from datetime import datetime, timezone
 
 try:
     import paho.mqtt.client as mqtt
@@ -58,15 +56,6 @@ def _visa_topic(family: str, model: str, device: str, leaf: str) -> str:
     return "/".join((_ROOT, "System", "Protocols", "visa", "Device", family, model, device, leaf))
 
 
-def _presence_topic(device_id: str) -> str:
-    if bus_client is not None:
-        return bus_client.discovery_topic("visa", device_id)
-    if _families is not None:
-        try:
-            return _families.topic("discovery", protocol="visa", deviceId=device_id)
-        except Exception:  # noqa: BLE001
-            pass
-    return "/".join((_ROOT, "Discovery", "visa", device_id))
 
 
 def _new_client():
@@ -102,8 +91,14 @@ INSTRUMENT_ID = os.environ.get("APK_INSTRUMENT_ID", "device")
 # deliberately NO local fallback that guesses, because a guess here is how the
 # duplicate came back. Without it this worker keeps its data topics and simply
 # does not claim presence, which the hunter is already publishing correctly.
+#
+# AND IT NEVER CLAIMS PRESENCE NOW (ROAD-3460). `Discovery/visa/{id}` has ONE
+# writer: the VISA agent's runner presence, which also writes the `/record`
+# and the `/verified` proof beside it. A container being up is not proof the
+# instrument answers, and a second author of the same retained document is the
+# defect the Bare Metal golden rule forbids. This worker keeps its Write/Read
+# data topics only; the id is still passed in, for its log lines.
 DEVICE_ID = os.environ.get("APK_INSTRUMENT_DEVICE_ID", "").strip()
-PRESENCE_TOPIC = _presence_topic(DEVICE_ID) if DEVICE_ID else ""
 FAMILY = os.environ.get("APK_INSTRUMENT_FAMILY", "Instrument")
 MODEL = os.environ.get("APK_INSTRUMENT_MODEL", "Generic")
 MAKE = os.environ.get("APK_INSTRUMENT_MAKE", "")
@@ -121,25 +116,7 @@ BROKER_PORT = int(os.environ.get("MQTT_PORT", "1883"))
 HEARTBEAT_INTERVAL = 10.0
 
 
-def now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
 
-
-def presence_document(online: bool) -> str:
-    """A DiscoveryPresence body: the three keys, and nothing else.
-
-    PLAN-3318.01, twin of contracts/*/discovery_presence.*. A reader takes the
-    device to be up when `lastOnline` is later than `lastOffline`; any fourth
-    key makes `parse_presence` return None and the document unreadable.
-    """
-    now = now_iso()
-    return json.dumps(
-        {
-            "lastOnline": now if online else None,
-            "lastOffline": None if online else now,
-            "lastDiscovered": now,
-        }
-    )
 
 
 class InstrumentWorker:
@@ -175,7 +152,7 @@ class InstrumentWorker:
 
         return False
 
-    def send_command(self, cmd: str) -> Optional[str]:
+    def send_command(self, cmd: str) -> str | None:
         """Send command to instrument; read response if query."""
         cmd = cmd.strip()
         if not cmd:
@@ -227,9 +204,6 @@ class InstrumentWorker:
         client.subscribe(WRITE_TOPIC, qos=1)
         logger.info("Subscribed to command topic: %s", WRITE_TOPIC)
 
-        # Publish initial presence
-        self.publish_presence(status="online")
-
     def on_mqtt_message(self, client, _userdata, message):
         cmd = message.payload.decode("utf-8", "replace").strip()
         if not cmd:
@@ -240,24 +214,6 @@ class InstrumentWorker:
             logger.info("Publishing response to %s: %s", READ_TOPIC, resp)
             client.publish(READ_TOPIC, resp.encode("utf-8"), qos=1, retain=False)
 
-    def publish_presence(self, status: str = "online"):
-        if not self.client or not MQTT_AVAILABLE:
-            return
-
-        # NO /record, NO /reachable. The device node is ONE retained object
-        # owned by the VISA hunter (it carries `reachable`); a leaf published
-        # beside it here would be a second author of the same device. This
-        # container says only whether it is up, on its presence topic.
-        try:
-            if PRESENCE_TOPIC:
-                self.client.publish(
-                    PRESENCE_TOPIC,
-                    presence_document(status == "online"),
-                    qos=1,
-                    retain=True,
-                )
-        except Exception as exc:
-            logger.debug("Presence publish error: %s", exc)
 
     def run(self):
         self.running = True
@@ -273,18 +229,6 @@ class InstrumentWorker:
         client = _new_client()
         self.client = client
 
-        # Set LWT — the three keys, on the contract topic, so a container that
-        # dies says the instrument went offline in a body a reader can parse.
-        if PRESENCE_TOPIC:
-            client.will_set(
-                PRESENCE_TOPIC, presence_document(False), qos=1, retain=True
-            )
-        else:
-            logger.warning(
-                "APK_INSTRUMENT_DEVICE_ID unset - not claiming presence for %s; "
-                "the VISA hunter owns that topic",
-                INSTRUMENT_ID,
-            )
 
         client.on_connect = self.on_mqtt_connect
         client.on_message = self.on_mqtt_message
@@ -302,10 +246,7 @@ class InstrumentWorker:
 
         while self.running:
             time.sleep(HEARTBEAT_INTERVAL)
-            if self.running:
-                self.publish_presence(status="online")
 
-        self.publish_presence(status="offline")
         client.loop_stop()
         client.disconnect()
         if self.inst is not None:
