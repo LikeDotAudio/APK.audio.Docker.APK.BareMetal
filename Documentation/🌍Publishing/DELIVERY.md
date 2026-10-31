@@ -41,7 +41,7 @@ Checked 2026-10-30 (after the audit work): `SRC/check.sh` — `--verify` exit 0,
 | the web | not directly: `Portal-Gateway` (`POD.THIN/WEB.Traffic-Router`) routes `/api/frames/*` and `/plugins*` to the relay sockets |
 | GitHub | `https://github.com/LikeDotAudio/APK.audio.Docker.APK.BareMetal.git`, a monorepo submodule; pushed by `.apk.scripts/deploy_all.py` |
 
-Other images copy parts of this repository: `POD.manager/MANAGER.Docktor` takes `mqtt_broker_discovery.py`; `POD.protocols/PROTOCOL.discovery.NMOS` (`Dockerfile.facade`) copies `SRC/` to build against; `POD.databus/DATABUS.Broker.MQTT` copies the contracts into this repo's `SRC/contracts` path.
+Other images copy parts of this repository: `POD.manager/MANAGER.Docktor` takes `mqtt_broker_discovery.py`; `POD.databus/DATABUS.Broker.MQTT` copies the contracts into this repo's `SRC/contracts` path.
 
 ## Not automated
 
