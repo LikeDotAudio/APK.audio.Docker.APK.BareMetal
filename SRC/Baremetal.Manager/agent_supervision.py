@@ -639,6 +639,106 @@ class Supervisor:
 CENSUS_ROOT = bus_client.CENSUS_ROOT
 
 
+# ── IS A DESCRIBED PLUGIN STILL THERE? (PLAN-3431.01) ─────────────────────────
+#
+# `incoming/api` is RETAINED, so it outlives the process that wrote it: on
+# 2026-10-31 the gateway listed Plugin-AES70 and Plugin-PLAYSTATION, both
+# exited 143, as if they ran. The document cannot say whether its author is
+# alive; the bus around it can.
+#
+# THE PULSE IS `incoming/telemetry`. Both runners (RUNNER/src/lib.rs,
+# apk_plugin_runner.py) publish it UN-retained every `liveness.tick_s` while the
+# process lives, so a delivery is proof of life at that moment and nothing on
+# the broker can replay it after a death. Missing three ticks is dead
+# (unreachable is dead). A plugin never seen ticking since this node started
+# watching is not live either: nothing unverified is trusted.
+#
+# `incoming/state` IS JOINED, NOT TRUSTED. Its retained value is often the
+# Last Will of an EARLIER death (`unavailable`) left standing under a process
+# that restarted and only republishes state un-retained, and a running plugin
+# that sees nothing says `unavailable` too (lib.rs's own word for it). So the
+# state is reported beside the verdict, and an api grain cleared off the broker
+# (departed) is dead outright.
+PLUGIN_TICK_DEFAULT_S = 15      # both runners' TICK, when a document omits liveness.tick_s
+PLUGIN_TICKS_MISSED = 3         # ticks a live plugin may miss before it reads dead
+PLUGIN_TELEMETRY_LEAF = "telemetry"
+PLUGIN_STATE_LEAF = "state"
+
+
+def _iso_seconds(stamp):
+    """Seconds since the epoch for a BusWatch `lastSeen`, or None."""
+    if not stamp:
+        return None
+    try:
+        return datetime.fromisoformat(str(stamp).replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return None
+
+
+def plugin_documents_from(grains: dict, root: str, api_suffix: str, now: float = None) -> dict:
+    """{token: document + `live` + `liveEvidence`} from BusWatch.protocol_grains().
+
+    `root` is `APK.audio/System/Protocols/` and `api_suffix` `/incoming/api`.
+    Every document carries `live` (bool); `liveEvidence` says what it was read
+    from, so "dead" is never a bare word. Departed api grains are kept and
+    marked dead rather than dropped: a stale document is shown and said to be
+    stale, never hidden.
+    """
+    now = time.time() if now is None else now
+    incoming = api_suffix.rsplit("/", 1)[0]          # `/incoming`
+    found = {}
+    for topic, grain in grains.items():
+        if not topic.startswith(root) or not topic.endswith(api_suffix):
+            continue
+        token = topic[len(root):-len(api_suffix)]
+        payload = grain.get("payload") or ""
+        try:
+            document = json.loads(payload)
+            if not isinstance(document, dict):
+                raise TypeError("not an object")
+        except (ValueError, TypeError):
+            # A payload that is not a JSON object is a plugin that published
+            # something else to this leaf. Said, not swallowed -- silence here
+            # would read as "that plugin has no API".
+            document = {"token": token, "error": "payload is not a JSON object",
+                        "raw": payload[:400]}
+
+        liveness = document.get("liveness") if isinstance(document.get("liveness"), dict) else {}
+        tick = liveness.get("tick_s")
+        if not isinstance(tick, (int, float)) or isinstance(tick, bool) or tick <= 0:
+            tick = PLUGIN_TICK_DEFAULT_S
+        window = tick * PLUGIN_TICKS_MISSED
+
+        base = root + token + incoming + "/"
+        telemetry = grains.get(base + PLUGIN_TELEMETRY_LEAF) or {}
+        state = grains.get(base + PLUGIN_STATE_LEAF) or {}
+        seen = _iso_seconds(telemetry.get("lastSeen")) if telemetry else None
+        age = None if seen is None else round(max(0.0, now - seen), 1)
+
+        if grain.get("departed"):
+            live, reason = False, "incoming/api was cleared from the broker"
+        elif seen is None:
+            live, reason = False, "no incoming/telemetry since this node began watching"
+        elif age > window:
+            live, reason = False, "last incoming/telemetry %ss ago, past %d missed ticks (%ss)" % (
+                age, PLUGIN_TICKS_MISSED, window)
+        else:
+            live, reason = True, "incoming/telemetry %ss ago" % age
+
+        document["live"] = live
+        document["liveEvidence"] = {
+            "reason": reason,
+            "telemetryLastSeen": telemetry.get("lastSeen"),
+            "telemetryAgeS": age,
+            "windowS": window,
+            "state": state.get("payload") if state and not state.get("departed") else None,
+            "stateLastSeen": state.get("lastSeen") if state else None,
+            "apiDeparted": bool(grain.get("departed")),
+        }
+        found[token] = document
+    return found
+
+
 class ProtocolPlane:
     """The census — standing, accumulating, and published back onto the bus.
 
@@ -1133,8 +1233,9 @@ class StatusRoutes(BaseHTTPRequestHandler):
     # A STALE DOCUMENT IS SHOWN AND SAID TO BE STALE, never hidden: retained
     # means the description of a plugin that died is still on the bus, and
     # "what it last said about itself" is exactly what an operator asks about a
-    # container that has gone quiet. `live` comes off the same grain's
-    # `departed` flag that the census uses.
+    # container that has gone quiet. `live` says which: it is joined in from
+    # the plugin's own un-retained `incoming/telemetry` pulse, the api grain's
+    # `departed` flag and its `incoming/state` (`plugin_documents_from`).
     # THE CONTRACT IS contracts/{rust,python}, REACHED THROUGH bus_client SINCE
     # THE 2026-10-30 AUDIT. `apkaudio_contracts` was not in the runtime image,
     # so these parts were spelled here; the image now stages it beside the node
@@ -1145,7 +1246,8 @@ class StatusRoutes(BaseHTTPRequestHandler):
     PLUGIN_API_GET_SUFFIX = "/" + bus_client.topics.DIR_OUTGOING + "/" + bus_client.topics.LEAF_API_GET  # NOT retained
 
     def plugin_documents(self) -> dict:
-        """{token: document} for every plugin that has described itself.
+        """{token: document} for every plugin that has described itself, each
+        with `live` joined in (`plugin_documents_from`).
 
         Raises nothing. The caller checks `plugin_bus()` FIRST for the
         unreachable case — see the 503 in `plugins()`.
@@ -1153,20 +1255,8 @@ class StatusRoutes(BaseHTTPRequestHandler):
         watch = self.plugin_bus()
         if watch is None:
             return {}
-        found = {}
-        for topic, payload in watch.protocol_topics().items():
-            if not topic.startswith(self.PLUGIN_ROOT) or not topic.endswith(self.PLUGIN_API_SUFFIX):
-                continue
-            token = topic[len(self.PLUGIN_ROOT):-len(self.PLUGIN_API_SUFFIX)]
-            try:
-                found[token] = json.loads(payload)
-            except (ValueError, TypeError):
-                # A payload that is not JSON is a plugin that published
-                # something else to this leaf. Said, not swallowed — silence
-                # here would read as "that plugin has no API".
-                found[token] = {"token": token, "error": "payload is not JSON",
-                                "raw": payload[:400]}
-        return found
+        return plugin_documents_from(watch.protocol_grains(), self.PLUGIN_ROOT,
+                                     self.PLUGIN_API_SUFFIX)
 
     def plugin_bus(self):
         """The BusWatch these documents are read out of, or None."""
@@ -1193,6 +1283,7 @@ class StatusRoutes(BaseHTTPRequestHandler):
         if not parts:
             return self.reply(200, {
                 "count": len(documents),
+                "liveCount": sum(1 for d in documents.values() if d.get("live")),
                 "source": "APK.audio/System/Protocols/+/incoming/api (retained)",
                 "tokens": sorted(documents),
                 "plugins": [documents[token] for token in sorted(documents)],

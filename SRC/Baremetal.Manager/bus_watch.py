@@ -419,6 +419,24 @@ class BusWatch:
                     for topic, grain in self.grains.items()
                     if not grain.departed}
 
+    def protocol_grains(self) -> dict:
+        """{topic: grain report + `payload`} for EVERY grain under the protocol
+        root, departed ones included.
+
+        `protocol_topics()` withholds the departed so the census judges what
+        stands now; the plugin gateway needs the opposite -- a plugin's last
+        self-description stays readable, said to be stale -- and the moment
+        each leaf was last delivered, which is how it tells a plugin still
+        ticking from one whose retained documents outlived it.
+        """
+        with self.lock:
+            out = {}
+            for topic, grain in self.grains.items():
+                row = grain.report()
+                row["payload"] = grain.payload
+                out[topic] = row
+            return out
+
     def bus_source(self) -> dict:
         """The `sources.bus` block, in the shape `read_bus` returns it."""
         with self.lock:
