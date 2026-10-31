@@ -1,5 +1,7 @@
 # apkaudio-google-cast
 
+> **Retired 2026-10-30.** `cast-agent` and the `APK.audio/System/Vendors/Google/Chromecast/…` tree this page describes left with `PLUGIN.CHROMECAST/SRC/Chromecast` (restorable from `ce90ef8` in that repository). Cast control today is `apk-chromecast`, on `APK.audio/System/Protocols/chromecast/Device/<cat>/<dev>/Control/<Verb>`. The page is kept as a record.
+
 Google Cast V2 **status and control** for APK.audio — volume, mute, standby,
 which app is loaded, and what is playing — for every Cast device on the network.
 

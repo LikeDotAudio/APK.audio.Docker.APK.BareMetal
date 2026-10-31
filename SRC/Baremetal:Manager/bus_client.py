@@ -13,9 +13,8 @@ and none of them authenticated.
 
 Owns too: the bus roots the supervisor, the census and ``Manager.py`` read,
 built from ``apkaudio_contracts.families`` (the grammar-driven builders) rather
-than typed again here. Two roots the grammar does not declare yet — the census
-and the discovered-GUI mirror — are spelled once below from the contract's
-``ROOT``; they move to ``families`` the day the grammar declares them.
+than typed again here — all six, the census and the discovered-GUI mirror
+included since the grammar declared them (contracts d389f57ca).
 
 Must not: connect. Connecting, looping and reconnect policy stay with each
 caller, because they differ on purpose (a one-shot discover, a standing watch,
@@ -57,9 +56,8 @@ PROTOCOL_ROOT = _root("protocols")          # APK.audio/System/Protocols
 DISCOVERY_ROOT = _root("discovery")         # APK.audio/Discovery
 AGENTS_ROOT = _root("agents")               # APK.audio/System/Agents
 COUNTERS_ROOT = _root("agentCounters")      # APK.audio/System/Counters
-# Not (yet) declared families in contracts' topic grammar.
-CENSUS_ROOT = f"{ROOT}/System/Census"
-GUI_DISCOVERED_ROOT = f"{ROOT}/System/Gui/Discovered"
+CENSUS_ROOT = _root("census")                # APK.audio/System/Census
+GUI_DISCOVERED_ROOT = _root("guiDiscovered")  # APK.audio/System/Gui/Discovered
 
 
 def agent_topic(agent: str) -> str:

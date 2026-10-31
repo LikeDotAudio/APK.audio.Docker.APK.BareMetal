@@ -71,7 +71,10 @@ CREATE TABLE IF NOT EXISTS bus_session (
     started_at   TIMESTAMPTZ(6) NOT NULL,
     heartbeat_at TIMESTAMPTZ(6) NOT NULL,
     ended_at     TIMESTAMPTZ(6)     NULL,
-    end_reason   VARCHAR(32)        NULL
+    end_reason   VARCHAR(32)        NULL,
+    -- Which edition of this timeline schema wrote the row (PLUGIN.SQL IMPROVEMENTS
+    -- #1): readers and the writer stage an upgrade instead of guessing it.
+    schema_version SMALLINT           NOT NULL DEFAULT 1
 );
 CREATE INDEX IF NOT EXISTS idx_session_span ON bus_session (started_at, ended_at);
 

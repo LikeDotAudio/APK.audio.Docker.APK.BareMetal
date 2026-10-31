@@ -78,9 +78,29 @@ pub(crate) const FAMILY_PREFIX: &str = "INSTRUMENT.";
 /// exists, else `<base>/<itype>`. The prefix is the directory's only — the
 /// family NAME everywhere it is data stays bare — and the bare fallback is
 /// what every crate root (`gui/dante/`) and any pre-prefix tree still use.
+///
+/// THE TABLE FIRST (INSTRUMENTS IMPROVEMENTS #4): `<base>/families.json`
+/// (`{"families": {"DMM": "INSTRUMENT.DMM", …}}`) names each family's folder,
+/// so this does not restate INSTRUMENTS' prefix rule. A base without the file
+/// (every crate root, a pre-table tree) or a family it does not list falls back
+/// to the rule.
 pub(crate) fn family_directory(base: &Path, itype: &str) -> PathBuf {
+    if let Some(folder) = families_table(base).and_then(|t| t.get(itype).cloned()) {
+        let listed = base.join(folder);
+        if listed.is_dir() {
+            return listed;
+        }
+    }
     let prefixed = base.join(format!("{FAMILY_PREFIX}{itype}"));
     if prefixed.is_dir() { prefixed } else { base.join(itype) }
+}
+
+/// `families` out of `<base>/families.json`, or None when there is none.
+fn families_table(base: &Path) -> Option<std::collections::HashMap<String, String>> {
+    let text = std::fs::read_to_string(base.join("families.json")).ok()?;
+    let doc: Value = serde_json::from_str(&text).ok()?;
+    let table = doc.get("families")?.as_object()?;
+    Some(table.iter().filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_string()))).collect())
 }
 
 /// Where a family's own files are, or None if no root declares it.
@@ -185,3 +205,21 @@ mod library_tests;
 #[cfg(test)]
 #[path = "capabilities_tests.rs"]
 mod capabilities_tests;
+
+#[cfg(test)]
+mod families_table_tests {
+    use super::*;
+
+    #[test]
+    fn the_table_names_the_folder_and_the_rule_is_the_fallback() {
+        let base = std::env::temp_dir().join(format!("apk-families-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(base.join("Odd.DMM")).unwrap();
+        std::fs::create_dir_all(base.join(format!("{FAMILY_PREFIX}LCR"))).unwrap();
+        std::fs::write(base.join("families.json"), r#"{"version":1,"families":{"DMM":"Odd.DMM"}}"#).unwrap();
+        assert_eq!(family_directory(&base, "DMM"), base.join("Odd.DMM"), "the table wins");
+        assert_eq!(family_directory(&base, "LCR"), base.join(format!("{FAMILY_PREFIX}LCR")), "unlisted: the rule");
+        assert_eq!(family_directory(&base, "VNA"), base.join("VNA"), "neither: the bare name");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+}

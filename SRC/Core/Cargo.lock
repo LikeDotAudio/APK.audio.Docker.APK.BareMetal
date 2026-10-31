@@ -171,13 +171,14 @@ dependencies = [
 
 [[package]]
 name = "apkaudio-data-migration"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
- "csv",
- "scraper",
+ "apkaudio-wireless-csv",
+ "apkaudio-wireless-ias",
+ "apkaudio-wireless-soundbase",
+ "apkaudio-wireless-wwb",
  "serde",
  "serde_json",
- "zip",
 ]
 
 [[package]]
@@ -231,6 +232,46 @@ dependencies = [
  "tower 0.4.13",
  "tower-http",
  "walkdir",
+]
+
+[[package]]
+name = "apkaudio-wireless-csv"
+version = "0.1.0"
+dependencies = [
+ "apkaudio-wireless-kernel",
+ "csv",
+ "serde",
+]
+
+[[package]]
+name = "apkaudio-wireless-ias"
+version = "0.1.0"
+dependencies = [
+ "apkaudio-wireless-kernel",
+ "scraper",
+ "serde",
+]
+
+[[package]]
+name = "apkaudio-wireless-kernel"
+version = "0.1.0"
+
+[[package]]
+name = "apkaudio-wireless-soundbase"
+version = "0.1.0"
+dependencies = [
+ "apkaudio-wireless-kernel",
+ "csv",
+ "serde",
+]
+
+[[package]]
+name = "apkaudio-wireless-wwb"
+version = "0.1.0"
+dependencies = [
+ "apkaudio-wireless-kernel",
+ "serde",
+ "zip",
 ]
 
 [[package]]
@@ -2327,7 +2368,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "22505a5c94da8e3b7c2996394d1c933236c4d743e81a410bcca4e6989fc066a4"
 dependencies = [
  "bytes",
- "heck 0.5.0",
+ "heck 0.4.1",
  "itertools",
  "log",
  "multimap",

@@ -170,8 +170,8 @@ SOURCE_ROOTS = {
         "lang": "rust",
     },
     "storage-php:local": {
-        "name": "Storage-PHP (DATABASE.server.SQL/SRC/api)",
-        "roots": (DOCKERS + "/POD.database/DATABASE.server.SQL/SRC/api",),
+        "name": "Storage-PHP (DATABASE.server.SQL/SRC/db-browser)",
+        "roots": (DOCKERS + "/POD.database/DATABASE.server.SQL/SRC/db-browser",),
         "suffix": ".php",
         "lang": "php",
     },
@@ -572,7 +572,17 @@ def read_tables(clients):
             continue                      # audit() names it; nothing to read
         found, wrote = set(), {}
         for root in dep["roots"]:
-            for dirpath, _dirs, files in os.walk(os.path.join(REPO_ROOT, root)):
+            absolute = os.path.join(REPO_ROOT, root)
+            # A ROOT THAT IS NOT THERE IS A FAILURE, not an empty walk: the
+            # Storage-PHP root was `SRC/api` for a release after it was renamed
+            # `db-browser`, and this gate passed reading nothing.
+            if not os.path.isdir(absolute):
+                raise SystemExit(f"  ✗ {dep['name']}: source root {root} does not exist — repoint SOURCE_ROOTS")
+            for dirpath, dirs, files in os.walk(absolute):
+                # A service's own tests send deliberately bad SQL (`FROM t`,
+                # `INTO OUTFILE`) to prove the gate refuses it; they are not
+                # what the image runs against the schema.
+                dirs[:] = [d for d in dirs if d not in ("tests", "test")]
                 for name in files:
                     if not name.endswith(dep["suffix"]):
                         continue

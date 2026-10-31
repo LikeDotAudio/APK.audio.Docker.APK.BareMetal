@@ -17,11 +17,12 @@ fn built(topic: Result<String, topics::TopicError>) -> String {
     topic.expect("a contract builder refused a literal segment")
 }
 
-/// Where live table rows are published, one retained topic per category.
-/// `System/Gui/Discovered` is not a declared family in the topic grammar yet
-/// (handoff to contracts), so it is joined under the contract's ROOT.
-pub static LIVE_TABLE_PREFIX: LazyLock<String> =
-    LazyLock::new(|| format!("{}/System/Gui/Discovered", topics::ROOT));
+/// Where live table rows are published, one retained topic per category —
+/// the contract's `guiDiscovered` family root.
+pub static LIVE_TABLE_PREFIX: LazyLock<String> = LazyLock::new(|| {
+    let all = topics::gui_discovered_wildcard();
+    all.strip_suffix("/#").map(str::to_string).unwrap_or(all)
+});
 
 pub(super) static RESCAN_TOPIC: LazyLock<String> =
     LazyLock::new(|| built(topics::protocols("visa", &["Device", "Rescan"])));

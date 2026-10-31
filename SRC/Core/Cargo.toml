@@ -37,7 +37,7 @@ apkaudio-contracts = { git = "https://github.com/LikeDotAudio/APK.plugin.SDK", t
 # CORE:engine:RUST/PARSER/csv_parser.rs reads the CSV importer through it. The
 # dependency runs ONE WAY: the importers depend on nothing of this node's (their
 # manifest has no contracts dependency any more), so there is no cycle.
-apkaudio-data-migration = { git = "https://github.com/LikeDotAudio/APK.softapp.DataMigration", rev = "6d430db78422e5e30485ee5e49e32354462c61ca" }
+apkaudio-data-migration = { git = "https://github.com/LikeDotAudio/APK.softapp.DataMigration", rev = "d03d6c9ab07c048ab5bcf30d722bfb3c3669a3b5" }
 pyo3 = { version = "0.21.2", features = ["extension-module"] }
 numpy = "0.21.0"
 serde = { version = "1.0", features = ["derive"] }
@@ -97,5 +97,16 @@ apkaudio-contracts = { path = "../contracts/rust" }
 apkaudio-bench = { path = "../../../LIBRARY/LIB.BENCH/SRC" }
 [patch."https://github.com/LikeDotAudio/APK.plugin.protocol.MQTT"]
 apkaudio-mqtt = { path = "../../../LIBRARY/LIB.MQTT/SRC" }
+# DataMigration takes its four importers (and their kernel) from the
+# DATATYPE.wireless.* repositories by rev (P08); the same checkout copies here.
+[patch."https://github.com/LikeDotAudio/APK.softapp.DATATYPE.wireless.IAS"]
+apkaudio-wireless-ias = { path = "../../../../POD.THIN/Softapps/DATATYPE/DATATYPE.wireless.IAS/SRC/importer" }
+[patch."https://github.com/LikeDotAudio/APK.softapp.DATATYPE.wireless.SOUNDbase"]
+apkaudio-wireless-soundbase = { path = "../../../../POD.THIN/Softapps/DATATYPE/DATATYPE.wireless.SOUNDbase/SRC/importer" }
+[patch."https://github.com/LikeDotAudio/APK.softapp.DATATYPE.wireless.SHUREwirelessWorkbench"]
+apkaudio-wireless-wwb = { path = "../../../../POD.THIN/Softapps/DATATYPE/DATATYPE.wireless.SHUREwirelessWorkbench/SRC/importer" }
+[patch."https://github.com/LikeDotAudio/APK.softapp.DATATYPE.wireless.CSV"]
+apkaudio-wireless-csv = { path = "../../../../POD.THIN/Softapps/DATATYPE/DATATYPE.wireless.CSV/SRC/importer" }
+apkaudio-wireless-kernel = { path = "../../../../POD.THIN/Softapps/DATATYPE/DATATYPE.wireless.CSV/SRC/kernel" }
 [patch."https://github.com/LikeDotAudio/APK.softapp.DataMigration"]
 apkaudio-data-migration = { path = "../../../../POD.THIN/Softapps/MANAGEMENT_AND_UTILITIES/MANAGEMENT.DataMigration" }

@@ -100,6 +100,9 @@ BEGIN
         heartbeat_at DATETIME2(6)  NOT NULL,
         ended_at     DATETIME2(6)      NULL,
         end_reason   NVARCHAR(32)      NULL,
+        -- Which edition of this timeline schema wrote the row (PLUGIN.SQL IMPROVEMENTS
+        -- #1): readers and the writer stage an upgrade instead of guessing it.
+        schema_version SMALLINT          NOT NULL DEFAULT 1,
         CONSTRAINT pk_bus_session PRIMARY KEY (session_guid),
         CONSTRAINT fk_session_identity FOREIGN KEY (session_guid) REFERENCES dbo.bus_identity (guid)
     );

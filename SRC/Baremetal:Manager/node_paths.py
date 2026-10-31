@@ -235,9 +235,25 @@ def family_name(directory_name):
     return directory_name
 
 
+def families_table(library=None):
+    """`families` from `<library>/families.json` (INSTRUMENTS IMPROVEMENTS #4), or {}."""
+    import json
+    try:
+        with open(os.path.join(library or INSTRUMENTS_DIRECTORY, "families.json"), encoding="utf-8") as fh:
+            table = json.load(fh).get("families") or {}
+        return {k: v for k, v in table.items() if isinstance(v, str)}
+    except (OSError, ValueError, AttributeError):
+        return {}
+
+
 def family_directory(family, library=None):
-    """`<library>/INSTRUMENT.<family>` if it exists, else `<library>/<family>`."""
+    """The folder INSTRUMENTS' `families.json` names for `family`; without the
+    table (or a family it does not list), `<library>/INSTRUMENT.<family>` if it
+    exists, else `<library>/<family>`."""
     library = library or INSTRUMENTS_DIRECTORY
+    listed = families_table(library).get(family)
+    if listed and os.path.isdir(os.path.join(library, listed)):
+        return os.path.join(library, listed)
     prefixed = os.path.join(library, FAMILY_PREFIX + family)
     return prefixed if os.path.isdir(prefixed) else os.path.join(library, family)
 
