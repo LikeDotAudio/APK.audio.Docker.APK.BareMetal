@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "_comment": "The instruments this bench HAS — not the ones that answered today. Panels are built from this, so a meter that is switched off keeps its tab instead of having it deleted: a scan that misses a device is a fact about the scan, not about the bench. Curated and hand-editable; add a device by adding a row. Live status (online/offline, last seen) is NOT here — it churns on every scan and would bury real edits. It belongs in state.json beside this file, which is generated. `dev` is the Dev<id> in every panel's topic and it is keyed on the INSTRUMENT, not on the model or on the order a sweep heard it in: `apkaudio_bench::dev_id` reads it off the box -- its GPIB address (`Dev716`), its serial port (`DevttyUSB0`), or a LAN box's serial (`DevMY44044028`, else its host). Two rows may share one only when they are two addresses into one box, which the `serial` column is here to say. Two serials on one Dev is eight buttons driving somebody else's instrument. Until 2026-10-30 this column still held the old per-model counters (Generator 0 held the 33210A and the 33220A, Oscilloscope 1 the 54641D and the DS1104Z); they are now the names `instruments/roster.rs` writes on merge, and `roster_tracked_tests.rs` fails cargo test when a row's `dev` is not `dev_id(resource, serial)` or two serials share one (type, dev). PLAN-519.01, LOOSE-bench-json-dup-serials. `network` is the CIDR the row's `host` is on, and it is not decoration: the old `check.sh inventory-networks` lane refused a row whose address is outside the network beside it (retired; nothing checks it now — all rows were inside on 2026-10-30), so an address typed for another building stops reading as an instrument that is switched off. The bench is 44.44.0.0/16 — what `enp12s0` carries and what `Server:Storage:SQL database/docker-compose.macvlan.yml` declares. A row on another segment writes its own; the N9340B at 192.168.1.188 is the one that does, and the word is why that is now visible rather than inferred. Nothing here is probed. PLAN-405.01. `addressable` is the one column that is about the ABSENCE of an address. Eight rows here name a resource no transport claims -- two Sony APR-5002 tape machines, a Ward-Beck M445 meter, the MF8212 frame it sits in, and four 8-ohm 100W power resistors. There is nothing to ARP, no port to open and no `*IDN?` to send; a resistor cannot answer a scan and never will. Without this column `instruments/roster.rs` wrote them `unknown` on every merge, which in state.json means `the sweep did not answer for it` -- true, and useless, because it reads identically to a gateway that fell over ten seconds ago. An operator looking at a column of nine `unknown`s could not tell which eight to ignore. Written here rather than inferred from the `ANALOG::`/`PASSIVE::` prefix in a reader, because a rule hidden in a reader is not a record, and because the prefix is not the rule: `NMOS::WBS::32ME-N::DEV1` is no more VISA than these are and it IS reachable, at 44.44.44.164. Absent means addressable, so the 40 rows that are say nothing new. roster.rs writes an `addressable: false` row as `declared` -- state.json's existing amber word for a claim nobody has checked, which is exactly and permanently what these are. PLAN-2080.01. The `serial` column also says when two rows are NOT two addresses into one box. All three 33210A rows -- 44.44.44.160, .162 and .171 -- carry serial MY48000299 and `dev` 0, so the record claims one generator at three leases. Probed 2026-09-07 and again 2026-09-10, .160 answers ARP with 20:df:b9:9e:cd:4b and opens none of 80, 111, 1024 or 5025; that OUI is Google's, and the Agilent boxes on this bench answer 00:30:d3 -- the gateway at 44.44.44.222 still does. So .160 is a reassigned lease, not the generator, and the eight buttons of `3_Generator/33210A_44-44-44-160/` drive it. The manufacturer prefix of the hardware address is the ONE field that separates `a reassigned lease` from `an instrument with its LAN interface switched off`: both answer ARP and neither opens a port. `Protocol/Protocol-MacLookup` already resolves an OUI to its vendor, so this is a field nobody records, not a lookup nobody has. Which address the 33210A is on now is unanswered -- .162 and .171 were both silent on 2026-09-10 -- so no row was removed. PLAN-804.01.",
+  "_comment": "The instruments this bench HAS — not the ones that answered today. Panels are built from this, so a meter that is switched off keeps its tab instead of having it deleted: a scan that misses a device is a fact about the scan, not about the bench. Curated and hand-editable; add a device by adding a row. Live status (online/offline, last seen) is NOT here — it churns on every scan and would bury real edits. It belongs in state.json beside this file, which is generated. `dev` is the Dev<id> in every panel's topic and it is keyed on the INSTRUMENT, not on the model or on the order a sweep heard it in: `apkaudio_bench::dev_id` reads it off the box -- its GPIB address (`Dev716`), its serial port (`DevttyUSB0`), or a LAN box's serial (`DevMY44044028`, else its host). Two rows may share one only when they are two addresses into one box, which the `serial` column is here to say. Two serials on one Dev is eight buttons driving somebody else's instrument. Until 2026-10-30 this column still held the old per-model counters (Generator 0 held the 33210A and the 33220A, Oscilloscope 1 the 54641D and the DS1104Z); they are now the names `instruments/roster.rs` writes on merge, and `roster_tracked_tests.rs` fails cargo test when a row's `dev` is not `dev_id(resource, serial)` or two serials share one (type, dev). PLAN-519.01, LOOSE-bench-json-dup-serials. `network` is the CIDR the row's `host` is on, and it is not decoration: the old `check.sh inventory-networks` lane refused a row whose address is outside the network beside it (retired; nothing checks it now — all rows were inside on 2026-10-30), so an address typed for another building stops reading as an instrument that is switched off. The bench is 44.44.0.0/16 — what `enp12s0` carries and what `Server:Storage:SQL database/docker-compose.macvlan.yml` declares. A row on another segment writes its own; the N9340B at 192.168.1.188 is the one that does, and the word is why that is now visible rather than inferred. Nothing here is probed. PLAN-405.01. `addressable` is the one column that is about the ABSENCE of an address. Eight rows here name a resource no transport claims -- two Sony APR-5002 tape machines, a Ward-Beck M445 meter, the MF8212 frame it sits in, and four 8-ohm 100W power resistors. There is nothing to ARP, no port to open and no `*IDN?` to send; a resistor cannot answer a scan and never will. Without this column `instruments/roster.rs` wrote them `unknown` on every merge, which in state.json means `the sweep did not answer for it` -- true, and useless, because it reads identically to a gateway that fell over ten seconds ago. An operator looking at a column of nine `unknown`s could not tell which eight to ignore. Written here rather than inferred from the `ANALOG::`/`PASSIVE::` prefix in a reader, because a rule hidden in a reader is not a record, and because the prefix is not the rule: `NMOS::WBS::32ME-N::DEV1` is no more VISA than these are and it IS reachable, at 44.44.44.164. Absent means addressable, so the 40 rows that are say nothing new. roster.rs writes an `addressable: false` row as `declared` -- state.json's existing amber word for a claim nobody has checked, which is exactly and permanently what these are. PLAN-2080.01. The `serial` column also says when two rows are NOT two addresses into one box. All three 33210A rows -- 44.44.44.160, .162 and .171 -- carry serial MY48000299 and `dev` 0, so the record claims one generator at three leases. Probed 2026-09-07 and again 2026-09-10, .160 answers ARP with 20:df:b9:9e:cd:4b and opens none of 80, 111, 1024 or 5025; that OUI is Google's, and the Agilent boxes on this bench answer 00:30:d3 -- the gateway at 44.44.44.222 still does. So .160 is a reassigned lease, not the generator, and the eight buttons of `3_Generator/33210A_44-44-44-160/` drive it. The manufacturer prefix of the hardware address is the ONE field that separates `a reassigned lease` from `an instrument with its LAN interface switched off`: both answer ARP and neither opens a port. `Protocol/Protocol-MacLookup` already resolves an OUI to its vendor, so this is a field nobody records, not a lookup nobody has. Re-probed 2026-10-31 with the generator powered on: it answers `*IDN?` at 44.44.44.172 (`Agilent Technologies,33210A,MY48000299,1.04-1.02-22-2`, MAC 00:30:d3:0a:be:d9, Agilent), while .160 is gone, .162 has a randomised MAC and .171 is a Raspberry Pi (b8:27:eb) serving HTTP. So the generator keeps ONE row, at .172, and the other two are removed. PLAN-804.01, LOOSE-bench-33210a-reprobe.",
   "devices": [
     {
       "resource": "TCPIP::44.44.44.111::gpib7,11::INSTR",
@@ -83,12 +83,12 @@
       "gpib": "gpib7,5"
     },
     {
-      "resource": "TCPIP::44.44.44.162::INSTR",
+      "resource": "TCPIP::44.44.44.172::INSTR",
       "type": "Generator",
       "model": "33210A",
       "dev": "DevMY48000299",
       "serial": "MY48000299",
-      "host": "44.44.44.162",
+      "host": "44.44.44.172",
       "network": "44.44.0.0/16",
       "manufacturer": null
     },
@@ -248,15 +248,6 @@
       "manufacturer": null
     },
     {
-      "resource": "TCPIP::44.44.44.160::INSTR",
-      "type": "Generator",
-      "model": "33210A",
-      "dev": "DevMY48000299",
-      "serial": "MY48000299",
-      "host": "44.44.44.160",
-      "network": "44.44.0.0/16"
-    },
-    {
       "resource": "TCPIP::44.44.44.111::gpib7,30,3::INSTR",
       "type": "Power",
       "model": "66103A",
@@ -287,15 +278,6 @@
       "dev": "Dev010",
       "serial": "MY44005678",
       "host": "10"
-    },
-    {
-      "resource": "TCPIP::44.44.44.171::INSTR",
-      "type": "Generator",
-      "model": "33210A",
-      "dev": "DevMY48000299",
-      "serial": "MY48000299",
-      "host": "44.44.44.171",
-      "network": "44.44.0.0/16"
     },
     {
       "resource": "GPIB0::17::INSTR",
