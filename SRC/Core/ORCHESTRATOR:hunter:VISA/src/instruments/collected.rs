@@ -128,7 +128,7 @@ pub fn devices_from_collected(root: &Path, collected: &Collected) -> Vec<Device>
             // it as unconfirmed rather than as found; its console still comes
             // from the roster row, keyed by serial. See `device_doc`'s trust
             // window.
-            if prefix.starts_with(VISA_TOPIC_ROOT) && !visa_fields_verified_now(fields) {
+            if prefix.starts_with(VISA_TOPIC_ROOT.as_str()) && !visa_fields_verified_now(fields) {
                 continue;
             }
             // The block name is the last resort for both, and a good one: it is

@@ -148,7 +148,7 @@ fn a_bench_instrument_gets_a_console_and_keeps_its_bench_tab() {
             dtype: "DMM".into(),
             model: "34401A".into(),
             resource: resource.into(),
-            write_topic: format!("{VISA_TOPIC_ROOT}Device/DMM/34401A/Dev0/Write"),
+            write_topic: format!("{}Device/DMM/34401A/Dev0/Write", *VISA_TOPIC_ROOT),
         }],
     );
     assert_eq!(built, 1, "one meter is one device however many tabs it earns");

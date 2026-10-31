@@ -61,7 +61,7 @@ fn the_hunters_frame_topic_snapshot_and_pivot_agree_on_every_column() {
 
     assert_eq!(
         table["topic"].as_str(),
-        Some(HUNTERS_TOPIC),
+        Some(HUNTERS_TOPIC.as_str()),
         "the frame subscribes to a topic the orchestrator does not publish"
     );
 

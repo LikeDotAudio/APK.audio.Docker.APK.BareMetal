@@ -3,14 +3,32 @@
 //! Every topic string the Discovered mirror reads or writes, and the one rule
 //! about them: which message asks for a rebuild.
 
+use std::sync::LazyLock;
+
+use apkaudio_contracts::topics;
+
 use super::presence_status;
 
-/// Where live table rows are published, one retained topic per category.
-pub const LIVE_TABLE_PREFIX: &str = "APK.audio/System/Gui/Discovered";
+// BUILT BY THE CONTRACT, NOT SPELLED HERE (SDK/contracts audit BM-06). Each is
+// a `LazyLock<String>` because the builders validate at run time; every input
+// below is a literal segment, so a failure would be a contract change and
+// panics at first use rather than publishing somewhere new.
+fn built(topic: Result<String, topics::TopicError>) -> String {
+    topic.expect("a contract builder refused a literal segment")
+}
 
-pub(super) const RESCAN_TOPIC: &str = "APK.audio/System/Protocols/visa/Device/Rescan";
-pub(super) const CLEAR_TOPIC: &str = "APK.audio/System/Protocols/visa/Device/Clear";
-pub(super) const SCAN_STATE_TOPIC: &str = "APK.audio/System/Protocols/visa/Scan/State";
+/// Where live table rows are published, one retained topic per category.
+/// `System/Gui/Discovered` is not a declared family in the topic grammar yet
+/// (handoff to contracts), so it is joined under the contract's ROOT.
+pub static LIVE_TABLE_PREFIX: LazyLock<String> =
+    LazyLock::new(|| format!("{}/System/Gui/Discovered", topics::ROOT));
+
+pub(super) static RESCAN_TOPIC: LazyLock<String> =
+    LazyLock::new(|| built(topics::protocols("visa", &["Device", "Rescan"])));
+pub(super) static CLEAR_TOPIC: LazyLock<String> =
+    LazyLock::new(|| built(topics::protocols("visa", &["Device", "Clear"])));
+pub(super) static SCAN_STATE_TOPIC: LazyLock<String> =
+    LazyLock::new(|| built(topics::protocols("visa", &["Scan", "State"])));
 
 /// Does this message ask the panel builder to rebuild? (PLAN-3316.01 step 6.6)
 ///
@@ -22,7 +40,7 @@ pub(super) const SCAN_STATE_TOPIC: &str = "APK.audio/System/Protocols/visa/Scan/
 /// after the warm start, and `idle` when the pass has settled its rows. The
 /// retained replay is state and never a request — a reconnect must not rebuild.
 pub(crate) fn announces_a_rebuild(topic: &str, retained: bool) -> bool {
-    topic == SCAN_STATE_TOPIC && !retained
+    topic == SCAN_STATE_TOPIC.as_str() && !retained
 }
 
 /// The whole protocol tree in ONE filter, rather than one filter per agent.
@@ -42,16 +60,16 @@ pub(crate) fn announces_a_rebuild(topic: &str, retained: bool) -> bool {
 ///
 /// `SCAN_STATE_TOPIC` and `CLEAR_TOPIC` both live under this prefix, so they
 /// come along with it.
-pub(super) const SUBSCRIPTIONS: [&str; 3] = [
-    "APK.audio/System/Protocols/#",
+pub(super) static SUBSCRIPTIONS: LazyLock<[String; 3]> = LazyLock::new(|| [
+    topics::protocols_wildcard(),
     // Device STATUS (PLAN-3318.01): one retained presence document per device,
     // written on a transition only, so this adds a replay and then silence.
-    presence_status::SUBSCRIPTION,
+    presence_status::SUBSCRIPTION.clone(),
     // Our own output tree, narrowed to exactly the legacy `<category>/config`
     // topics we exist to delete. `Discovered/#` would also replay every table we
     // publish — tens of kilobytes of rows we already have, read back for nothing.
-    "APK.audio/System/Gui/Discovered/+/config",
-];
+    format!("{}/+/config", *LIVE_TABLE_PREFIX),
+]);
 
 /// The fleet table of hunters: `Gui/Discovered/Hunters`, one row per AGENT.
 ///
@@ -76,7 +94,8 @@ pub(super) const SUBSCRIPTIONS: [&str; 3] = [
 /// not this table's job: it is a three-language change (`builders.ts`,
 /// `match-rules.ts`, `topics.rs`, the vector corpus and the emitted JSON) and
 /// it belongs to whoever owns the topic roots.
-pub(super) const HUNTERS_TOPIC: &str = "APK.audio/Gui/Hunters";
+pub(super) static HUNTERS_TOPIC: LazyLock<String> =
+    LazyLock::new(|| built(topics::gui(&["Hunters"])));
 
 /// The key this table's digest is filed under in `live_table_digests`, which is
 /// keyed by category rather than by topic. Distinct from every category name a
@@ -87,7 +106,8 @@ pub(super) const HUNTERS_DIGEST_KEY: &str = "\u{0}Hunters";
 ///
 /// Beside `Gui/Hunters` for the same reason and under the same root: it is an
 /// AUTHORED panel's table, and authored tables go under `APK.audio/Gui/`.
-pub(super) const CONTROLLABLE_TOPIC: &str = "APK.audio/Gui/Controllable";
+pub(super) static CONTROLLABLE_TOPIC: LazyLock<String> =
+    LazyLock::new(|| built(topics::gui(&["Controllable"])));
 
 /// Its digest key. A leading NUL for the same reason `HUNTERS_DIGEST_KEY` has
 /// one — `live_table_digests` is keyed by category, and no category can spell

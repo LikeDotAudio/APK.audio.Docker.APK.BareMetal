@@ -38,18 +38,35 @@ try:
     import bus_client
 except Exception:  # noqa: BLE001 — any import failure means "not on the node"
     bus_client = None
+try:  # the contract alone, when the container carries contracts/python but not the node
+    from apkaudio_contracts import families as _families
+except Exception:  # noqa: BLE001
+    _families = None
+# The last resort's one root, for a container with neither (BM-06: no topic is
+# typed whole here; every one is built from this or from the contract).
+_ROOT = "APK.audio"
 
 
 def _visa_topic(family: str, model: str, device: str, leaf: str) -> str:
     if bus_client is not None:
         return bus_client.visa_device_topic(family, model, device, leaf)
-    return f"APK.audio/System/Protocols/visa/Device/{family}/{model}/{device}/{leaf}"
+    if _families is not None:
+        try:
+            return _families.topic("protocols", proto="visa", path=["Device", family, model, device, leaf])
+        except Exception:  # noqa: BLE001 — a segment the grammar refuses
+            pass
+    return "/".join((_ROOT, "System", "Protocols", "visa", "Device", family, model, device, leaf))
 
 
 def _presence_topic(device_id: str) -> str:
     if bus_client is not None:
         return bus_client.discovery_topic("visa", device_id)
-    return f"APK.audio/Discovery/visa/{device_id}"
+    if _families is not None:
+        try:
+            return _families.topic("discovery", protocol="visa", deviceId=device_id)
+        except Exception:  # noqa: BLE001
+            pass
+    return "/".join((_ROOT, "Discovery", "visa", device_id))
 
 
 def _new_client():

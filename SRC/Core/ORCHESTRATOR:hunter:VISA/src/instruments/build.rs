@@ -44,7 +44,7 @@ pub fn build_into(root: &Path, into: &Path, devices: &[Device]) -> (usize, usize
     let (visa, others): (Vec<Device>, Vec<Device>) = devices
         .iter()
         .cloned()
-        .partition(|d| d.write_topic.starts_with(VISA_TOPIC_ROOT));
+        .partition(|d| d.write_topic.starts_with(VISA_TOPIC_ROOT.as_str()));
     // Read from `root`, written under `into`: a scratch build does not
     // rewrite the node's bench.json or state.json (LOOSE-state-json).
     let mut roster = merge_roster_into(root, into, &visa);

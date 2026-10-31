@@ -90,20 +90,20 @@ fn only_a_live_truthy_clear_empties_the_mirror() {
 
     // A live press wipes it.
     let mut state = seeded();
-    ingest(&mut state, CLEAR_TOPIC, "1", false);
+    ingest(&mut state, &CLEAR_TOPIC, "1", false);
     assert!(state.collected.is_empty());
 
     // A RETAINED replay must not. The browser leaves one on this topic, so
     // every reconnect would otherwise empty the mirror — and an empty mirror
     // prunes every tab off disk.
     let mut state = seeded();
-    ingest(&mut state, CLEAR_TOPIC, "1", true);
+    ingest(&mut state, &CLEAR_TOPIC, "1", true);
     assert!(!state.collected.is_empty(), "retained Clear wiped the mirror");
 
     // Nor may a falsey payload. `{"value":0}` is the button at rest — and is
     // exactly what sits retained on this bench's broker.
     let mut state = seeded();
-    ingest(&mut state, CLEAR_TOPIC, r#"{"value":0}"#, false);
+    ingest(&mut state, &CLEAR_TOPIC, r#"{"value":0}"#, false);
     assert!(!state.collected.is_empty(), "falsey Clear wiped the mirror");
 }
 

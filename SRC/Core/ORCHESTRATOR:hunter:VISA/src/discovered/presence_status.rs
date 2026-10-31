@@ -24,12 +24,22 @@ use apkaudio_contracts::time::unix_ms_from_iso;
 use super::{Collected, State};
 
 /// The presence family. Everything under it is a document or a retraction.
-pub const PRESENCE_ROOT: &str = "APK.audio/Discovery/";
+/// Built from the contract's `discovery` family (BM-06): `APK.audio/Discovery/`.
+pub static PRESENCE_ROOT: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+    let all = apkaudio_contracts::topics::discovery_wildcard(None).expect("the family root");
+    all.strip_suffix('#').map(str::to_string).unwrap_or(all)
+});
 /// The leaf the tracker writes under a hunter's `Device/…` prefix.
 pub const LINK_LEAF: &str = "presence_topic";
 /// The subscription that brings both documents in. The links ride on the
 /// mirror's existing `System/Protocols/#`.
-pub const SUBSCRIPTION: &str = "APK.audio/Discovery/+/+";
+/// `APK.audio/System/Protocols/` — the protocol family's root, from the contract.
+static PROTOCOLS_ROOT: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+    let all = apkaudio_contracts::topics::protocols_wildcard();
+    all.strip_suffix('#').map(str::to_string).unwrap_or(all)
+});
+pub static SUBSCRIPTION: std::sync::LazyLock<String> =
+    std::sync::LazyLock::new(|| format!("{}+/+", *PRESENCE_ROOT));
 
 /// Row fields this file adds. Hidden from the columns; read by `row_state` and
 /// `rows_for`.
@@ -41,7 +51,7 @@ pub const OFFLINE_FIELD: &str = "_presence_last_offline";
 /// so `ingest` stops there — a link is not a device field, and a document is
 /// not a device row.
 pub fn ingest(state: &mut State, topic: &str, payload: &str) -> bool {
-    if topic.starts_with(PRESENCE_ROOT) {
+    if topic.starts_with(PRESENCE_ROOT.as_str()) {
         match discovery_presence::parse(payload.as_bytes()) {
             Some(doc) => {
                 state.presence.insert(topic.to_string(), doc);
@@ -55,7 +65,7 @@ pub fn ingest(state: &mut State, topic: &str, payload: &str) -> bool {
         return true;
     }
     if let Some(prefix) = topic.strip_suffix(&format!("/{LINK_LEAF}")) {
-        if topic.starts_with("APK.audio/System/Protocols/") {
+        if topic.starts_with(PROTOCOLS_ROOT.as_str()) {
             let target = payload.trim();
             if target.is_empty() {
                 state.presence_links.remove(prefix);

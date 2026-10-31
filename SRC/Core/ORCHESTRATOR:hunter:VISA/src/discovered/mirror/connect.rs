@@ -103,7 +103,7 @@ impl Mirror {
                         // it", which look identical from a missing tab.
                         // Presence documents count as one family: their third
                         // level is a device id, which would make a line per device.
-                        let arrived = if publish.topic.starts_with(presence_status::PRESENCE_ROOT) {
+                        let arrived = if publish.topic.starts_with(presence_status::PRESENCE_ROOT.as_str()) {
                             "presence".to_string()
                         } else {
                             publish.topic.split('/').nth(3).unwrap_or("?").to_string()

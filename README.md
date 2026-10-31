@@ -11,7 +11,7 @@ The terminal-node container: **one image, deployed to every machine that sits on
 | **Family / Category** | NODE — Ring 1/2 bare metal; `network_mode: host` |
 | **Containers** | `Node-BareMetal` (image `node-baremetal:local`, entry `python3 /app/BareMetal/Manager.py serve`) and `Node-FramesRelay` (`node:22-alpine`) |
 | **Ports** (host network, loopback) | `8100` supervisor status / plugin gateway / IS-04 (`APK_STATUS_BIND`, `APK_STATUS_PORT`); `8090` the orchestrator's `/api/frames` (`APK_FRAMES_PORT`, bound to `APK_FRAMES_BIND` = loopback + `docker0`) |
-| **Volumes** | `apkaudio-baremetal_baremetal-state` on `/var/lib/apkaudio` (the exchange database and interface reports), `apkaudio-baremetal_gui-frames` on `/app/FrontEnd/Gui_Frames` (the orchestrator writes device panels there), `apkaudio_frames-socket` (the relay's unix socket), `apk-audio-logs` (external), `/var/run/docker.sock` (instrument containers) |
+| **Volumes** | `apkaudio-baremetal_baremetal-state` on `/var/lib/apkaudio` (the exchange database and interface reports), `apkaudio-baremetal_gui-frames` on `/app/FrontEnd/Gui_Frames` (the orchestrator writes device panels there), `apkaudio_frames-socket` (the relay's unix socket), `apk-audio-logs` (external); no Docker socket — instrument containers are asked of DockTor on the bus 
 | **Web Portal Entry** | none of its own; the gateway reaches `/api/frames` through `frames.sock`, `/plugins*` (this node's `:8100`) through `node.sock`, and PLUGIN.AES67's page (`:8130`) through `aes67.sock` — all kept by `Node-FramesRelay` |
 
 

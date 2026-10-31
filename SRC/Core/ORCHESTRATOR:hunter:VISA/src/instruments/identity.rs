@@ -16,7 +16,22 @@ use super::roster;
 /// VISA write topic from it, so what belongs in the roster is exactly what
 /// speaks VISA. A Cast speaker has no resource and no Dev index, and putting
 /// one in the roster would invent both.
-pub(super) const VISA_TOPIC_ROOT: &str = "APK.audio/System/Protocols/visa/";
+///
+/// Built from the contract (`topics::protocols`, BM-06): `APK.audio/System/Protocols/visa/`.
+pub(super) static VISA_TOPIC_ROOT: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+    format!("{}/", apkaudio_contracts::topics::protocols("visa", &[]).expect("`visa` is a segment"))
+});
+
+/// One VISA instrument's write leaf, from `topics::visa_write`. A family or
+/// model the segment rule refuses (a `.` in a bench.json model, say) is joined
+/// under the same contract root rather than dropped: the bench roster has to
+/// keep addressing an instrument it already knows.
+pub(crate) fn visa_write_topic(family: &str, model: &str, device: &str) -> String {
+    apkaudio_contracts::topics::visa_write(family, model, device).unwrap_or_else(|_| {
+        format!("{}Device/{family}/{model}/{device}/{}", *VISA_TOPIC_ROOT,
+                apkaudio_contracts::topics::DEVICE_WRITE_LEAF)
+    })
+}
 
 /// One discovered instrument, as the builder needs it.
 #[derive(Clone, Debug)]
@@ -155,7 +170,7 @@ pub(super) fn device_slug(model: &str, resource: &str) -> String {
 /// Everything with no serial (eight 34401As answer `0`) and every non-VISA
 /// device keeps [`device_slug`]'s model + address, which is its identity.
 pub(super) fn device_folder_slug(device: &Device) -> String {
-    if device.write_topic.starts_with(VISA_TOPIC_ROOT) {
+    if device.write_topic.starts_with(VISA_TOPIC_ROOT.as_str()) {
         let serial = roster::real_serial(&device.serial);
         if !serial.is_empty() {
             return device_slug(&device.model, &serial);

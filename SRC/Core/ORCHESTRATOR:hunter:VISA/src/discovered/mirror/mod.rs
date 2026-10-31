@@ -175,7 +175,7 @@ impl Mirror {
         }
         let mirror = self.clone();
         tokio::spawn(async move {
-            println!("[discovered-gui] watching — live rows -> {LIVE_TABLE_PREFIX}/<category>");
+            println!("[discovered-gui] watching — live rows -> {}/<category>", *LIVE_TABLE_PREFIX);
             let mut last: Option<String> = None;
             loop {
                 // Ten seconds, not two. The tables are retained state, not a

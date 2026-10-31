@@ -77,7 +77,7 @@ pub fn publish_live_tables(
             }
             pending.push((
                 category.clone(),
-                format!("{LIVE_TABLE_PREFIX}/{category}"),
+                format!("{}/{category}", *LIVE_TABLE_PREFIX),
                 payload,
                 digest,
             ));
@@ -92,7 +92,7 @@ pub fn publish_live_tables(
             if guard.live_table_digests.get("ConnectionMap") != Some(&digest) {
                 pending.push((
                     "ConnectionMap".to_string(),
-                    format!("{LIVE_TABLE_PREFIX}/ConnectionMap"),
+                    format!("{}/ConnectionMap", *LIVE_TABLE_PREFIX),
                     payload,
                     digest,
                 ));

@@ -41,7 +41,7 @@ pub(super) fn write_scan_panel(root: &Path, collected: &Collected, device_count:
                     "fields": {
                         "rescan": {
                             "type": "_GuiActuator",
-                            "topic": RESCAN_TOPIC,
+                            "topic": *RESCAN_TOPIC,
                             "label": {
                                 "active": { "text": { "En": "RESCANNING..." } },
                                 "inactive": { "text": { "En": "RESCAN DEVICES" } }
@@ -50,7 +50,7 @@ pub(super) fn write_scan_panel(root: &Path, collected: &Collected, device_count:
                         },
                         "clear": {
                             "type": "_GuiActuator",
-                            "topic": CLEAR_TOPIC,
+                            "topic": *CLEAR_TOPIC,
                             "label": {
                                 "active": { "text": { "En": "CLEARING..." } },
                                 "inactive": { "text": { "En": "CLEAR ALL DEVICES" } }
@@ -75,7 +75,7 @@ pub(super) fn write_scan_panel(root: &Path, collected: &Collected, device_count:
                 "Connection_Map": {
                     "type": "OcaTable",
                     "description": { "En": "Device Family & Network Topology Mind Map" },
-                    "topic": "APK.audio/System/Gui/Discovered/ConnectionMap",
+                    "topic": format!("{}/ConnectionMap", *LIVE_TABLE_PREFIX),
                     "headers": ["family", "subnet", "device", "address", "port", "status", "last_seen"],
                     "data": connection_map_rows,
                     "snapshot_at": unix_now() as u64,
@@ -187,11 +187,11 @@ pub fn write_panels_into(
                 "last_seen".to_string(),
             ];
             let rows = build_connection_map_rows(collected, scanning);
-            let topic = format!("{LIVE_TABLE_PREFIX}/ConnectionMap");
+            let topic = format!("{}/ConnectionMap", *LIVE_TABLE_PREFIX);
             (headers, rows, topic)
         } else {
             let (h, r) = rows_for(category, blocks, scanning);
-            let t = format!("{LIVE_TABLE_PREFIX}/{category}");
+            let t = format!("{}/{category}", *LIVE_TABLE_PREFIX);
             (h, r, t)
         };
         let n_rows = rows.len();

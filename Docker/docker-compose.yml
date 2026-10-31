@@ -80,9 +80,10 @@ services:
     # Run as the invoking host user, so anything written through a bind mount is
     # owned by you and not by root.
     user: "${APKAUDIO_UID:-1000}:${APKAUDIO_GID:-1000}"
-    # Grant access to docker socket when running as non-root user
-    group_add:
-      - "${APKAUDIO_DOCKER_GID:-125}"
+    # NO DOCKER GROUP AND NO DOCKER SOCKET (BM-11, owner decision 2026-10-30):
+    # only DockTor holds /var/run/docker.sock (Dockers golden rule, law 9). The
+    # instrument launcher asks DockTor on the bus instead
+    # (SRC/Baremetal:Manager/docktor_client.py).
 
     # NO SERIAL WIRING (dialout, device_cgroup_rules, the /dev bind, APK_SERIAL_*)
     # SINCE PLAN-3316.01 step 6.6: it was for the VISA scan's serial_hunter, and
@@ -136,6 +137,12 @@ services:
       # written here.
       - APK_MQTT_USERNAME=${APK_MQTT_USERNAME:-}
       - APK_MQTT_PASSWORD=${APK_MQTT_PASSWORD:-}
+      # The launcher's own broker identity for DockTor's docker/request
+      # (apkaudio-baremetal-launcher under DATABUS.Broker.MQTT's operator ACL).
+      # Passed through, never written here; unset means it asks with the node's
+      # credentials above, which that ACL refuses.
+      - APK_LAUNCHER_MQTT_USERNAME=${APK_LAUNCHER_MQTT_USERNAME:-}
+      - APK_LAUNCHER_MQTT_PASSWORD=${APK_LAUNCHER_MQTT_PASSWORD:-}
       # ITS PORT IS NOT HERE: APK_FRAMES_PORT comes from orchestrator.env (the
       # env_file above), the one file the gateway reads it from too. Listing it
       # here as well would override that file and split the two again.
@@ -183,11 +190,6 @@ services:
       - type: volume
         source: apk-audio-logs
         target: /logs
-      # DOCKER DAEMON: access host docker socket to launch & supervise
-      # instrument containers in POD:APK_THICK for discovered bench instruments.
-      - type: bind
-        source: /var/run/docker.sock
-        target: /var/run/docker.sock
 
     healthcheck:
       # The supervisor answering is the honest liveness signal: it is up, it

@@ -39,7 +39,7 @@ use super::{tree_root, CONSOLE_TREE, INSTRUMENT_TREE, STAMP};
 
 /// Where every device panel is retained. The shell's
 /// `OS.PANELS_TOPIC_ROOT` must say the same.
-pub const PANELS_TOPIC_ROOT: &str = "APK.audio/System/Gui/Panels";
+pub const PANELS_TOPIC_ROOT: &str = apkaudio_contracts::topics::GUI_PANELS_ROOT;
 
 /// The keys this node has published, so a restart can clear the ones whose
 /// device went while it was down.

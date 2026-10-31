@@ -47,7 +47,7 @@ fn the_controllable_frame_topic_snapshot_and_pivot_agree_on_every_column() {
     );
     assert_eq!(
         table["topic"].as_str(),
-        Some(CONTROLLABLE_TOPIC),
+        Some(CONTROLLABLE_TOPIC.as_str()),
         "the frame subscribes to a topic the orchestrator does not publish"
     );
 

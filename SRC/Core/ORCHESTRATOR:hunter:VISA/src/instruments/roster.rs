@@ -716,11 +716,10 @@ pub(super) fn merge_roster_into(root: &Path, into: &Path, found: &[Device]) -> V
             model: model.replace(' ', "_"),
             resource: resource_now,
             serial: serial.clone(),
-            write_topic: format!(
-                "APK.audio/System/Protocols/visa/Device/{}/{}/{device}/Write",
-                dtype.replace(' ', "_"),
-                model.replace(' ', "_")
-            ),
+            write_topic: super::identity::visa_write_topic(
+                &dtype.replace(' ', "_"),
+                &model.replace(' ', "_"),
+                &device),
         });
     }
 
@@ -769,10 +768,7 @@ pub(super) fn merge_roster_into(root: &Path, into: &Path, found: &[Device]) -> V
 
         let mut placed = d.clone();
         placed.serial = serial.clone();
-        placed.write_topic = format!(
-            "APK.audio/System/Protocols/visa/Device/{}/{}/{device}/Write",
-            d.dtype, d.model
-        );
+        placed.write_topic = super::identity::visa_write_topic(&d.dtype, &d.model, &device);
         out.push(placed);
         let host = d.resource.split("::").nth(1).unwrap_or("");
         let mut row = json!({

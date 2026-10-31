@@ -30,11 +30,11 @@ pub fn ingest(state: &mut State, topic: &str, payload: &str, retained: bool) {
         return;
     }
 
-    if topic == SCAN_STATE_TOPIC {
+    if topic == SCAN_STATE_TOPIC.as_str() {
         state.scanning = value == "scanning";
         return;
     }
-    if topic == CLEAR_TOPIC {
+    if topic == CLEAR_TOPIC.as_str() {
         // The Discovered tab's CLEAR button. The write daemon wipes the retained
         // device topics; this drops what we already mirrored so a rebuild agrees.
         //
@@ -50,7 +50,7 @@ pub fn ingest(state: &mut State, topic: &str, payload: &str, retained: bool) {
         }
         return;
     }
-    if let Some(rest) = topic.strip_prefix(&format!("{LIVE_TABLE_PREFIX}/")) {
+    if let Some(rest) = topic.strip_prefix(&format!("{}/", *LIVE_TABLE_PREFIX)) {
         // Rows we published ourselves; nothing to collect. The exception is the
         // `<category>/config` siblings left by an older widget.
         if rest.ends_with("/config") && !payload.is_empty() {

@@ -24,7 +24,7 @@ How the terminal-node container works inside. How to run and watch it is the [te
 | `bus_client.py` | the one paho client constructor (callback API + `apkaudio_contracts.broker_auth` credentials) and the bus roots, built from `apkaudio_contracts.families` |
 | `bus_watch.py`, `mqtt_broker_discovery.py` | the standing bus subscription; the one broker candidate list |
 | `nmos_node.py` | the roster as an IS-04 node |
-| `instrument_launcher.py`, `instrument_worker.py`, `discovered.py` | one docker container per discovered instrument (via `/var/run/docker.sock`); a running one whose image the tag (`apk-plugins:local`) has moved off is remade on the next 5 s reconcile once its device is verified — up-stack recreates compose services only |
+| `instrument_launcher.py`, `instrument_worker.py`, `discovered.py`, `docktor_client.py` | one docker container per discovered instrument, asked of DockTor on the bus (`docktor_client.DockTorBusClient`; this node holds no Docker socket — Dockers golden rule 9); a running one whose image the tag (`apk-plugins:local`) has moved off is remade on the next 5 s reconcile once its device is verified — up-stack recreates compose services only |
 | `crate_tests.py`, `cargo_workspace.py`, `container_image.py` | standalone crate modes and `--verify`; the cargo wrapper; the image contract `build_container.py` checks |
 | `interfaces_report.py` | the hourly hardware report |
 

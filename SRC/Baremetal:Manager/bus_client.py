@@ -79,16 +79,26 @@ def counters_topic(agent: str) -> str:
 def visa_device_topic(family: str, model: str, device: str, leaf: str) -> str:
     """`APK.audio/System/Protocols/visa/Device/<family>/<model>/<device>/<leaf>`.
 
-    Joined under the contract's protocol root rather than ``families.topic``:
-    family/model come off an instrument's *IDN? and a refused segment must not
-    stop a worker from starting. The fixed depth is the VISA hunter's.
+    Built by the contract's ``protocols`` family (the Rust twin is
+    ``topics::visa_write``). Family/model come off an instrument's *IDN? or a
+    hand-kept bench.json, so a value the segment rule refuses is joined under
+    the same contract root instead of raising: a worker must still start, at
+    the address the VISA hunter already uses for it.
     """
-    return f"{PROTOCOL_ROOT}/visa/Device/{family}/{model}/{device}/{leaf}"
+    try:
+        return families.topic("protocols", proto="visa",
+                              path=["Device", family, model, device, leaf])
+    except Exception:  # noqa: BLE001 — families.TopicError, or a non-str value
+        return f"{PROTOCOL_ROOT}/visa/Device/{family}/{model}/{device}/{leaf}"
 
 
 def discovery_topic(protocol: str, device_id: str) -> str:
-    """`APK.audio/Discovery/<protocol>/<deviceId>` — the retained presence."""
-    return f"{DISCOVERY_ROOT}/{protocol}/{device_id}"
+    """`APK.audio/Discovery/<protocol>/<deviceId>` — the retained presence,
+    from the contract's ``discovery`` family (joined if it refuses the id)."""
+    try:
+        return families.topic("discovery", protocol=protocol, deviceId=device_id)
+    except Exception:  # noqa: BLE001
+        return f"{DISCOVERY_ROOT}/{protocol}/{device_id}"
 
 
 def new_client(client_id: str = ""):

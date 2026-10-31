@@ -99,7 +99,7 @@ TREE_PATHS = [
 
 # The root every protocol topic hangs from. One copy, and the same string
 # `Core/ORCHESTRATOR:hunter:VISA/src/mqtt.rs` defaults to.
-PROTOCOL_ROOT = "APK.audio/System/Protocols"
+PROTOCOL_ROOT = bus_client.PROTOCOL_ROOT  # from apkaudio_contracts (BM-06)
 
 # THE TAXONOMY, and the one copy of it in this file. A module is a directory
 # whose name is `<prefix><separator><token>`, and the prefix says what kind of

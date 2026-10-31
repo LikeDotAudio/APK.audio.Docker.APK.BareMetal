@@ -4,7 +4,8 @@
 """Instrument container lifecycle manager for POD:APK_THICK.
 
 Owns:
-  - Docker daemon communication over /var/run/docker.sock (UNIX HTTP socket)
+  - Docker through DockTor on the bus (docktor_client.py); DockerEngineClient
+    (the old socket/CLI client) is kept for tests and is the default of nothing
     with seamless CLI fallback when socket is unavailable.
   - Tracking discovered bench & protocol instruments on the bus.
   - Automatically creating, starting, and supervising a dedicated Docker
@@ -1054,7 +1055,14 @@ class InstrumentPodManager:
         instruments_dir: Optional[str] = None,
         plugins_dir: Optional[str] = None,
     ):
-        self.docker = docker_client or DockerEngineClient()
+        # DOCKER IS DOCKTOR'S (BM-11, owner decision 2026-10-30): this node
+        # holds no socket, so every container call is a bus request to DockTor
+        # (docktor_client.py). DockerEngineClient stays for the tests that
+        # drive the socket/CLI fallbacks directly; nothing defaults to it.
+        if docker_client is None:
+            import docktor_client
+            docker_client = docktor_client.DockTorBusClient(broker_host, broker_port)
+        self.docker = docker_client
         self.broker_host = broker_host
         self.broker_port = broker_port
         self.auto_launch = auto_launch

@@ -15,10 +15,11 @@ use super::*;
 /// lane, not this test — this test is here so the reason is not re-discovered.
 #[test]
 fn the_hunters_table_is_not_published_under_the_undeclared_root() {
-    assert_eq!(HUNTERS_TOPIC, "APK.audio/Gui/Hunters");
+    assert_eq!(HUNTERS_TOPIC.as_str(), "APK.audio/Gui/Hunters");
     assert!(
-        !HUNTERS_TOPIC.starts_with(LIVE_TABLE_PREFIX),
-        "the grammar does not admit {LIVE_TABLE_PREFIX}, and this table is read by a tracked frame"
+        !HUNTERS_TOPIC.starts_with(LIVE_TABLE_PREFIX.as_str()),
+        "the grammar does not admit {}, and this table is read by a tracked frame",
+        *LIVE_TABLE_PREFIX
     );
     // Its digest key cannot collide with a protocol category, which shares the
     // map: no category name can contain a NUL.

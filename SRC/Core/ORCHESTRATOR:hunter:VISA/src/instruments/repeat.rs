@@ -61,10 +61,12 @@ fn unit_blocks(root: &Path, itype: &str) -> (Option<Value>, Map<String, Value>) 
 /// UI act that touches no instrument, which is the point of being able to drop
 /// a module out of a link without first putting it back where it was.
 fn link_veto_topic(itype: &str, device: &Device) -> String {
-    format!(
-        "APK.audio/Gui/Link/{itype}/{}/exclude",
-        device_folder_slug(device)
-    )
+    // The contract's `gui` builder (BM-06); a slug the segment rule refuses is
+    // joined under the same root so the toggle keeps one address.
+    let slug = device_folder_slug(device);
+    apkaudio_contracts::topics::gui(&["Link", itype, &slug, "exclude"]).unwrap_or_else(|_| {
+        format!("{}/Link/{itype}/{slug}/exclude", apkaudio_contracts::topics::GUI_ROOT)
+    })
 }
 
 /// What to call each bar in a bank graph.
