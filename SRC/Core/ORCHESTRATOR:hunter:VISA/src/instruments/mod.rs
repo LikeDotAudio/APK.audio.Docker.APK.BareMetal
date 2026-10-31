@@ -63,6 +63,7 @@ mod panel_template;
 mod roster;
 
 // Every device presents its own panel, retained on the bus — see its header.
+pub mod esp32;
 pub mod present;
 
 // ── The façade: every path an importer names resolves unchanged ────────────

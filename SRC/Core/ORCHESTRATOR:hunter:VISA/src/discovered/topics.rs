@@ -61,7 +61,7 @@ pub(crate) fn announces_a_rebuild(topic: &str, retained: bool) -> bool {
 ///
 /// `SCAN_STATE_TOPIC` and `CLEAR_TOPIC` both live under this prefix, so they
 /// come along with it.
-pub(super) static SUBSCRIPTIONS: LazyLock<[String; 3]> = LazyLock::new(|| [
+pub(super) static SUBSCRIPTIONS: LazyLock<[String; 4]> = LazyLock::new(|| [
     topics::protocols_wildcard(),
     // Device STATUS (PLAN-3318.01): one retained presence document per device,
     // written on a transition only, so this adds a replay and then silence.
@@ -70,6 +70,9 @@ pub(super) static SUBSCRIPTIONS: LazyLock<[String; 3]> = LazyLock::new(|| [
     // topics we exist to delete. `Discovered/#` would also replay every table we
     // publish — tens of kilobytes of rows we already have, read back for nothing.
     format!("{}/+/config", *LIVE_TABLE_PREFIX),
+    // Every ESP32 board's heartbeat: which boards present a panel
+    // (instruments::esp32). Retained, one per board, beaten rarely.
+    crate::instruments::esp32::HEARTBEAT_SUBSCRIPTION.clone(),
 ]);
 
 /// The fleet table of hunters: `Gui/Discovered/Hunters`, one row per AGENT.

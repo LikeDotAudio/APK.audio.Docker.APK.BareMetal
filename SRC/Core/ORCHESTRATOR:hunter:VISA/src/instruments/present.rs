@@ -125,6 +125,10 @@ pub fn present(
     // And the Discovered tabs, the other panels this node writes (PLAN-3427.01).
     // Their keys all start `Discovered-`, which no device folder's slug does.
     documents.extend(crate::discovered::presented::panel_documents(root));
+    // And every ESP32 board whose heartbeat says online, from the DATA.ESP32
+    // manifests (`esp32.rs`). Keys start `ESP32-`; a board gone is a key gone,
+    // which the loop below clears like any other.
+    documents.extend(super::esp32::panel_documents());
     let (mut published, mut cleared) = (0, 0);
 
     for (key, document) in &documents {

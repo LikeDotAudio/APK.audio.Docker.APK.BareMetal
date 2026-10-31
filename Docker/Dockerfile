@@ -248,6 +248,16 @@ RUN set -eu; \
     [ "$members" -gt 0 ] || { echo "read no members from $ws/Cargo.toml — the manifest moved"; exit 1; }; \
     echo "all $members workspace members present"
 
+# THE DATA.ESP32 MANIFESTS, JSON ONLY. The orchestrator presents each online
+# ESP32 board's panel at Gui/Panels/ESP32-<node> from them
+# (instruments/esp32.rs) — the firmware publishes telemetry, DATA.ESP32
+# describes it. Copied above for the config staging; staged here without the
+# crate's Rust so the runtime carries ~0.2 MB of descriptions, not its source.
+RUN cd /src/PODS/POD.THICK/DATA/DATA.ESP32/SRC \
+ && mkdir -p /staged-esp32 \
+ && find . -path ./target -prune -o -name '*.json' -print0 | xargs -0 cp --parents -t /staged-esp32 \
+ && test -f /staged-esp32/ESP32.json
+
 # ---------- runtime ----------
 FROM debian:bookworm-slim AS runtime
 
@@ -339,6 +349,9 @@ COPY PODS/POD.THICK/NODE.BareMetal/SRC/build_container.py ./BareMetal/build_cont
 # `template_roots` and the crate COPYs above. Its own stack now:
 # PODS/POD.THICK/INSTRUMENTS, which IS the library — it lost its DATA parent
 # and its SRC/ level in the same rename.
+# The DATA.ESP32 manifests, at instruments::esp32's IMAGE_MANIFESTS.
+COPY --from=build /staged-esp32/ ./Data/DATA.ESP32/
+
 # KEPT BY DESIGN (house rule: INSTRUMENTS is baked into the images that read it).
 COPY ["PODS/POD.THICK/INSTRUMENTS", "./Instruments"]
 

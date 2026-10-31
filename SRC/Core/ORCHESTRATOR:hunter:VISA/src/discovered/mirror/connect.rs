@@ -120,6 +120,11 @@ impl Mirror {
                         if announces_a_rebuild(&publish.topic, publish.retain) {
                             thread_rebuild.notify_one();
                         }
+                        // A board coming online or going offline changes the
+                        // panel set; the rebuild is what presents or clears it.
+                        if crate::instruments::esp32::observe(&publish.topic, &payload) {
+                            thread_rebuild.notify_one();
+                        }
                     }
                     Err(e) => {
                         // The eventloop reconnects on its own; log once per blip
