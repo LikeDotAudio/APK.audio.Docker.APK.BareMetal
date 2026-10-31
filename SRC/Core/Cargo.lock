@@ -187,7 +187,6 @@ dependencies = [
 name = "apkaudio-data-migration"
 version = "0.1.0"
 dependencies = [
- "apkaudio-contracts",
  "csv",
  "scraper",
  "serde",
