@@ -120,3 +120,17 @@ fn a_tab_name_that_is_a_live_category_survives_the_sweep() {
 
     assert!(survived, "a live category's own folder was swept as a leftover");
 }
+
+/// A manifest key starting with `_` (`_note`) is a comment, not a category: it
+/// must not become an always-present tab (and so a `Discovered-…__note` panel).
+#[test]
+fn a_manifest_comment_key_is_not_a_category() {
+    let root = std::env::temp_dir().join(format!("apk-tabs-note-{}", std::process::id()));
+    std::fs::create_dir_all(root.join("INSTRUMENTS")).unwrap();
+    std::fs::write(root.join("INSTRUMENTS/manifest.json"),
+                   r#"{"_note": "what this file is", "DMM": {}}"#).unwrap();
+    let cats = always_present(&root);
+    assert!(cats.contains("DMM"), "the instrument category is present: {cats:?}");
+    assert!(!cats.iter().any(|c| c.starts_with('_')), "a comment key became a tab: {cats:?}");
+    let _ = std::fs::remove_dir_all(&root);
+}

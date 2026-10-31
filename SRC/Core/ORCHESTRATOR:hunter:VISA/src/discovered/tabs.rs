@@ -25,7 +25,11 @@ pub(super) fn always_present(root: &Path) -> BTreeSet<String> {
     let manifest = crate::library_root(root).join("manifest.json");
     match std::fs::read_to_string(&manifest) {
         Ok(body) => match serde_json::from_str::<serde_json::Value>(&body) {
-            Ok(serde_json::Value::Object(map)) => cats.extend(map.keys().cloned()),
+            // A key starting with `_` (`_note`) is the manifest's comment, not a
+            // category: it got a tab of its own, and a panel on the bus.
+            Ok(serde_json::Value::Object(map)) => {
+                cats.extend(map.keys().filter(|k| !k.starts_with('_')).cloned())
+            }
             _ => println!("⚠️  [DISCOVERED-GUI] {} is not a JSON object", manifest.display()),
         },
         // Not fatal: without it the instrument tabs simply go back to appearing
