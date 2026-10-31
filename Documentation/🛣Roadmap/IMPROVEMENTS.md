@@ -5,6 +5,4 @@ What this repo should change to meet the standard, most valuable first. Source: 
 
 Every other item is delivered — see [🌍Publishing/DELIVERY.md](../%F0%9F%8C%8DPublishing/DELIVERY.md#delivered-from-the-2026-10-30-audit). What is left needs the owner.
 
-| # | Improvement | Category | Effort (S/M/L) | Evidence |
-|---|---|---|---|---|
-| 2 | **Needs owner:** create a GitHub repository for `FIRMWARE/ESP32_Beskar2d2`, then move it there and register it as a submodule here | Coupling & Cohesion | S | finding 12; `ARCHITECTURE.md` "The firmware" |
+All audit items delivered — see [🌍Publishing/DELIVERY.md](../%F0%9F%8C%8DPublishing/DELIVERY.md).

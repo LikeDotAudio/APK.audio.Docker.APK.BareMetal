@@ -58,6 +58,7 @@ Other images copy parts of this repository: `POD.manager/MANAGER.Docktor` takes 
 - Verified: `APK_PARITY=1 SRC/check.sh` (orchestrator 208 tests, incl. `discovered::presented` ×2).
 
 ## Delivered from the 2026-10-30 audit
+- **Firmware in its own repository** — `FIRMWARE/ESP32_Beskar2d2` split out with its history (`git subtree split`) into private `LikeDotAudio/APK.firmware.ESP32_Beskar2d2` and registered here as a submodule (2be77b3, 5562123), 2026-10-31 with the owner's go-ahead.
 - **Release tag `baremetal-v0.2.0`** (oaRustCore 0.2.0) at e03b46a — pushed 2026-10-31 with the owner's go-ahead.
 
 - **No plugin compiled into the node; dependencies by version** — `oaRustCore` no longer links PLUGIN.AES70/MIDI/OSC/PTP/VISA with their `python` features (the six doors `aes70_ocp1`, `midi_engine`, `midi_mapper`, `osc_socket`, `ptp_clock`, `ptp_parser` are gone; no Python in the image imported them), the orchestrator dropped its unused `oaRustCore` and its PLUGIN.AES70 dev-dependency, and `apkaudio-contracts`, `apk-plugin-runner`, `apkaudio-bench` and `apkaudio-data-migration` are git deps by tag/rev `[patch]`ed to the checkout (`SRC/Core/Cargo.toml`, `ORCHESTRATOR:hunter:VISA/Cargo.toml`, `MANAGER:process:BAREMETAL/Cargo.toml`); `Cargo.lock` lost ~360 lines. `oaRustCore` bumped to 0.2.0. Verified: `cargo test --workspace --offline`, `docker build` (import gate `oaRustCore ok`). PLUGIN.MIDI's `Test/midi_tester.py` imported `midi_engine` — handoff filed.
