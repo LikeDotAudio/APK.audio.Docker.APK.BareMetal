@@ -49,6 +49,14 @@ Other images copy parts of this repository: `POD.manager/MANAGER.Docktor` takes 
 - No registry: every machine builds `node-baremetal:local` itself.
 - A compose change (such as the `baremetal-state` mount) reaches a running node only with `up -d` (a recreate); an image change needs `--build`.
 
+## Delivered 2026-10-31: portable file names (no `:` `|` or case twins)
+
+- The monorepo now checks out on Windows and macOS: no tracked name holds `<>:"|?*`, a trailing dot or space, a device name or a case-only twin. Colon folders became dot folders (the POD.x convention).
+- Renamed: `SRC/Baremetal:Manager` → `SRC/Baremetal.Manager`; under `SRC/Core/`: `ORCHESTRATOR.hunter.VISA`, `CORE.engine.RUST`, `DOCS.verifier.LINKS`, `TEST.runner.PYTHON`, `TEST.orchestrator.SUITE`, `DATABASE.schema.SQL`, `DATABASE.storage.JSON`, `MANAGER.process.BAREMETAL` (each was `A:b:C`).
+- Followed: `Core/Cargo.toml` members and `[lib] path`, every `sys.path` entry and test (`check.sh`, `test/*.py`, `container_image.py`, `cargo_workspace.py`, `protocol_census.py`), and the Dockerfile `COPY` lines. `protocol_token` already split on `.`, so tokens and topics are unchanged (`names_tests.rs` still green).
+- Verified: `cargo check --workspace` in `SRC/Core`, `cargo test -p apkaudio-orchestrator broker::modules`, `pytest TEST.runner.PYTHON` (8 passed), `test/check-broker-candidates.py`, `check-discovered-join.py`, `check-stale-clear.py`, `check-crate-name-collisions.py`.
+- Reaching a running node needs `up-stack.sh NODE.BareMetal` (the image still carries the old names until rebuilt).
+
 ## Delivered 2026-10-31: PLAN-3427.01, panels on the bus, no shared volume
 
 - Every panel the orchestrator generates is presented retained at `APK.audio/System/Gui/Panels/<key>` (contract builder `topics::gui_panels`): the device consoles as before, and now each Discovered tab folder (`discovered/presented.rs`, keys `Discovered-<tab>`, placement `Discovered/<group>`). The presented ledger moved to `APK_STATE_DIRECTORY`.
