@@ -275,21 +275,19 @@ pub struct BusAgents {
     pub spog_bridge: bool,
     /// `services::discovered_panels::spawn` — the Discovered mirror.
     pub discovered_mirror: bool,
-    /// `services::data_migration::spawn` — the importers' inbox.
-    pub data_migration: bool,
 }
 
 impl BusAgents {
     /// How many broker clients the fields above account for (the probe is a
     /// bare TCP connect, not a client).
     #[cfg(test)]
-    pub const CLIENTS: usize = 5;
+    pub const CLIENTS: usize = 4;
 
     pub fn any(&self) -> bool {
         let BusAgents {
-            probe_public_broker, config_publish, pulse, spog_bridge, discovered_mirror, data_migration,
+            probe_public_broker, config_publish, pulse, spog_bridge, discovered_mirror,
         } = *self;
-        probe_public_broker || config_publish || pulse || spog_bridge || discovered_mirror || data_migration
+        probe_public_broker || config_publish || pulse || spog_bridge || discovered_mirror
     }
 }
 
@@ -304,7 +302,6 @@ impl Args {
             pulse: on,
             spog_bridge: on,
             discovered_mirror: on,
-            data_migration: on,
         }
     }
 }
@@ -331,7 +328,6 @@ mod no_mqtt_tests {
                 pulse: true,
                 spog_bridge: true,
                 discovered_mirror: true,
-                data_migration: true,
             }
         );
     }
@@ -351,7 +347,7 @@ mod no_mqtt_tests {
         let local = Args::parse_from(["apkaudio-orchestrator", "--local-only"]).bus_agents();
         assert!(!local.probe_public_broker);
         assert!(local.config_publish && local.pulse && local.spog_bridge
-            && local.discovered_mirror && local.data_migration);
+            && local.discovered_mirror);
     }
 
     /// The guard on the CAUSE. Every `rumqttc` client this binary constructs

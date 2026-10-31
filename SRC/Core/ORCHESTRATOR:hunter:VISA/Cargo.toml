@@ -50,7 +50,6 @@ open = "5.1"
 # `axum::serve`, and Shared is it.
 tower = { version = "0.4", features = ["make", "util"] }
 chrono = "0.4"
-base64 = "0.21"
 oaRustCore = { path = ".." }
 regex = "1.10"
 

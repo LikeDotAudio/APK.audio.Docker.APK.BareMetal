@@ -7,6 +7,5 @@
 //! and its own task; `main` starts it and does not otherwise talk to it.
 
 pub mod bridges;
-pub mod data_migration;
 pub mod discovered_panels;
 pub mod spog_bridge;

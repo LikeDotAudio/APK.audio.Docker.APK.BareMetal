@@ -251,7 +251,6 @@ dependencies = [
  "apkaudio-bench",
  "apkaudio-contracts",
  "axum",
- "base64 0.21.7",
  "cc",
  "chrono",
  "clap",

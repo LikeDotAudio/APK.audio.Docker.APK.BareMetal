@@ -16,8 +16,10 @@
 //! Anything with a BODY lives under `services::`, not here, and that is the
 //! line: a spawn whose closure is a call belongs to the spine, a spawn whose
 //! closure is a program does not. `services::discovered_panels` owns the
-//! Discovered mirror and its rebuilds; `services::data_migration` the importers'
-//! inbox; `services::bridges` starts the SPOG translator. Every plugin this
+//! Discovered mirror and its rebuilds; `services::bridges` starts the SPOG
+//! translator. (The Data Migration importers' inbox is gone: each importer is a
+//! POD.workers job worker, `wireless_ias`/`_soundbase`/`_wwb`/`_csv`, and the
+//! frames post their files to it — LOOSE-datamigration-frames-to-workers.) Every plugin this
 //! process used to run is a container since PLAN-3316.01 — the OSC, MIDI and
 //! AES70 pumps, every hunter, and last the VISA agent (`PLUGIN.VISA`,
 //! `apk-visa`), whose scan-state announcements are the panel builder's cue. Each
@@ -491,12 +493,6 @@ async fn main() {
     if args.no_scan {
         println!("ℹ️  [VISA] --no-scan is the VISA plugin's now: set APK_VISA_NO_SCAN=1 on Plugin-VISA.");
     }
-    // The Data Migration importers' inbox. Was started from inside the VISA
-    // write daemon, which it shares nothing with (PLAN-3316.01 step 6.6).
-    if bus.data_migration {
-        services::data_migration::spawn(mqtt_host.clone(), mqtt_port);
-    }
-
     // Sub-router for API endpoints
     let api_state = api::ApiState { root_dir: root.clone() };
     let api_router = api::router(api_state);

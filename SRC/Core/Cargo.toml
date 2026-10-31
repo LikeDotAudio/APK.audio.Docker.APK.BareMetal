@@ -27,8 +27,9 @@ path = "CORE:engine:RUST/lib.rs"
 [dependencies]
 apkaudio-contracts = { path = "../contracts/rust" }
 # The importers are a softapp and live under Softapps/ (PLAN-603.01).
-# lib.rs re-exports this crate as `data_migration` so oaRustCore::data_migration::…
-# still resolves for ORCHESTRATOR:hunter:VISA/src/services/data_migration.rs.
+# lib.rs re-exports this crate as `data_migration`; CORE:engine:RUST/PARSER/csv_parser.rs
+# reads the CSV importer through it. (The orchestrator's DataMigration inbox that
+# also used it is gone: LOOSE-datamigration-frames-to-workers.)
 apkaudio-data-migration = { path = "../../../../POD.THIN/Softapps/MANAGEMENT_AND_UTILITIES/MANAGEMENT.DataMigration" }
 pyo3 = { version = "0.21.2", features = ["extension-module"] }
 numpy = "0.21.0"
