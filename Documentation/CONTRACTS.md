@@ -40,7 +40,7 @@ The node's supervisor publishes outside this mailbox: a retained `AgentHeartbeat
 
 What this node publishes and what it depends on change by version, written here, never by a sibling's HEAD (2026-10-30 audit).
 
-- **Dependencies.** Every crate from another repository is named in `SRC/Core/**/Cargo.toml` by repository and tag or rev (SDK `sdk-v0.5`, LIB.BENCH `9b71355`, MANAGEMENT.DataMigration `6d430db`). Moving to a new release is editing that tag in one commit; the `[patch]` tables keep the monorepo build local.
+- **Dependencies.** Every crate from another repository is named in `SRC/Core/**/Cargo.toml` by repository and tag or rev (SDK `sdk-v0.5`, LIB.BENCH `bench-v0.2.0`, LIB.MQTT `mqtt-v0.2.0`, MANAGEMENT.DataMigration `d03d6c9`). Moving to a new release is editing that tag in one commit; the `[patch]` tables keep the monorepo build local.
 - **`oaRustCore`.** Its version (`SRC/Core/Cargo.toml` and `pyproject.toml`, kept equal) is bumped whenever its Python surface changes — a minor bump for a submodule added or removed while it is 0.x. **0.2.0** (2026-10-30): `aes70_ocp1`, `midi_engine`, `midi_mapper`, `osc_socket`, `ptp_clock`, `ptp_parser` removed (the protocol plugins are containers; no Python in this image imported them).
 - **Topics.** A topic this node stops publishing or starts publishing elsewhere is listed below with its date and its replacement, and the old one is kept for at least one release where a reader still exists.
 - **Tags.** The repository is tagged `baremetal-v<oaRustCore version>` at each bump. *Needs owner:* no tag has been published yet.

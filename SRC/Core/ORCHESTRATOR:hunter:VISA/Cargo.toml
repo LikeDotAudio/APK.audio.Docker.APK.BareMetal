@@ -25,11 +25,11 @@ if-addrs = "0.15"
 # NO apkaudio-visa SINCE PLAN-3316.01 step 6.6: the VISA agent is PLUGIN.VISA's
 # own container (`apk-visa`). What the panel builder still reads of the bench —
 # the device document, the declared sheets, the trigger rule — is LIB.BENCH.
-apkaudio-bench = { git = "https://github.com/LikeDotAudio/APK.lib.BENCH", rev = "9b713556dca65276995c0bdaedf8f1c741cef774" }
+apkaudio-bench = { git = "https://github.com/LikeDotAudio/APK.lib.BENCH", tag = "bench-v0.2.0" }
 # The [mqtt] broker section and the local-host rule, typed (LIB.MQTT IMPROVEMENTS
 # #3): broker/select.rs reads the section with `BrokerConfig::from_ini` and
 # mqtt.rs asks `is_local_host`, so the node and every plugin share one parser.
-apkaudio-mqtt = { git = "https://github.com/LikeDotAudio/APK.plugin.protocol.MQTT", rev = "307c19fabc27689111e20b27b99c25e31f6ee9d6" }
+apkaudio-mqtt = { git = "https://github.com/LikeDotAudio/APK.plugin.protocol.MQTT", tag = "mqtt-v0.2.0" }
 # NO apkaudio-sql, -ember, -maclookup, -mqtt, -ncp, -smpte2138 OR -snmp SINCE
 # PLAN-3316.01 (owner decision (c), 2026-09-27): they were linked for ONE
 # reason, `self_test::REGISTRY`, and that table and its listener are gone. Only

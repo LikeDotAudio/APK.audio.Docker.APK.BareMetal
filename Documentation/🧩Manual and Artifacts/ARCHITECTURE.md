@@ -46,9 +46,9 @@ Core links five crates from other repositories, each named by repository and ver
 |---|---|---|---|
 | `apkaudio-contracts` | APK.plugin.SDK `sdk-v0.5` | `SRC/contracts/rust` | every member |
 | `apk-plugin-runner` | APK.plugin.SDK `sdk-v0.5` | `DISCOVERY.Engine/SRC/RUNNER` | orchestrator (presence) |
-| `apkaudio-bench` | APK.lib.BENCH `9b71355` | `LIBRARY/LIB.BENCH/SRC` | orchestrator (panel builder) |
-| `apkaudio-mqtt` | APK.plugin.protocol.MQTT `307c19f` | `LIBRARY/LIB.MQTT/SRC` | orchestrator (`[mqtt]` section via `BrokerConfig::from_ini`, `is_local_host`) |
-| `apkaudio-data-migration` | APK.softapp.DataMigration `6d430db` | `POD.THIN/Softapps/MANAGEMENT_AND_UTILITIES/MANAGEMENT.DataMigration` | `oaRustCore` (CSV door) |
+| `apkaudio-bench` | APK.lib.BENCH `bench-v0.2.0` | `LIBRARY/LIB.BENCH/SRC` | orchestrator (panel builder) |
+| `apkaudio-mqtt` | APK.plugin.protocol.MQTT `mqtt-v0.2.0` | `LIBRARY/LIB.MQTT/SRC` | orchestrator (`[mqtt]` section via `BrokerConfig::from_ini`, `is_local_host`) |
+| `apkaudio-data-migration` | APK.softapp.DataMigration `d03d6c9` | `POD.THIN/Softapps/MANAGEMENT_AND_UTILITIES/MANAGEMENT.DataMigration` | `oaRustCore` (CSV door) |
 
 `Cargo.lock` records the patched paths, so a build with an unchanged lock never touches the network (`cargo metadata --offline --locked` resolves). Changing a tag/rev, or anything that makes cargo re-resolve, needs the network once to read the named commit — the same as for every plugin. The dependency on DataMigration runs one way: its manifest depends on nothing of this node's, so the cross-pod cycle the audit found is gone. No plugin crate is linked (the five `python`-feature crates and the AES70 dev-dependency left on 2026-10-30): the node talks to the plugins over the bus.
 
