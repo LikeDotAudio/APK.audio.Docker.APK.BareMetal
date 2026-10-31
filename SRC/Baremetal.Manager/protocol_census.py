@@ -340,6 +340,13 @@ def publisher_topic(folder_token: str, sections):
     module's, and inventing `.../MILAN` for it put a retained `status = online` on
     the bus under a name nothing else used.
 
+    FAILING A NAMED SECTION, THE ONE SECTION THAT DECLARES ITS OWN `topic`
+    describes the folder (NODE.BareMetal 5229192, mqtt.rs `module_topic`).
+    LIB.SNMP is `[lib_snmp]` with `topic = .../lib_snmp`, so its disabled status
+    stays off PLUGIN.SNMP's `snmp` root, and the orchestrator publishes
+    `Protocols/lib_snmp` for it; a census without the fallback skipped it. Two
+    such sections, or none, still describe nothing.
+
     Returns (topic, section_name), with `section_name` None when the publisher
     skips the folder. The topic is still returned in that case, because it is the
     address a reader would look under and saying "nothing is there" needs a name.
@@ -347,6 +354,10 @@ def publisher_topic(folder_token: str, sections):
     for name, keys in sections:
         if name.lower() == folder_token.lower():
             return (keys.get("topic") or "%s/%s" % (PROTOCOL_ROOT, name)), name
+    declared = [(name, keys) for name, keys in sections if "topic" in keys]
+    if len(declared) == 1:
+        name, keys = declared[0]
+        return (keys["topic"] or "%s/%s" % (PROTOCOL_ROOT, name)), name
     return ("%s/%s" % (PROTOCOL_ROOT, folder_token)), None
 
 
@@ -542,6 +553,9 @@ def scan_directory(root: str, modules: list, unclassified: list):
             if sections:
                 section_token, keys = sections[0][0], dict(sections[0][1])
         if section_found:
+            # The section the publisher reads is the crate's own -- the named
+            # one, or the one that declares a topic (`publisher_topic`).
+            section_token = publisher_section
             keys = dict(next(k for n, k in sections if n == publisher_section))
 
         enabled = keys.get("enabled")
