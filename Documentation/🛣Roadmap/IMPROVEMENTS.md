@@ -7,5 +7,4 @@ Every other item is delivered — see [🌍Publishing/DELIVERY.md](../%F0%9F%8C%
 
 | # | Improvement | Category | Effort (S/M/L) | Evidence |
 |---|---|---|---|---|
-| 1 | **Needs owner:** publish the first release tag (`baremetal-v0.2.0`, the `oaRustCore` version the versioning policy in `CONTRACTS.md` names) | Change management | S | no tags; policy in `Documentation/CONTRACTS.md` "Versions and deprecations" |
 | 2 | **Needs owner:** create a GitHub repository for `FIRMWARE/ESP32_Beskar2d2`, then move it there and register it as a submodule here | Coupling & Cohesion | S | finding 12; `ARCHITECTURE.md` "The firmware" |
