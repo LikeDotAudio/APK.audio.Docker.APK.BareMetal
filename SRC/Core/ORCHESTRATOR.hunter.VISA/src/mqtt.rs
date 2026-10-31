@@ -448,6 +448,15 @@ mod tests {
     fn a_module_its_own_config_turns_off_is_published_disabled_not_online() {
         let off = Ini::load_from_str("[snmp]\nenabled = false\n").unwrap();
         assert_eq!(module_status(&off, "snmp"), "disabled");
+        let on = Ini::load_from_str("[snmp]\nenabled = true\n").unwrap();
+        assert_eq!(module_status(&on, "snmp"), "online");
+        let silent = Ini::load_from_str("[ptp]\ninterface = eth0\n").unwrap();
+        assert_eq!(module_status(&silent, "ptp"), "online");
+        let stub = Ini::load_from_str("[nmos]\n").unwrap();
+        assert_eq!(module_status(&stub, "nmos"), "stub");
+        // `disabled` wins over `stub`: a stub that is also off is off.
+        let both = Ini::load_from_str("[mdns]\nenabled = false\n").unwrap();
+        assert_eq!(module_status(&both, "mdns"), "disabled");
     }
 
     #[test]
@@ -465,15 +474,6 @@ mod tests {
         assert!(module_topic(&two, "SNMP").is_none(), "two candidates describe nothing");
         let none = Ini::load_from_str("[other]\nenabled = true\n").unwrap();
         assert!(module_topic(&none, "SNMP").is_none());
-        let on = Ini::load_from_str("[snmp]\nenabled = true\n").unwrap();
-        assert_eq!(module_status(&on, "snmp"), "online");
-        let silent = Ini::load_from_str("[ptp]\ninterface = eth0\n").unwrap();
-        assert_eq!(module_status(&silent, "ptp"), "online");
-        let stub = Ini::load_from_str("[nmos]\n").unwrap();
-        assert_eq!(module_status(&stub, "nmos"), "stub");
-        // `disabled` wins over `stub`: a stub that is also off is off.
-        let both = Ini::load_from_str("[mdns]\nenabled = false\n").unwrap();
-        assert_eq!(module_status(&both, "mdns"), "disabled");
     }
 
     // THE AES70 BRIDGE'S HALF OF "THE RETAINED CONFIG AND THE LIVE DATA NAME
