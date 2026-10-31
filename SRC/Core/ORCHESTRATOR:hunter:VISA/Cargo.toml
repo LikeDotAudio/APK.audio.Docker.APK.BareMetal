@@ -38,14 +38,14 @@ apkaudio-mqtt = { git = "https://github.com/LikeDotAudio/APK.plugin.protocol.MQT
 # test is its own crate's `cargo test`.
 # Presence (PLAN-3318.01): the VISA scan reports its instruments through the
 # same status tracker every discovery plugin uses.
-apk-plugin-runner = { git = "https://github.com/LikeDotAudio/APK.plugin.SDK", tag = "sdk-v0.6" }
+apk-plugin-runner = { git = "https://github.com/LikeDotAudio/APK.plugin.SDK", tag = "sdk-v0.7" }
 clap = { version = "4.5", features = ["derive", "env"] }
 # set-header: index.html must be revalidated, or the ?v= widget
 # cache-busting in it can never be seen. See the layer in main.rs.
 tower-http = { version = "0.5", features = ["fs", "cors", "set-header"] }
 rust-ini = "0.21"
 rumqttc = "0.24"
-apkaudio-contracts = { git = "https://github.com/LikeDotAudio/APK.plugin.SDK", tag = "sdk-v0.6" }
+apkaudio-contracts = { git = "https://github.com/LikeDotAudio/APK.plugin.SDK", tag = "sdk-v0.7" }
 walkdir = "2.5"
 open = "5.1"
 # `make` is for `tower::make::Shared`: the prefix rewrite in main.rs must run
