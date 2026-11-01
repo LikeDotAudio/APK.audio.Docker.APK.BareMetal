@@ -7,8 +7,10 @@ Owns: reading `agents.json`, telling every agent where the bus is, starting it,
 restarting it with backoff, running the periodic ones on their clock, and
 answering for this node at five addresses:
 
-    GET  /status              this process and its seven agents
-    GET  /agents              the roster alone
+    GET  /status              this process and its agents, each with `serving`
+    GET  /agents              the roster alone (both also through the gateway,
+                              GET only: WEB.Traffic-Router, ROAD-3478)
+    GET  /plugins[...]        every plugin's retained incoming/api + `serving`
     GET  /protocols           every protocol and discovery module, and where
     GET  /protocols/<module>  their sources disagree — one module, or all
     GET  /x-nmos/node/v1.3/   the roster as an IS-04 node: a Device per agent
@@ -19,8 +21,19 @@ It is the `supervisor` that `contracts/src/topics/tree.ts` already names as a
 consumer of `APK.audio/System/Agents/{agent}`.
 
 Must not: interpret an agent. Every agent finds its own devices, publishes its
-own heartbeat and decides its own topics; this process only decides whether one
-is running. Anything here that knows what an agent MEANS belongs in the agent.
+own heartbeat and decides its own topics; this process decides whether one is
+running (its PID, from `waitpid`) and ASKS whether it is serving — and does not
+answer that second question itself (ROAD-3472, ROAD-3478). Each agent and
+each plugin serves its own `GET /telemetry` on 127.0.0.1 (apk-plugin-runner's
+loopback.rs, or the Python runner's twin), at the port its compiled-in
+`agent.toml` declares; this process polls that port — a roster agent's from
+agents.json `telemetry.port` (refresh_agent_serving), a plugin's from the
+`loopback` block of its retained incoming/api (join_plugin_serving), every
+TELEMETRY_POLL_SECONDS — and reads the answer by contracts' rule
+(`baremetal_telemetry.observed_state`): the agent's packet COUNTER decides
+`running` (none yet) or `serving`, the document only `failed` / `stub`, and no
+answer is `unknown`, never green. An alive PID alone is not evidence of
+traffic. Anything here that knows what an agent MEANS belongs in the agent.
 
 The protocol plane does not breach that. A MODULE is not an agent: sixteen of
 the protocol crates are threads inside one agent and have no process to

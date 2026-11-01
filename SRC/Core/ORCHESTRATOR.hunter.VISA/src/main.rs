@@ -395,6 +395,12 @@ async fn main() {
         return;
     }
 
+    // LOOPBACK TELEMETRY (ROAD-3478): GET /status and /telemetry on
+    // 127.0.0.1 at agent.toml's port, read by the supervisor through
+    // agents.json. Here, after the generators, so a one-shot run binds nothing.
+    apk_plugin_runner::__declare_manifest!("agent.toml");
+    apk_plugin_runner::loopback::start("orchestrator", &serde_json::json!({}));
+
     // One broker address for every agent, decided once and said out loud:
     // the operator's flag, else the declared public broker if it answers, else
     // the local one. broker.rs is the whole of the policy and the reasoning.

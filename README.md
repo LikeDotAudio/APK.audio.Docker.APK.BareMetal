@@ -10,7 +10,7 @@ The terminal-node container: **one image, deployed to every machine that sits on
 | **Source** | `SRC/` (this repository — https://github.com/LikeDotAudio/APK.audio.Docker.APK.BareMetal.git) |
 | **Family / Category** | NODE — Ring 1/2 bare metal; `network_mode: host` |
 | **Containers** | `Node-BareMetal` (image `node-baremetal:local`, entry `python3 /app/BareMetal/Manager.py serve`) and `Node-FramesRelay` (`node:22-alpine`) |
-| **Ports** (host network, loopback) | `8100` supervisor status / plugin gateway / IS-04 (`APK_STATUS_BIND`, `APK_STATUS_PORT`); `8090` the orchestrator's `/api/frames` (`APK_FRAMES_PORT`, bound to `APK_FRAMES_BIND` = loopback + `docker0`) |
+| **Ports** (host network, loopback) | `8100` supervisor status / plugin gateway / IS-04 (`APK_STATUS_BIND`, `APK_STATUS_PORT`); `8090` the orchestrator's `/api/frames` (`APK_FRAMES_PORT`, bound to `APK_FRAMES_BIND` = loopback + `docker0`); `8240` the orchestrator's loopback telemetry (`agent.toml`, `APK_TELEMETRY_PORT`) |
 | **Volumes** | `apkaudio-baremetal_baremetal-state` on `/var/lib/apkaudio` (the exchange database and interface reports), `apkaudio_frames-socket` (the relay's unix socket), `apk-audio-logs` (external); no Docker socket — instrument containers are asked of DockTor on the bus 
 | **Web Portal Entry** | none of its own; the gateway reaches `/api/frames` through `frames.sock`, `/plugins*` (this node's `:8100`) through `node.sock`, and PLUGIN.AES67's page (`:8130`) through `aes67.sock` — all kept by `Node-FramesRelay` |
 
@@ -67,12 +67,14 @@ NODE.BareMetal/
 
 | Route | |
 |---|---|
-| `GET /`, `/status`, `/agents`, `/api` | the roster, what is running, the route list |
+| `GET /`, `/status`, `/agents`, `/api` | the roster, what is running and whether each is serving, the route list. `/status` and `/agents` are also reachable through the gateway, GET only |
 | `POST /agents/<id>/{start,stop,restart}` | **no authentication** — which is why it binds the loopback |
 | `GET /protocols[.json]`, `/protocols/<module>[.json]` | `protocol_census.py` rendered by `protocol_pages.py` |
 | `GET /plugins`, `/plugins/<token>`, `/plugins/<token>/<section>`; `POST /plugins/<token>/refresh` | every plugin's retained `incoming/api` document; refresh presses `outgoing/api_get`. **503** when the broker cannot be reached, never an empty list |
 | `GET /x-nmos/node/v1.3/`, `/self`, `/devices` | the roster as an IS-04 node (`nmos_node.py`); served, never registered |
 | `GET /instruments`, `/instruments/<id>`; `POST /instruments/<id>/{start,stop,restart}`, `/instruments/discover` | `instrument_launcher.py` — one docker container per discovered instrument |
+
+**Running is not serving (ROAD-3472, ROAD-3478).** The supervisor knows an agent is *running* from its PID (`waitpid`), and asks whether it is *serving*: every agent on `apk-plugin-runner` (the Rust `loopback.rs` or the Python twin) answers `GET /telemetry` on `127.0.0.1` at the port its compiled-in `agent.toml` declares. The supervisor polls that port every 5 s — a roster agent's from `agents.json` `"telemetry": {"port": N}` (the orchestrator: 8240), a plugin's from the `loopback` block of its retained `incoming/api` — and reads the answer by contracts' rule: zero packets counted is `running`, any is `serving`, a declared fault `failed`, a stub manifest `stub`, and **no answer `unknown`** (never green). `/status`, `/agents` and `/plugins` carry the result as each entry's `serving` block. Ports come from one range, `DISCOVERY.Engine/SRC/RUNNER/loopback-ports.ini` (8190–8259); `check-loopback-ports.py` there refuses a clash. A bridge-networked container (MIDI, NETBOX, NETGEAR, OSC, SNMP, SPACENAVIGATOR, TRENDNET, the workers) has its own loopback the supervisor cannot reach, and reads `unknown` here.
 
 On the bus the supervisor publishes its own retained `AgentHeartbeat` at `APK.audio/System/Agents/baremetal-<node>` with a matching Last Will, and a non-retained `AgentCounters` sample at `APK.audio/System/Counters/baremetal-<node>`.
 
@@ -124,7 +126,7 @@ and each plugin publishes one retained `incoming/api` document from `apk-plugin-
 - **One image, one variable.** Everything about a terminal node is the same everywhere except where the bus is; a node differs from its siblings by environment (`APK_BAREMETAL_MQTT_HOST`, `APK_AGENT_<ID>`), never by a second roster (`Docker/docker-compose.yml` header, `SRC/agents.json`).
 - **The roster is data.** Adding an agent is an entry in `agents.json`; the supervisor learns nothing new to run it (`SRC/agents.json` `$comment`, `agent_supervision.py`).
 - **Host network, loopback binds.** Multicast does not cross a docker bridge, so the node is `network_mode: host`; confinement moves to what each process binds — the supervisor and the orchestrator bind the loopback, because both expose unauthenticated writes (`Docker/docker-compose.yml`, `agent_supervision.py` `STATUS_BIND`, `agents.json` orchestrator `why`).
-- **Cross a namespace without crossing the firewall.** The gateway reaches the host's loopback services — the orchestrator, this supervisor's `/plugins`, AES67's page — through one unix socket each in a shared volume, relayed by a few lines of `net`, instead of opening a port (`Docker/docker-compose.yml`, `frames-relay`). The gateway routes only `/plugins*` to `node.sock`; the supervisor's other routes stay loopback-only.
+- **Cross a namespace without crossing the firewall.** The gateway reaches the host's loopback services — the orchestrator, this supervisor's `/plugins`, AES67's page — through one unix socket each in a shared volume, relayed by a few lines of `net`, instead of opening a port (`Docker/docker-compose.yml`, `frames-relay`). The gateway routes `/plugins*` and the two reads `/agents` and `/status` (GET only, ROAD-3478) to `node.sock`; the supervisor's writes (`/agents/<id>/…`) stay loopback-only.
 - **Measure, don't describe.** `Manager.py` and `protocol_census.py` contain no literal that becomes a module's status; the census joins four sources and reports their disagreements instead of picking a winner (`SRC/Manager.py` docstring, `Baremetal.Manager/protocol_census.py`).
 - **PID 1 does PID 1's job.** The supervisor reaps orphans with `waitpid`, takes exit status only from there, and forwards signals to each agent's process group so `docker stop` is clean (`agent_supervision.py`).
 - **`degraded` means what it says.** Only an agent that should be up and is not degrades the node; a periodic job between runs is not a fault (`agent_supervision.py`, status).

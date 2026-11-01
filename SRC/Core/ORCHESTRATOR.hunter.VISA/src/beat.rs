@@ -124,7 +124,7 @@ pub fn spawn(host: String, port: u16, disclose_host: bool) {
         }
         match serde_json::to_vec(&beat) {
             Ok(bytes) => {
-                let _ = client.publish(&topic, QoS::AtLeastOnce, true, bytes);
+                apk_plugin_runner::loopback::published(client.publish(&topic, QoS::AtLeastOnce, true, bytes).is_ok());
             }
             Err(e) => eprintln!("🛑 [BEAT] {e}"),
         }

@@ -457,6 +457,8 @@ pub fn spawn(root: &Path, host: String, port: u16) {
                 continue;
             };
             if let rumqttc::Event::Incoming(rumqttc::Packet::Publish(publish)) = event {
+                // Traffic, for the loopback telemetry (ROAD-3478).
+                apk_plugin_runner::loopback::packet_received();
                 if let Ok(mut guard) = bridge.lock() {
                     guard.ingest(&publish.topic, &publish.payload, Instant::now());
                 }

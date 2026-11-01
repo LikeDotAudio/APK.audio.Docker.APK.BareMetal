@@ -96,6 +96,8 @@ impl Mirror {
                         }
                     }
                     Ok(rumqttc::Event::Incoming(rumqttc::Packet::Publish(publish))) => {
+                        // Traffic, for the loopback telemetry (ROAD-3478).
+                        apk_plugin_runner::loopback::packet_received();
                         let payload = String::from_utf8_lossy(&publish.payload).to_string();
                         // Counted here, at the socket, before any parsing can
                         // drop it — this is what separates "the message never

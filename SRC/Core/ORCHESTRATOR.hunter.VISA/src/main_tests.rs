@@ -141,3 +141,16 @@ async fn the_first_address_failing_binds_nothing() {
     let bound = super::bind_listeners(&[ip("192.0.2.1"), ip("127.0.0.1")], 0).await;
     assert!(bound.is_empty());
 }
+
+/// The manifest main() declares parses, names this agent and claims the port
+/// agents.json polls (ROAD-3478) — the two must not drift apart.
+#[test]
+fn the_compiled_in_manifest_is_the_port_the_roster_polls() {
+    let manifest = apkaudio_contracts::embedded_manifest!().expect("agent.toml parses");
+    assert_eq!(manifest.name, "orchestrator");
+    assert_eq!(manifest.config_reads, None, "no config.ini section: unread_config_keys is null");
+    let roster: serde_json::Value =
+        serde_json::from_str(include_str!("../../../agents.json")).expect("agents.json parses");
+    let entry = roster["agents"].as_array().unwrap().iter().find(|a| a["id"] == "orchestrator").unwrap();
+    assert_eq!(entry["telemetry"]["port"], u64::from(manifest.telemetry_port));
+}

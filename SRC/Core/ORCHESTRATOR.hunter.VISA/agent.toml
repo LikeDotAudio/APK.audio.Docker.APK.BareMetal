@@ -1,0 +1,29 @@
+# Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+# MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
+#
+# WHAT THIS AGENT IS, compiled into apkaudio-orchestrator by
+# `apk_plugin_runner::__declare_manifest!("agent.toml")` in src/main.rs
+# (contracts' embedded_manifest!, ROAD-3478). Not read at run time.
+
+[agent]
+name = "orchestrator"
+kind = "service"
+title = "Protocol hunters + VISA — the thing that finds the bench"
+status = "live"
+summary = "Serves the thin client's trees and API, translates SPOG intent, and builds the Discovered panels from the bus."
+
+[telemetry]
+# GET /status and GET /telemetry on 127.0.0.1:8240 (the node container is
+# host-networked, so this is the node's loopback; NODE.BareMetal's supervisor
+# reads it through agents.json `"telemetry": {"port": 8240}` — keep the two
+# equal). WHAT COUNTS AS A PACKET: every bus message the orchestrator's two
+# readers take off its broker sessions — the Discovered mirror
+# (discovered/mirror/connect.rs) and the SPOG bridge (services/spog_bridge.rs).
+# Its pulse, config publishes and HTTP answers are output, not traffic.
+# `running` on a run with --no-mqtt or a silent broker; `serving` after the
+# first message. APK_TELEMETRY_PORT moves it; 0 turns it off.
+port = 8240
+
+# No [config] section: the orchestrator reads no config.ini section of its own
+# (its settings are argv / environment, cli.rs), so unread_config_keys is null —
+# undeclared, never a guessed 0.

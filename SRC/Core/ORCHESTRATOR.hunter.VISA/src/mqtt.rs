@@ -189,10 +189,10 @@ pub fn publish_protocol_configs(
         });
 
         let status = module_status(&conf, token);
-        let _ = client.publish(format!("{}/config", topic), QoS::AtLeastOnce, true, payload.to_string());
-        let _ = client.publish(format!("{}/status", topic), QoS::AtLeastOnce, true, status);
+        apk_plugin_runner::loopback::published(client.publish(format!("{}/config", topic), QoS::AtLeastOnce, true, payload.to_string()).is_ok());
+        apk_plugin_runner::loopback::published(client.publish(format!("{}/status", topic), QoS::AtLeastOnce, true, status).is_ok());
         if let Some(machine) = host_name.as_deref().filter(|_| disclose_host) {
-            let _ = client.publish(format!("{}/host", topic), QoS::AtLeastOnce, true, machine);
+            apk_plugin_runner::loopback::published(client.publish(format!("{}/host", topic), QoS::AtLeastOnce, true, machine).is_ok());
         }
 
         published.push((topic, status));

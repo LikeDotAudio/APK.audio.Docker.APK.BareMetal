@@ -37,8 +37,15 @@
     "loopback.rs, port from its compiled-in agent.toml). The supervisor polls it",
     "and reports `serving` in /status and /agents: running (0 packets), serving,",
     "failed, stub -- and `unknown` for an agent that declares none or does not",
-    "answer, because an alive PID is not evidence of traffic. No agent below",
-    "serves one yet, so every one of them reads `unknown` until it does."
+    "answer, because an alive PID is not evidence of traffic. The port comes",
+    "from the loopback range (DISCOVERY.Engine/SRC/RUNNER/loopback-ports.ini;",
+    "check-loopback-ports.py there refuses a clash with any plugin's agent.toml)",
+    "and must equal the agent's own compiled-in agent.toml (orchestrator: a test",
+    "in main_tests.rs holds the two equal). ROAD-3478: the orchestrator serves",
+    "one; komand does not yet -- it takes contracts by SDK tag (sdk-v0.9 =",
+    "contracts 0.3.0), and the loopback is contracts 0.9.0, so it waits for an",
+    "SDK publish and reads `unknown` until then. The three Python agents and the",
+    "periodic report are not on apk-plugin-runner and declare none."
   ],
 
   "agents": [
@@ -51,6 +58,7 @@
       "environment": {},
       "enabled": true,
       "restart": "always",
+      "telemetry": {"port": 8240},
       "why": [
         "Binds what APK_FRAMES_BIND says (the node compose file: loopback plus the",
         "docker bridge gateway), never the LAN, and is not published by compose.",
