@@ -320,7 +320,9 @@ def override_for(agent_id: str):
 # declares), and the answer is read by the contract's rule
 # (`baremetal_telemetry.observed_state`) -- the COUNTER, not the claim:
 #
-#   no answer, or no port declared   unknown   (an alive PID is NOT serving)
+#   no answer, or no port declared   unknown   (an alive PID is NOT serving),
+#                                    unless a PLUGIN's own fresh bus tick
+#                                    carries counters (`serving_from_tick`)
 #   0 packets_received               running   (drawn as idle)
 #   > 0 packets_received             serving
 #   state failed / stub              failed / stub
@@ -394,7 +396,8 @@ def loopback_port_of(document: dict):
 
     Only a LOOPBACK bind is believed: plugins on host networking share this
     node's 127.0.0.1, and a bridge-networked one advertising its own loopback
-    is unreachable from here -- which reads `unknown`, the truth.
+    is unreachable from here -- ConnectionRefused, after which the counters in
+    its bus tick are read instead (`serving_from_tick`).
     """
     loopback = document.get("loopback")
     if not isinstance(loopback, dict) or loopback.get("bind") != TELEMETRY_HOST:
@@ -427,17 +430,53 @@ class _ServingCache:
 PLUGIN_SERVING = _ServingCache()
 
 
+def serving_from_tick(document: dict, loopback: dict):
+    """The `serving` block read off the plugin's latest bus tick, or None.
+
+    THE LOOPBACK IS PREFERRED; THIS IS ITS FALLBACK. A bridge-networked plugin
+    (midi, netbox, netgear, osc, snmp, spacenavigator, trendnet) serves its
+    loopback inside its own network namespace, so from this host it is
+    ConnectionRefused -- and a plugin that declares no loopback cannot be asked
+    at all. Both runners put the same `counters` block into every
+    `incoming/telemetry` tick (RUNNER/src/lib.rs `tick_sample`), so the same
+    contract rule (`observed_state`) is applied to the tick instead.
+
+    Only a tick inside the 3-missed-ticks window is believed (the same window
+    that decides `live`); an older one, or one without counters, is no evidence
+    and the loopback's `unknown` stands.
+    """
+    evidence = document.get("liveEvidence") if isinstance(document.get("liveEvidence"), dict) else {}
+    counters = evidence.get("telemetryCounters")
+    age, window = evidence.get("telemetryAgeS"), evidence.get("windowS")
+    if not document.get("live") or not isinstance(counters, dict):
+        return None
+    if not isinstance(age, (int, float)) or not isinstance(window, (int, float)) or age > window:
+        return None
+    state = baremetal_telemetry.observed_state({"counters": counters})
+    if state == "unknown":
+        return None
+    why = ("loopback unreachable from the host" if loopback.get("port")
+           else "no loopback declared")
+    return {"state": state, "port": loopback.get("port"), "checkedAt": now_iso(),
+            "reason": "from the bus tick, %s (tick %ss old; %s)" % (why, age, loopback.get("reason")),
+            "counters": counters}
+
+
 def join_plugin_serving(documents: dict, fetch=fetch_loopback_telemetry, cache=None) -> dict:
     """Add `serving` to every plugin document from `plugin_documents_from`.
 
     A plugin that is not `live` is not asked (dead is dead, and its port may be
-    reused); one that is live and declares no loopback is `unknown` with that
-    reason -- NOT green, which is the whole point.
+    reused); one that is live and whose loopback cannot answer is read from the
+    counters in its own fresh `incoming/telemetry` tick (`serving_from_tick`),
+    and only with neither is it `unknown` -- NOT green, which is the whole point.
     """
     cache = cache or PLUGIN_SERVING
     for document in documents.values():
         alive = bool(document.get("live"))
-        document["serving"] = cache.report(loopback_port_of(document), alive, fetch)
+        report = cache.report(loopback_port_of(document), alive, fetch)
+        if report["state"] == "unknown" and alive:
+            report = serving_from_tick(document, report) or report
+        document["serving"] = report
     return documents
 
 
@@ -832,6 +871,16 @@ def _iso_seconds(stamp):
         return None
 
 
+def _tick_counters(payload):
+    """The `counters` object of an `incoming/telemetry` payload, or None."""
+    try:
+        tick = json.loads(payload or "")
+    except (ValueError, TypeError):
+        return None
+    counters = tick.get("counters") if isinstance(tick, dict) else None
+    return counters if isinstance(counters, dict) else None
+
+
 def plugin_documents_from(grains: dict, root: str, api_suffix: str, now: float = None) -> dict:
     """{token: document + `live` + `liveEvidence`} from BusWatch.protocol_grains().
 
@@ -887,6 +936,9 @@ def plugin_documents_from(grains: dict, root: str, api_suffix: str, now: float =
             "reason": reason,
             "telemetryLastSeen": telemetry.get("lastSeen"),
             "telemetryAgeS": age,
+            # The tick's `counters` (ROAD-3478): what `serving_from_tick` reads
+            # when the plugin's loopback cannot be reached from this host.
+            "telemetryCounters": _tick_counters(telemetry.get("payload")),
             "windowS": window,
             "state": state.get("payload") if state and not state.get("departed") else None,
             "stateLastSeen": state.get("lastSeen") if state else None,

@@ -173,6 +173,80 @@ def test_plugins_are_joined_from_the_port_their_api_names():
         fake.stop()
 
 
+def tick_document(token, port, counters, age=4.0, window=45, live=True):
+    """A plugin document as `plugin_documents_from` leaves it: the api doc plus
+    `liveEvidence` carrying the latest `incoming/telemetry` tick's counters."""
+    return {"token": token, "live": live,
+            "loopback": {"bind": "127.0.0.1", "port": port, "routes": ["/status", "/telemetry"]},
+            "liveEvidence": {"telemetryAgeS": age, "windowS": window,
+                             "telemetryCounters": counters}}
+
+
+def counters_of(packets):
+    return {"packets_received": packets, "messages_published": 7,
+            "publish_failures": 0, "unread_config_keys": 0}
+
+
+def test_an_unreachable_loopback_is_read_from_the_bus_tick():
+    """Bridge-networked plugins serve their loopback in their own netns:
+    ConnectionRefused from the host, so the tick's counters decide."""
+    port = free_port()
+    documents = {
+        "netbox": tick_document("netbox", port, counters_of(4)),
+        "osc": tick_document("osc", port, counters_of(0)),
+        "stale": tick_document("stale", port, counters_of(9), age=60, window=45),
+        "bare": tick_document("bare", port, None),
+        "dead": tick_document("dead", port, counters_of(9), live=False),
+        "undeclared": dict(tick_document("undeclared", None, counters_of(2)), loopback=None),
+    }
+    A.join_plugin_serving(documents, cache=A._ServingCache(ttl=0))
+    netbox = documents["netbox"]["serving"]
+    assert netbox["state"] == "serving", netbox
+    assert netbox["reason"].startswith("from the bus tick, loopback unreachable from the host"), netbox
+    assert netbox["counters"]["packets_received"] == 4 and netbox["port"] == port
+    assert documents["osc"]["serving"]["state"] == "running"
+    # Past the 3-missed-ticks window, or with no counters, the tick is no evidence.
+    assert documents["stale"]["serving"]["state"] == "unknown"
+    assert "no answer" in documents["stale"]["serving"]["reason"]
+    assert documents["bare"]["serving"]["state"] == "unknown"
+    assert documents["dead"]["serving"]["reason"] == "not running"
+    undeclared = documents["undeclared"]["serving"]
+    assert undeclared["state"] == "serving"
+    assert undeclared["reason"].startswith("from the bus tick, no loopback declared"), undeclared
+
+
+def test_the_loopback_is_preferred_over_the_bus_tick():
+    """When the loopback answers, its counters win, even against a tick that disagrees."""
+    fake = FakeAgent()
+    try:
+        documents = {"sap": tick_document("sap", fake.port, counters_of(50))}
+        A.join_plugin_serving(documents, cache=A._ServingCache(ttl=0))
+        serving = documents["sap"]["serving"]
+        assert serving["state"] == "running", serving
+        assert "bus tick" not in (serving["reason"] or "")
+        assert serving["counters"]["packets_received"] == 0
+    finally:
+        fake.stop()
+
+
+def test_the_tick_counters_reach_live_evidence():
+    """`plugin_documents_from` carries the tick's counters for the fallback to read."""
+    root, suffix = "APK.audio/System/Protocols/", "/incoming/api"
+    seen = "2026-11-01T12:00:00Z"
+    now = A._iso_seconds(seen) + 5
+    grains = {
+        root + "netbox" + suffix: {"payload": json.dumps({"token": "netbox"}), "lastSeen": seen},
+        root + "netbox/incoming/telemetry": {
+            "payload": json.dumps({"uptime_s": 9, "counters": counters_of(3)}), "lastSeen": seen},
+        root + "yo" + suffix: {"payload": json.dumps({"token": "yo"}), "lastSeen": seen},
+        root + "yo/incoming/telemetry": {"payload": "{\"uptime_s\": 1}", "lastSeen": seen},
+    }
+    documents = A.plugin_documents_from(grains, root, suffix, now=now)
+    assert documents["netbox"]["live"] is True
+    assert documents["netbox"]["liveEvidence"]["telemetryCounters"]["packets_received"] == 3
+    assert documents["yo"]["liveEvidence"]["telemetryCounters"] is None
+
+
 if __name__ == "__main__":
     import pytest
     sys.exit(pytest.main([__file__, "-q"]))
