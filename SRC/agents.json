@@ -41,11 +41,11 @@
     "from the loopback range (DISCOVERY.Engine/SRC/RUNNER/loopback-ports.ini;",
     "check-loopback-ports.py there refuses a clash with any plugin's agent.toml)",
     "and must equal the agent's own compiled-in agent.toml (orchestrator: a test",
-    "in main_tests.rs holds the two equal). ROAD-3478: the orchestrator serves",
-    "one; komand does not yet -- it takes contracts by SDK tag (sdk-v0.9 =",
-    "contracts 0.3.0), and the loopback is contracts 0.9.0, so it waits for an",
-    "SDK publish and reads `unknown` until then. The three Python agents and the",
-    "periodic report are not on apk-plugin-runner and declare none."
+    "in main_tests.rs holds the two equal; komand: AUDIO.komand agent.toml, its",
+    "test asserts 8235). ROAD-3478/3452: the orchestrator and komand serve one",
+    "(komand links apk-plugin-runner sdk-v2.0 for the loopback only). The three",
+    "Python agents and the periodic report are not on apk-plugin-runner and",
+    "declare none."
   ],
 
   "agents": [
@@ -79,6 +79,7 @@
       "environment": {"KOMAND_REPO_PATH": "/app/Instruments"},
       "enabled": true,
       "restart": "always",
+      "telemetry": {"port": 8235},
       "why": [
         "cwd is /app/komand because the agent reads the config.ini of wherever it",
         "was launched from. KOMAND_REPO_PATH is set rather than left to the",
