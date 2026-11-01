@@ -31,13 +31,13 @@ path = "CORE.engine.RUST/lib.rs"
 # at the checkout so a monorepo build never fetches — the same two-part shape
 # every plugin crate uses for the SDK. Bumping a dependency is editing its tag
 # here, in one commit, rather than whatever the sibling's HEAD is today.
-apkaudio-contracts = { git = "https://github.com/LikeDotAudio/APK.plugin.SDK", tag = "sdk-v0.9" }
+apkaudio-contracts = { git = "https://github.com/LikeDotAudio/APK.plugin.SDK", tag = "sdk-v2.0" }
 # The importers are a softapp and live under Softapps/ (PLAN-603.01), in their
 # own repository. lib.rs re-exports this crate as `data_migration`;
 # CORE.engine.RUST/PARSER/csv_parser.rs reads the CSV importer through it. The
 # dependency runs ONE WAY: the importers depend on nothing of this node's (their
 # manifest has no contracts dependency any more), so there is no cycle.
-apkaudio-data-migration = { git = "https://github.com/LikeDotAudio/APK.softapp.DataMigration", rev = "d03d6c9ab07c048ab5bcf30d722bfb3c3669a3b5" }
+apkaudio-data-migration = { git = "https://github.com/LikeDotAudio/APK.softapp.DataMigration", rev = "4d77127fa3e233c219c31fa2ebc542183d26b84a" }
 pyo3 = { version = "0.21.2", features = ["extension-module"] }
 numpy = "0.21.0"
 serde = { version = "1.0", features = ["derive"] }

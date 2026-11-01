@@ -145,7 +145,7 @@ checksum = "7f202df86484c868dbad7eaa557ef785d5c66295e41b460ef922eca0723b842c"
 
 [[package]]
 name = "apk-plugin-runner"
-version = "0.1.0"
+version = "2.0.0"
 dependencies = [
  "apkaudio-contracts",
  "libc",
@@ -155,14 +155,14 @@ dependencies = [
 
 [[package]]
 name = "apkaudio-bench"
-version = "0.2.0"
+version = "2.0.0"
 dependencies = [
  "serde_json",
 ]
 
 [[package]]
 name = "apkaudio-contracts"
-version = "0.9.0"
+version = "2.0.0"
 dependencies = [
  "regress",
  "serde",
@@ -171,7 +171,7 @@ dependencies = [
 
 [[package]]
 name = "apkaudio-data-migration"
-version = "0.2.0"
+version = "2.0.0"
 dependencies = [
  "apkaudio-wireless-csv",
  "apkaudio-wireless-ias",
@@ -201,7 +201,7 @@ dependencies = [
 
 [[package]]
 name = "apkaudio-mqtt"
-version = "0.3.0"
+version = "2.0.0"
 dependencies = [
  "apkaudio-contracts",
  "serde_json",
@@ -236,7 +236,7 @@ dependencies = [
 
 [[package]]
 name = "apkaudio-wireless-csv"
-version = "0.1.0"
+version = "2.0.0"
 dependencies = [
  "apkaudio-wireless-kernel",
  "csv",
@@ -245,7 +245,7 @@ dependencies = [
 
 [[package]]
 name = "apkaudio-wireless-ias"
-version = "0.2.0"
+version = "2.0.0"
 dependencies = [
  "apkaudio-wireless-kernel",
  "scraper",
@@ -254,11 +254,11 @@ dependencies = [
 
 [[package]]
 name = "apkaudio-wireless-kernel"
-version = "0.2.0"
+version = "2.0.0"
 
 [[package]]
 name = "apkaudio-wireless-soundbase"
-version = "0.2.0"
+version = "2.0.0"
 dependencies = [
  "apkaudio-wireless-kernel",
  "csv",
@@ -267,7 +267,7 @@ dependencies = [
 
 [[package]]
 name = "apkaudio-wireless-wwb"
-version = "0.2.0"
+version = "2.0.0"
 dependencies = [
  "apkaudio-wireless-kernel",
  "serde",
