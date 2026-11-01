@@ -18,6 +18,7 @@ cd "$here"
 python3 test_rust.py --verify
 python3 build_container.py preflight
 for t in test/check-*.py; do echo "== $t"; python3 "$t"; done
+python3 -m pytest -q test/test_agent_supervision.py   # ROAD-3472: alive is not serving
 (cd Core && PYTHONPATH="$PWD" python3 -m pytest -q "TEST.runner.PYTHON")
 features=""
 [ "${APK_PARITY:-0}" = 1 ] && features="--features monorepo-parity"

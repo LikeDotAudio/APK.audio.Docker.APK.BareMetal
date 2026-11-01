@@ -54,6 +54,7 @@ import subprocess
 import sys
 import threading
 import time
+import http.client
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -62,6 +63,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 # supervisor still supervises; it just says nothing).
 import bus_client
 from bus_client import MQTT_AVAILABLE
+# The five-state rule (ROAD-3472). Importable because bus_client put
+# contracts/python on the path; the image stages the whole package.
+from apkaudio_contracts import baremetal_telemetry
 
 # The protocol plane. Optional on purpose: supervising the seven agents is this
 # process's job and must not stop because the census cannot be imported. When
@@ -293,6 +297,137 @@ def override_for(agent_id: str):
     return raw.strip().lower() in ("1", "true", "yes", "on", "enabled")
 
 
+# ── IS THE AGENT DOING ITS JOB, OR ONLY ALIVE? (ROAD-3472) ───────────────────
+#
+# A PID that exists says the process was scheduled. It does not say the
+# protocol has seen a packet: a SAP listener on a segment nobody announces on
+# and a bridge on a silent broker are alive, healthy and doing nothing. So the
+# agent is ASKED, on its own loopback (`GET /telemetry`, served by
+# apk-plugin-runner's loopback.rs from the port its compiled-in agent.toml
+# declares), and the answer is read by the contract's rule
+# (`baremetal_telemetry.observed_state`) -- the COUNTER, not the claim:
+#
+#   no answer, or no port declared   unknown   (an alive PID is NOT serving)
+#   0 packets_received               running   (drawn as idle)
+#   > 0 packets_received             serving
+#   state failed / stub              failed / stub
+#
+# Unreachable is unknown and never inherits the last good word: the report
+# carries `checkedAt`, and a reading is retaken every TELEMETRY_POLL_SECONDS.
+TELEMETRY_HOST = baremetal_telemetry.LOOPBACK_BIND
+TELEMETRY_TIMEOUT_SECONDS = 0.5
+TELEMETRY_POLL_SECONDS = 5.0
+
+
+def fetch_loopback_telemetry(port, host: str = TELEMETRY_HOST,
+                             timeout: float = TELEMETRY_TIMEOUT_SECONDS):
+    """`GET /telemetry` on the loopback: (document, None) or (None, why not)."""
+    connection = http.client.HTTPConnection(host, int(port), timeout=timeout)
+    try:
+        connection.request("GET", baremetal_telemetry.ROUTE_TELEMETRY)
+        response = connection.getresponse()
+        body = response.read(65536)
+        if response.status != 200:
+            return None, "%s:%s answered HTTP %d" % (host, port, response.status)
+        document = json.loads(body.decode("utf-8"))
+        if not isinstance(document, dict):
+            return None, "%s:%s answered something that is not a JSON object" % (host, port)
+        return document, None
+    except (OSError, ValueError, http.client.HTTPException) as failure:
+        return None, "no answer on %s:%s (%s)" % (host, port, failure.__class__.__name__)
+    finally:
+        connection.close()
+
+
+def serving_report(port, alive: bool = True, fetch=fetch_loopback_telemetry) -> dict:
+    """The `serving` block for one agent: its observed word and the evidence.
+
+    Shaped as contracts' `AgentServingReportSchema`: `{state, port, checkedAt,
+    reason, counters}`. `alive` False skips the question -- a process that is
+    not running has no loopback to ask, and saying so is cheaper than a timeout.
+    """
+    report = {"state": "unknown", "port": port, "checkedAt": now_iso(),
+              "reason": None, "counters": None}
+    if not port:
+        report["reason"] = "declares no loopback telemetry port"
+        return report
+    if not alive:
+        report["reason"] = "not running"
+        return report
+    document, why = fetch(port)
+    report["state"] = baremetal_telemetry.observed_state(document)
+    if document is None:
+        report["reason"] = why
+        return report
+    counters = document.get("counters")
+    report["counters"] = counters if isinstance(counters, dict) else None
+    if report["state"] == "unknown":
+        report["reason"] = "telemetry carries no counters.packets_received"
+    elif report["state"] == "running":
+        report["reason"] = "alive, no packets processed yet"
+    elif document.get("reason"):
+        report["reason"] = str(document.get("reason"))
+    return report
+
+
+def refresh_agent_serving(agents, fetch=fetch_loopback_telemetry) -> None:
+    """Retake every roster agent's `serving` reading. One pass; the caller loops."""
+    for agent in agents:
+        agent.serving = serving_report(agent.telemetry_port, agent.running, fetch)
+
+
+def loopback_port_of(document: dict):
+    """The port a plugin's `incoming/api` says its loopback answers on, or None.
+
+    Only a LOOPBACK bind is believed: plugins on host networking share this
+    node's 127.0.0.1, and a bridge-networked one advertising its own loopback
+    is unreachable from here -- which reads `unknown`, the truth.
+    """
+    loopback = document.get("loopback")
+    if not isinstance(loopback, dict) or loopback.get("bind") != TELEMETRY_HOST:
+        return None
+    port = loopback.get("port")
+    return port if isinstance(port, int) and not isinstance(port, bool) and 0 < port < 65536 else None
+
+
+class _ServingCache:
+    """`serving_report` per port, kept TELEMETRY_POLL_SECONDS, so a page that
+    asks `/plugins` every second asks each plugin's loopback at most every five."""
+
+    def __init__(self, ttl: float = TELEMETRY_POLL_SECONDS):
+        self.ttl = ttl
+        self.lock = threading.Lock()
+        self.kept = {}
+
+    def report(self, port, alive: bool, fetch=fetch_loopback_telemetry) -> dict:
+        key = (port, alive)
+        with self.lock:
+            hit = self.kept.get(key)
+            if hit and time.monotonic() - hit[0] < self.ttl:
+                return hit[1]
+        report = serving_report(port, alive, fetch)
+        with self.lock:
+            self.kept[key] = (time.monotonic(), report)
+        return report
+
+
+PLUGIN_SERVING = _ServingCache()
+
+
+def join_plugin_serving(documents: dict, fetch=fetch_loopback_telemetry, cache=None) -> dict:
+    """Add `serving` to every plugin document from `plugin_documents_from`.
+
+    A plugin that is not `live` is not asked (dead is dead, and its port may be
+    reused); one that is live and declares no loopback is `unknown` with that
+    reason -- NOT green, which is the whole point.
+    """
+    cache = cache or PLUGIN_SERVING
+    for document in documents.values():
+        alive = bool(document.get("live"))
+        document["serving"] = cache.report(loopback_port_of(document), alive, fetch)
+    return documents
+
+
 class SupervisedAgent:
     """One entry of the roster, and everything known about how it is going."""
 
@@ -305,6 +440,12 @@ class SupervisedAgent:
         self.declared_environment = declaration.get("environment", {})
         self.broker = declaration.get("broker", {"kind": "none"})
         self.argv = self._argv_with_broker(list(declaration["argv"]))
+        # `"telemetry": {"port": N}` in agents.json: where this agent's own
+        # loopback telemetry answers (ROAD-3472). Absent reads `unknown`.
+        telemetry = declaration.get("telemetry") or {}
+        port = telemetry.get("port") if isinstance(telemetry, dict) else None
+        self.telemetry_port = port if isinstance(port, int) and not isinstance(port, bool) and port > 0 else None
+        self.serving = serving_report(self.telemetry_port, False)
 
         override = override_for(self.identifier)
         self.enabled = declaration.get("enabled", True) if override is None else override
@@ -371,6 +512,9 @@ class SupervisedAgent:
             "restartPolicy": self.restart_policy,
             "everySeconds": self.every_seconds,
             "argv": self.argv,
+            # Alive is not serving (ROAD-3472): the agent's own loopback
+            # telemetry, read by the counter. `running` with zero packets.
+            "serving": self.serving,
         }
 
 
@@ -1255,8 +1399,8 @@ class StatusRoutes(BaseHTTPRequestHandler):
         watch = self.plugin_bus()
         if watch is None:
             return {}
-        return plugin_documents_from(watch.protocol_grains(), self.PLUGIN_ROOT,
-                                     self.PLUGIN_API_SUFFIX)
+        return join_plugin_serving(plugin_documents_from(
+            watch.protocol_grains(), self.PLUGIN_ROOT, self.PLUGIN_API_SUFFIX))
 
     def plugin_bus(self):
         """The BusWatch these documents are read out of, or None."""
@@ -1284,6 +1428,9 @@ class StatusRoutes(BaseHTTPRequestHandler):
             return self.reply(200, {
                 "count": len(documents),
                 "liveCount": sum(1 for d in documents.values() if d.get("live")),
+                # Live is not serving (ROAD-3472): how many have processed traffic.
+                "servingCount": sum(1 for d in documents.values()
+                                    if (d.get("serving") or {}).get("state") == "serving"),
                 "source": "APK.audio/System/Protocols/+/incoming/api (retained)",
                 "tokens": sorted(documents),
                 "plugins": [documents[token] for token in sorted(documents)],
@@ -1557,6 +1704,19 @@ def publish_presence(supervisor: Supervisor) -> None:
     threading.Thread(target=beat, daemon=True).start()
 
 
+def poll_agent_serving(supervisor: Supervisor) -> None:
+    """Retake every roster agent's loopback reading on a clock, off the HTTP path."""
+    def loop():
+        while not supervisor.shutting_down:
+            try:
+                refresh_agent_serving(supervisor.agents)
+            except Exception as failure:  # a poll must never take the supervisor down
+                supervisor.log("supervisor", f"serving poll failed: {failure}")
+            time.sleep(TELEMETRY_POLL_SECONDS)
+
+    threading.Thread(target=loop, daemon=True, name="serving").start()
+
+
 def main() -> int:
     if not os.path.exists(ROSTER_PATH):
         print(f"supervisor: no roster at {ROSTER_PATH}", file=sys.stderr)
@@ -1564,6 +1724,7 @@ def main() -> int:
     os.makedirs(os.path.join(STATE_DIRECTORY, "interfaces"), exist_ok=True)
     supervisor = Supervisor(ROSTER_PATH)
     serve_status(supervisor)
+    poll_agent_serving(supervisor)
     publish_presence(supervisor)
     return supervisor.run()
 

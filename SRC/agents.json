@@ -30,7 +30,15 @@
     "NO `heartbeat` EITHER (LOOSE-node-baremetal-agents). The metronome left Core",
     "for its own stack and container, POD.THICK/CLOCK.Heartbeat, and this image",
     "does not build apkaudio-heartbeat; an enabled entry whose binary is absent",
-    "was kept quiet only by APK_AGENT_HEARTBEAT=off in compose."
+    "was kept quiet only by APK_AGENT_HEARTBEAT=off in compose.",
+    "",
+    "`telemetry` (optional, ROAD-3472) is `{\"port\": N}`: where the agent's own",
+    "loopback telemetry answers (GET /telemetry on 127.0.0.1, apk-plugin-runner's",
+    "loopback.rs, port from its compiled-in agent.toml). The supervisor polls it",
+    "and reports `serving` in /status and /agents: running (0 packets), serving,",
+    "failed, stub -- and `unknown` for an agent that declares none or does not",
+    "answer, because an alive PID is not evidence of traffic. No agent below",
+    "serves one yet, so every one of them reads `unknown` until it does."
   ],
 
   "agents": [
