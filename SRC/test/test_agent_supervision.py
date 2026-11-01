@@ -3,7 +3,7 @@
 # MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 """Alive is not serving: the supervisor reads each agent's loopback telemetry (ROAD-3472).
 
-Owns `agent_supervision.serving_report`, `refresh_agent_serving` and
+Owns `agent_supervision.serving_report`, `periodic_report`, `refresh_agent_serving` and
 `join_plugin_serving`. A real HTTP server on 127.0.0.1 stands in for an agent's
 `GET /telemetry` (apk-plugin-runner's loopback.rs); no broker, no network.
 
@@ -257,6 +257,74 @@ def test_the_tick_counters_reach_live_evidence():
     assert documents["netbox"]["liveEvidence"]["telemetryCounters"]["packets_received"] == 3
     assert documents["yo"]["liveEvidence"]["telemetryCounters"] is None
     assert documents["netbox"]["liveEvidence"]["telemetryState"] is None
+
+
+def periodic_agent(port=None):
+    declaration = {"id": "interfaces-report", "argv": ["true"], "restart": "never",
+                   "every_seconds": 3600}
+    if port is not None:
+        declaration["telemetry"] = {"port": port}
+    return A.SupervisedAgent(declaration)
+
+
+def test_a_periodic_one_shot_is_read_from_its_last_run_not_a_loopback():
+    """interfaces-report (restart never, every_seconds 3600) has no loopback
+    between runs; its word is its last exit within every_seconds + slack."""
+    agent = periodic_agent()
+    assert agent.serving["state"] == "unknown"           # constructed: never run
+    assert "has not run yet" in agent.serving["reason"]
+
+    agent.process = Alive()
+    agent.started_at = "2026-11-01T12:00:00.000Z"
+    A.refresh_agent_serving([agent])
+    assert agent.serving["state"] == "running", agent.serving
+    assert agent.serving["port"] is None and agent.serving["counters"] is None
+
+    agent.process = None
+    agent.last_exit_code, agent.last_exit_at = 0, "2026-11-01T12:00:04.000Z"
+    agent.last_exit_monotonic = A.time.monotonic()
+    A.refresh_agent_serving([agent])
+    assert agent.serving["state"] == "serving", agent.serving
+    assert "exited 0" in agent.serving["reason"]
+
+    # Trust decays: a good run older than the window is not evidence any more.
+    now = agent.last_exit_monotonic + 3600 + A.PERIODIC_SLACK_SECONDS + 1
+    stale = A.periodic_report(agent, now=now)
+    assert stale["state"] == "unknown" and "overdue" in stale["reason"], stale
+    assert A.periodic_report(agent, now=now - 2)["state"] == "serving"
+
+    agent.last_exit_code = 2
+    A.refresh_agent_serving([agent])
+    assert agent.serving["state"] == "failed" and "exited 2" in agent.serving["reason"]
+
+
+def test_a_periodic_agent_that_declares_a_port_is_asked_like_everyone():
+    fake = FakeAgent()
+    try:
+        fake.packets = 1
+        agent = periodic_agent(fake.port)
+        agent.process = Alive()
+        A.refresh_agent_serving([agent])
+        assert agent.serving["state"] == "serving" and agent.serving["port"] == fake.port
+    finally:
+        fake.stop()
+
+
+def test_the_child_is_told_the_port_it_will_be_asked_on(monkeypatch):
+    """agents.json telemetry.port reaches the child as APK_TELEMETRY_PORT, and
+    an agent with no port does not inherit one from the supervisor's env."""
+    monkeypatch.setenv("APK_TELEMETRY_PORT", "9999")
+    assert roster_agent(8236).child_environment()["APK_TELEMETRY_PORT"] == "8236"
+    assert "APK_TELEMETRY_PORT" not in roster_agent(None).child_environment()
+
+
+def test_the_roster_declares_the_mqtt_agents_ports_and_no_port_for_the_one_shot():
+    roster = json.loads((Path(__file__).resolve().parent.parent / "agents.json").read_text("utf-8"))
+    by_id = {entry["id"]: entry for entry in roster["agents"]}
+    assert by_id["mqtt-exchange"]["telemetry"]["port"] == 8236
+    assert by_id["mqtt-store"]["telemetry"]["port"] == 8237
+    report = by_id["interfaces-report"]
+    assert "telemetry" not in report and report["restart"] == "never" and report["every_seconds"]
 
 
 if __name__ == "__main__":

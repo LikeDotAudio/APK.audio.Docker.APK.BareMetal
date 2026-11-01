@@ -95,7 +95,12 @@
       "environment": {},
       "enabled": true,
       "restart": "always",
+      "telemetry": {"port": 8236},
       "why": [
+        "TELEMETRY (ROAD-3452): the supervisor hands telemetry.port to the child as",
+        "APK_TELEMETRY_PORT and DATABUS.agent.MQTT/loopback_telemetry.py serves",
+        "GET /status + /telemetry there. packets_received = incoming/api documents",
+        "taken into the roster; messages_published = heartbeats the client accepted.",
         "The exchange database is NOT written beside this script. Its directory is",
         "named Storage:MQTT and compose cannot mount a volume on a path holding a",
         "colon, so APK_MQTT_DB (Dockerfile) puts mqtt_exchange.db on the state",
@@ -112,7 +117,11 @@
       "environment": {},
       "enabled": true,
       "restart": "always",
+      "telemetry": {"port": 8237},
       "why": [
+        "TELEMETRY (ROAD-3452): served by loopback_telemetry.py on APK_TELEMETRY_PORT",
+        "(this telemetry.port). packets_received = messages WRITTEN to mqtt_logs —",
+        "an ignore_topics match is not one; it publishes nothing.",
         "THE WRITER THE ROSTER ALREADY DESCRIBED AND DID NOT RUN. The note above says",
         "'mqtt_agent.py itself only bridges the bus; mqtt_db_manager.py is what opens",
         "that file' — and mqtt_db_manager.py was in nobody's argv, so mqtt_exchange.db",
@@ -146,7 +155,12 @@
         "is no repository in this image, and the default would put the report",
         "three directories up from a file that moved.",
         "It touches no broker at all, which is why `broker` is `none` — a periodic",
-        "job given a --broker flag it does not accept would fail on argv alone."
+        "job given a --broker flag it does not accept would fail on argv alone.",
+        "NO `telemetry` PORT, ON PURPOSE (ROAD-3452): a one-shot that runs seconds an",
+        "hour would answer a loopback only while it runs. The supervisor reads it",
+        "from its last run instead (agent_supervision.periodic_report): exit 0",
+        "within every_seconds + 300 s is serving, non-zero is failed, older is",
+        "unknown, a run in progress is running."
       ]
     }
   ]

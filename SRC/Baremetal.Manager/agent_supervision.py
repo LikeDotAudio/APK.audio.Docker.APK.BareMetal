@@ -32,7 +32,9 @@ agents.json `telemetry.port` (refresh_agent_serving), a plugin's from the
 TELEMETRY_POLL_SECONDS — and reads the answer by contracts' rule
 (`baremetal_telemetry.observed_state`): the agent's packet COUNTER decides
 `running` (none yet) or `serving`, the document only `failed` / `stub`, and no
-answer is `unknown`, never green. An alive PID alone is not evidence of
+answer is `unknown`, never green. The one exception is a periodic one-shot
+with no port (interfaces-report): it has no loopback between runs, so its word
+is its last run's exit code within its window (`periodic_report`). An alive PID alone is not evidence of
 traffic. Anything here that knows what an agent MEANS belongs in the agent.
 
 The protocol plane does not breach that. A MODULE is not an agent: sixteen of
@@ -385,10 +387,59 @@ def serving_report(port, alive: bool = True, fetch=fetch_loopback_telemetry) -> 
     return report
 
 
+# A PERIODIC ONE-SHOT HAS NO LOOPBACK TO ASK (ROAD-3452). `restart: never`
+# plus `every_seconds` (interfaces-report) runs for seconds an hour; a port
+# would answer only while it runs and read `unknown` the rest of the time,
+# which is a lie in the other direction. Its evidence is its own last run,
+# which only this process holds (waitpid), so the word is taken from that:
+#
+#   running now                                   running  (a run in progress)
+#   never run yet                                 unknown
+#   last exit != 0 (or could not start)           failed   (the code and when)
+#   last exit 0, within every_seconds + slack     serving  (it did its job)
+#   last exit 0, older than that                  unknown  (trust decays: the
+#                                                 next run is overdue)
+#
+# Applied only to a periodic agent that declares NO telemetry port; one that
+# declares a port is asked like everyone else.
+PERIODIC_SLACK_SECONDS = 300
+
+
+def periodic_report(agent, now: float = None) -> dict:
+    """The `serving` block for a periodic one-shot, from its last run's result."""
+    now = time.monotonic() if now is None else now
+    report = {"state": "unknown", "port": None, "checkedAt": now_iso(),
+              "reason": None, "counters": None}
+    every = agent.every_seconds
+    if agent.running:
+        report["state"] = "running"
+        report["reason"] = "periodic (every %ss): a run is in progress since %s" % (every, agent.started_at)
+        return report
+    if agent.last_exit_code is None or agent.last_exit_monotonic is None:
+        report["reason"] = "periodic (every %ss): has not run yet" % every
+        return report
+    age = int(now - agent.last_exit_monotonic)
+    window = int(every) + PERIODIC_SLACK_SECONDS
+    said = "last run exited %d at %s (%ss ago)" % (agent.last_exit_code, agent.last_exit_at, age)
+    if agent.last_exit_code != 0:
+        report["state"] = "failed"
+        report["reason"] = "periodic (every %ss): %s" % (every, said)
+    elif age <= window:
+        report["state"] = "serving"
+        report["reason"] = "periodic (every %ss): %s" % (every, said)
+    else:
+        report["reason"] = "periodic (every %ss): %s, past the %ss window — the next run is overdue" % (
+            every, said, window)
+    return report
+
+
 def refresh_agent_serving(agents, fetch=fetch_loopback_telemetry) -> None:
     """Retake every roster agent's `serving` reading. One pass; the caller loops."""
     for agent in agents:
-        agent.serving = serving_report(agent.telemetry_port, agent.running, fetch)
+        if agent.periodic and not agent.telemetry_port:
+            agent.serving = periodic_report(agent)
+        else:
+            agent.serving = serving_report(agent.telemetry_port, agent.running, fetch)
 
 
 def loopback_port_of(document: dict):
@@ -500,7 +551,6 @@ class SupervisedAgent:
         telemetry = declaration.get("telemetry") or {}
         port = telemetry.get("port") if isinstance(telemetry, dict) else None
         self.telemetry_port = port if isinstance(port, int) and not isinstance(port, bool) and port > 0 else None
-        self.serving = serving_report(self.telemetry_port, False)
 
         override = override_for(self.identifier)
         self.enabled = declaration.get("enabled", True) if override is None else override
@@ -510,6 +560,7 @@ class SupervisedAgent:
         self.started_monotonic = None
         self.last_exit_code = None
         self.last_exit_at = None
+        self.last_exit_monotonic = None     # periodic_report's clock; never the wall
         self.starts = 0
         self.restarts = 0
         self.failures = 0
@@ -517,6 +568,9 @@ class SupervisedAgent:
         self.next_start_at = 0.0
         self.stop_requested = False
         self.termed_at = None
+        # Last, because a periodic agent's word is read from the fields above.
+        self.serving = (periodic_report(self) if self.periodic and not self.telemetry_port
+                        else serving_report(self.telemetry_port, False))
 
     def _argv_with_broker(self, argv: list) -> list:
         """Append the broker flags, for the agents that take them.
@@ -540,6 +594,14 @@ class SupervisedAgent:
             environment[self.broker["host"]] = BROKER_HOST
             environment[self.broker["port"]] = str(BROKER_PORT)
         environment["APK_STATE_DIRECTORY"] = STATE_DIRECTORY
+        # The port this process will ASK on is the port the agent binds: the
+        # roster's `telemetry.port`, not a second copy in the agent. The Rust
+        # runner (loopback.rs PORT_ENV) and DATABUS.agent.MQTT's
+        # loopback_telemetry both read it; none declared, none passed.
+        if self.telemetry_port:
+            environment["APK_TELEMETRY_PORT"] = str(self.telemetry_port)
+        else:
+            environment.pop("APK_TELEMETRY_PORT", None)
         return environment
 
     @property
@@ -606,6 +668,7 @@ class Supervisor:
             agent.failures += 1
             agent.last_exit_code = -1
             agent.last_exit_at = now_iso()
+            agent.last_exit_monotonic = time.monotonic()
             agent.backoff_seconds = min(agent.backoff_seconds * 2, BACKOFF_CEILING_SECONDS)
             agent.next_start_at = time.monotonic() + agent.backoff_seconds
             self.log(agent.identifier, f"could not start: {failure}")
@@ -651,6 +714,7 @@ class Supervisor:
         agent.process = None
         agent.last_exit_code = code
         agent.last_exit_at = now_iso()
+        agent.last_exit_monotonic = time.monotonic()
         if code != 0:
             agent.failures += 1
 
