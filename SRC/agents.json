@@ -132,10 +132,9 @@
         "loop the protocol census rides: the census publishes its verdicts under",
         "APK.audio/System/Census, this agent stores them, and the record thickens",
         "every time the node speaks about itself.",
-        "UNBOUNDED. config.ini declares log_retention_days = 30 and NOTHING PRUNES —",
-        "mqtt_db_manager has no delete path. On a busy bench mqtt_logs grows without",
-        "limit on the state volume; that is a real bill and it is stated here rather",
-        "than discovered as a full disk."
+        "BOUNDED. mqtt_db_manager prunes mqtt_logs older than config.ini",
+        "log_retention_days (30) at start and hourly; before that it had no delete path",
+        "and the table grew without limit on the state volume."
       ]
     },
     {
