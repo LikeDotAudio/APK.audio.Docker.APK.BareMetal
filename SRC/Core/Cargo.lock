@@ -183,11 +183,11 @@ dependencies = [
 
 [[package]]
 name = "apkaudio-doclinks"
-version = "0.1.0"
+version = "2.0.0"
 
 [[package]]
 name = "apkaudio-manager"
-version = "0.1.0"
+version = "2.0.0"
 dependencies = [
  "apkaudio-contracts",
  "clap",
@@ -209,7 +209,7 @@ dependencies = [
 
 [[package]]
 name = "apkaudio-orchestrator"
-version = "0.1.0"
+version = "2.0.0"
 dependencies = [
  "apk-plugin-runner",
  "apkaudio-bench",
@@ -1930,7 +1930,7 @@ dependencies = [
 
 [[package]]
 name = "oaRustCore"
-version = "0.2.0"
+version = "2.0.0"
 dependencies = [
  "apkaudio-contracts",
  "apkaudio-data-migration",
@@ -3217,7 +3217,7 @@ dependencies = [
 
 [[package]]
 name = "test_orchestrator"
-version = "0.1.0"
+version = "2.0.0"
 dependencies = [
  "serde",
  "serde_json",
