@@ -452,13 +452,16 @@ def serving_from_tick(document: dict, loopback: dict):
         return None
     if not isinstance(age, (int, float)) or not isinstance(window, (int, float)) or age > window:
         return None
-    state = baremetal_telemetry.observed_state({"counters": counters})
+    state = baremetal_telemetry.observed_state({"counters": counters,
+                                                "state": evidence.get("telemetryState")})
     if state == "unknown":
         return None
     why = ("loopback unreachable from the host" if loopback.get("port")
            else "no loopback declared")
+    said = evidence.get("telemetryReason")
     return {"state": state, "port": loopback.get("port"), "checkedAt": now_iso(),
-            "reason": "from the bus tick, %s (tick %ss old; %s)" % (why, age, loopback.get("reason")),
+            "reason": "from the bus tick, %s (tick %ss old; %s)%s" % (
+                why, age, loopback.get("reason"), (": " + said) if said else ""),
             "counters": counters}
 
 
@@ -871,14 +874,23 @@ def _iso_seconds(stamp):
         return None
 
 
-def _tick_counters(payload):
-    """The `counters` object of an `incoming/telemetry` payload, or None."""
+def _tick_fields(payload):
+    """(`counters`, `state`, `reason`) of an `incoming/telemetry` payload.
+
+    `state`/`reason` are present only when the runner says something the
+    counters cannot -- today `stub` / "disabled in config" (`enabled = false`).
+    """
     try:
         tick = json.loads(payload or "")
     except (ValueError, TypeError):
-        return None
-    counters = tick.get("counters") if isinstance(tick, dict) else None
-    return counters if isinstance(counters, dict) else None
+        tick = None
+    if not isinstance(tick, dict):
+        return None, None, None
+    counters = tick.get("counters")
+    state, reason = tick.get("state"), tick.get("reason")
+    return (counters if isinstance(counters, dict) else None,
+            state if isinstance(state, str) else None,
+            reason if isinstance(reason, str) else None)
 
 
 def plugin_documents_from(grains: dict, root: str, api_suffix: str, now: float = None) -> dict:
@@ -921,6 +933,8 @@ def plugin_documents_from(grains: dict, root: str, api_suffix: str, now: float =
         seen = _iso_seconds(telemetry.get("lastSeen")) if telemetry else None
         age = None if seen is None else round(max(0.0, now - seen), 1)
 
+        tick_counters, tick_state, tick_reason = _tick_fields(telemetry.get("payload"))
+
         if grain.get("departed"):
             live, reason = False, "incoming/api was cleared from the broker"
         elif seen is None:
@@ -938,7 +952,9 @@ def plugin_documents_from(grains: dict, root: str, api_suffix: str, now: float =
             "telemetryAgeS": age,
             # The tick's `counters` (ROAD-3478): what `serving_from_tick` reads
             # when the plugin's loopback cannot be reached from this host.
-            "telemetryCounters": _tick_counters(telemetry.get("payload")),
+            "telemetryCounters": tick_counters,
+            "telemetryState": tick_state,
+            "telemetryReason": tick_reason,
             "windowS": window,
             "state": state.get("payload") if state and not state.get("departed") else None,
             "stateLastSeen": state.get("lastSeen") if state else None,

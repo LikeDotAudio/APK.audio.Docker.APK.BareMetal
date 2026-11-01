@@ -215,6 +215,17 @@ def test_an_unreachable_loopback_is_read_from_the_bus_tick():
     assert undeclared["reason"].startswith("from the bus tick, no loopback declared"), undeclared
 
 
+def test_a_tick_that_says_disabled_reads_stub():
+    """`enabled = false`: the runner's tick says stub / "disabled in config"."""
+    document = tick_document("dante", free_port(), counters_of(0))
+    document["liveEvidence"].update(telemetryState="stub", telemetryReason="disabled in config")
+    documents = {"dante": document}
+    A.join_plugin_serving(documents, cache=A._ServingCache(ttl=0))
+    serving = documents["dante"]["serving"]
+    assert serving["state"] == "stub", serving
+    assert serving["reason"].endswith("disabled in config"), serving
+
+
 def test_the_loopback_is_preferred_over_the_bus_tick():
     """When the loopback answers, its counters win, even against a tick that disagrees."""
     fake = FakeAgent()
@@ -245,6 +256,7 @@ def test_the_tick_counters_reach_live_evidence():
     assert documents["netbox"]["live"] is True
     assert documents["netbox"]["liveEvidence"]["telemetryCounters"]["packets_received"] == 3
     assert documents["yo"]["liveEvidence"]["telemetryCounters"] is None
+    assert documents["netbox"]["liveEvidence"]["telemetryState"] is None
 
 
 if __name__ == "__main__":
