@@ -844,6 +844,7 @@ class DockerEngineClient:
         host_config: Dict[str, Any] = {
             "NetworkMode": network_mode,
             "RestartPolicy": {"Name": "unless-stopped"},
+            "MemoryReservation": 6 * 1024 * 1024,
         }
         if binds:
             host_config["Binds"] = binds
@@ -871,7 +872,7 @@ class DockerEngineClient:
 
         if self._cli_path:
             try:
-                cmd = [self._cli_path, "create", "--name", name, "--net", network_mode, "--restart", "unless-stopped"]
+                cmd = [self._cli_path, "create", "--name", name, "--net", network_mode, "--restart", "unless-stopped", "--memory-reservation", "6M"]
                 for k, v in (labels or {}).items():
                     cmd.extend(["--label", f"{k}={v}"])
                 for e in env_list:

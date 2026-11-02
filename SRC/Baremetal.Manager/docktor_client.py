@@ -241,7 +241,8 @@ class DockTorBusClient:
                          command: Optional[List[str]] = None, binds: Optional[List[str]] = None,
                          mounts: Optional[List[Dict[str, Any]]] = None) -> Optional[str]:
         host_config: Dict[str, Any] = {"NetworkMode": network_mode,
-                                       "RestartPolicy": {"Name": "unless-stopped"}}
+                                       "RestartPolicy": {"Name": "unless-stopped"},
+                                       "MemoryReservation": 6 * 1024 * 1024}
         if binds:
             host_config["Binds"] = binds
         if mounts:
