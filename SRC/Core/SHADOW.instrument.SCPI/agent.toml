@@ -1,0 +1,23 @@
+# Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+# MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
+#
+# WHAT THIS AGENT IS (ROAD-3478) — SCPI Digital Twin & Non-Invasive Shadow Engine.
+# Passively intercepts SCPI over raw socket (5025) and HiSLIP (4880), tracks IEEE 488.2
+# state, maintains a real-time Digital Twin cache of bench instruments, and serves
+# loopback telemetry.
+
+[agent]
+name = "scpi-shadow"
+kind = "service"
+title = "SCPI Digital Twin & Non-Invasive Shadow Engine"
+status = "live"
+summary = "Passively intercepts raw SCPI and HiSLIP streams, parses IEEE 488.2 trees, maintains an in-memory Digital Twin of bench instruments, and emits state deltas onto MQTT."
+
+[telemetry]
+# GET /status and GET /telemetry on 127.0.0.1:8238. NODE.BareMetal runs this agent
+# on host networking, and agents.json `scpi-shadow` names the same port.
+# Counted as a packet: each SCPI command, query, or HiSLIP frame decoded.
+port = 8238
+
+[config]
+reads = ["enabled", "raw_scpi_port", "hislip_port", "mqtt_topic", "cache_ttl_s"]

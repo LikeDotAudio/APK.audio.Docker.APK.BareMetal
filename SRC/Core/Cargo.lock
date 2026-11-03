@@ -235,6 +235,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "apkaudio-scpi-shadow"
+version = "2.0.0"
+dependencies = [
+ "apkaudio-contracts",
+ "clap",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "apkaudio-wireless-csv"
 version = "2.0.0"
 dependencies = [

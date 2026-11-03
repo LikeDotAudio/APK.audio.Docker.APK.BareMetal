@@ -1,0 +1,15 @@
+[package]
+name = "apkaudio-scpi-shadow"
+version = "2.0.0"
+edition = "2021"
+
+[dependencies]
+tokio = { version = "1.36", features = ["full"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = { version = "1.0", features = ["preserve_order"] }
+clap = { version = "4.5", features = ["derive", "env"] }
+apkaudio-contracts = { git = "https://github.com/LikeDotAudio/APK.plugin.SDK", tag = "sdk-v2.0" }
+
+[[bin]]
+name = "apkaudio-scpi-shadow"
+path = "src/main.rs"

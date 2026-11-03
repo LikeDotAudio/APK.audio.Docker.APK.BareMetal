@@ -87,6 +87,22 @@
       ]
     },
     {
+      "id": "scpi-shadow",
+      "title": "SCPI Digital Twin & Non-Invasive Shadow Engine",
+      "argv": ["apkaudio-scpi-shadow"],
+      "working_directory": "/app",
+      "broker": {"kind": "environment", "host": "MQTT_HOST", "port": "MQTT_PORT"},
+      "environment": {},
+      "enabled": true,
+      "restart": "always",
+      "telemetry": {"port": 8238},
+      "why": [
+        "Passively intercepts SCPI over raw socket (5025) and HiSLIP (4880), tracks",
+        "IEEE 488.2 state, maintains a real-time Digital Twin cache of bench instruments,",
+        "and serves loopback telemetry on port 8238."
+      ]
+    },
+    {
       "id": "mqtt-exchange",
       "title": "MQTT hardware and manager exchange — bus to SQLite",
       "argv": ["python3", "/app/BareMetal/Storage:MQTT/mqtt_agent.py"],

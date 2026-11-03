@@ -8,6 +8,7 @@ members = [
     "DOCS.verifier.LINKS",
     "TEST.orchestrator.SUITE",
     "MANAGER.process.BAREMETAL",
+    "SHADOW.instrument.SCPI",
 ]
 
 [package]
