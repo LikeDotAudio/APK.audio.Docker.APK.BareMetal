@@ -31,7 +31,9 @@ fn a_discovered_cast_device_gets_a_console_that_can_drive_it() {
         "a television must not be filed on the bench",
     );
 
-    let body = std::fs::read_to_string(directory.join("chromecast.json")).unwrap();
+    // Every page of the console: the family's own, then Info and System Admin.
+    let body = console_text(&directory);
+    assert!(body.contains("\"info\"") && body.contains("\"system_admin\""), "no Info / System Admin page");
     // The volume fader addresses this device in particular — the whole point
     // of stamping one console per discovered thing.
     assert!(
@@ -108,10 +110,10 @@ fn every_authored_device_family_actually_stamps_a_console() {
             .join("APK:FrontEnd")
             .join("Gui_Frames")
             .join(CONSOLE_TREE)
-            .join(&slug)
-            .join(format!("{family}.json"));
-        let body = std::fs::read_to_string(&path)
-            .unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+            .join(&slug);
+        let body = console_text(&path);
+        assert!(!body.is_empty(), "{}: no pages", path.display());
+        assert!(body.contains("\"system_admin\""), "{family}'s console has no System Admin page");
         // A leaf under the prefix, or — for a family whose device is ONE
         // document (`"device_doc": true`: sap, avb) — the prefix itself as a
         // whole topic. This loop reached no family at all until the checkout
@@ -180,4 +182,24 @@ fn a_bench_instrument_gets_a_console_and_keeps_its_bench_tab() {
     );
 
     let _ = std::fs::remove_dir_all(&temporary);
+}
+
+/// Every panel file under a device's console folder, concatenated — the
+/// family's own pages and the Info / System Admin pages every device gets.
+fn console_text(directory: &std::path::Path) -> String {
+    let mut out = String::new();
+    let mut stack = vec![directory.to_path_buf()];
+    while let Some(d) = stack.pop() {
+        let Ok(entries) = std::fs::read_dir(&d) else { continue };
+        let mut entries: Vec<_> = entries.flatten().map(|e| e.path()).collect();
+        entries.sort();
+        for p in entries {
+            if p.is_dir() {
+                stack.push(p);
+            } else if p.extension().map(|x| x == "json").unwrap_or(false) {
+                out.push_str(&std::fs::read_to_string(&p).unwrap_or_default());
+            }
+        }
+    }
+    out
 }

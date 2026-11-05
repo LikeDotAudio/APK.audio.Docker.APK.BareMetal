@@ -46,6 +46,7 @@
 //! `prune` would take the tree with it.
 
 // The generated-tree side, leaves first. Each child owns one job; see its header.
+mod admin_pages;
 mod identity;
 mod trees;
 mod stamps;

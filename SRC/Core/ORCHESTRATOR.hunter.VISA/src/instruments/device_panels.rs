@@ -10,6 +10,7 @@ use std::path::Path;
 
 use serde_json::{Map, Value};
 
+use super::admin_pages;
 use super::identity::{device_folder_slug, slot_of, Device};
 use super::library::template;
 use super::panel_template::{
@@ -125,15 +126,20 @@ pub(super) fn instantiate(
 
     let channels = channel_count(caps, &device.model);
 
-    if entries.len() == 1 {
-        let (mut bound, counts) = prepare(&document, device, None, caps);
-        repeat_channels(&mut bound, &device.model, channels);
-        write_panel(&out_directory.join(format!("{itype}.json")), &bound);
-        return (1, counts);
+    // Every device also gets an Info and a System Admin page, and every page a
+    // header naming the box (admin_pages.rs) — so there is no single-panel
+    // layout any more: the family's own page is the first of three tabs.
+    let api = admin_pages::model_api(root, device);
+    let head = admin_pages::header(&api, device);
+    let mut pages: Vec<(String, Value)> = entries.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
+    for extra in [admin_pages::info_page(&api, device), admin_pages::admin_page(&api, device)] {
+        if let Some((k, v)) = extra.as_object().and_then(|m| m.iter().next()) {
+            pages.push((k.clone(), v.clone()));
+        }
     }
 
     let (mut panels, mut counts) = (0, (0, 0));
-    for (i, (tab, node)) in entries.iter().enumerate() {
+    for (i, (tab, node)) in pages.iter().enumerate() {
         // Either the value IS a panel, or it is a map of them.
         let stack: Map<String, Value> = if node.get("type").map(|t| t.is_string()) == Some(true) {
             let mut m = Map::new();
@@ -147,6 +153,7 @@ pub(super) fn instantiate(
             one.insert(name.clone(), panel.clone());
             let (mut bound, n) = prepare(&Value::Object(one), device, None, caps);
             repeat_channels(&mut bound, &device.model, channels);
+            admin_pages::with_header(&mut bound, &head);
             write_panel(
                 &out_directory.join(format!("{i}_{tab}")).join(format!("{j}_{name}.json")),
                 &bound,
