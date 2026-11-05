@@ -23,3 +23,11 @@ The principles the terminal-node container keeps, each pointed at the code that 
 
 - **Stale layout names remain in the orchestrator.** `broker/modules/rules.rs` still names `PLUGIN_POD = "POD:APK"`, and the image still stages crate configs under `/app/APK:DOCKERS/APK:BareMetal` (`Docker/Dockerfile`). They work because the walk descends through `POD_GROUPS`, not because the names are right.
 - **One heartbeat for the node, not one per agent.** Per-agent state on the bus needs a contracts change; until then it is `/status` and `docker logs`.
+
+## Every panel says whose it is
+
+A panel can be lifted out on its own — a touch panel, a popped-out console — so every page of every device panel
+opens with the device's name, make · model and address, and every device gets an Info and a System Admin page
+built from **its own model's** command library (`instruments/admin_pages.rs`). Nothing is invented per device:
+a model with no `api.json` still gets the header and Info, and its Admin page says it declares none rather than
+sending SCPI a non-SCPI box would not understand.
