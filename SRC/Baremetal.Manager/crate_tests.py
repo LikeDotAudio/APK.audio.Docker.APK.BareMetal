@@ -136,7 +136,7 @@ def test_instrument(inst_type):
 
     # List subdirectories (individual instrument models)
     models = [d.name for d in inst_directory.iterdir()
-              if d.is_dir() and not d.name.startswith('_') and d.name != 'gui']
+              if d.is_dir() and (d / f"{d.name}.gui").is_file()]
     print(f"📋 Verified {len(models)} model definition(s) for {inst_type}: {', '.join(models[:6])}{'...' if len(models) > 6 else ''}")
     return True
 

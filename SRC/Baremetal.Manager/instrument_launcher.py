@@ -1207,6 +1207,10 @@ class InstrumentPodManager:
                             continue
                         if not os.path.isdir(os.path.join(type_path, model_name)):
                             continue
+                        # A model holds its own <Model>.gui; a family repo's
+                        # Documentation/ (its wiki and SDK) does not.
+                        if not os.path.isfile(os.path.join(type_path, model_name, f"{model_name}.gui")):
+                            continue
                         entry = (type_name, model_name)
                         index.setdefault(model_name.lower(), entry)
                         # A MAKE-PREFIXED FOLDER ANSWERS TO THE BARE MODEL TOO:
