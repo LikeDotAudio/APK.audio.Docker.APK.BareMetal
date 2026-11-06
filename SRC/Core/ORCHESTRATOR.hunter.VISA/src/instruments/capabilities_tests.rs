@@ -24,6 +24,16 @@ use super::*;
 /// finding, recorded so the next reader does not re-run the same sweep from
 /// zero.
 ///
+/// THE ADDRESS MOVED, THE RULE FOLLOWS IT. Since INSTRUMENT.Router 7951a07
+/// (2026-11-04) WHICH box is a 3235 is an installation fact, declared by a person
+/// in the Rosetta Stone override `_komand/declared.json` (read by the VISA
+/// plugin, `declarations.rs`); the sheet keeps only how any 3235 behaves. That
+/// move dropped the sheet's `network` with nothing to catch it, and this test
+/// fell to "no .gui sheet declares an address" — the floor doing its job
+/// (ROAD-3559's pass found it). So it now asks the same question of every
+/// declaration whose locator is a network VISA resource (TCPIP…), and still of
+/// any sheet that declares a resource.
+///
 /// AGAINST THE REAL TREE, because a fixture agrees with whoever wrote it. The
 /// gate this replaces is gone with the script folder it lived in; `cargo test`
 /// is what runs now.
@@ -72,6 +82,21 @@ fn every_gui_sheet_that_declares_an_address_declares_its_network() {
         }
     }
 
+    // The Rosetta Stone override: a locator that IS a network address names the
+    // network it is on, the way a sheet's `resource` had to.
+    let declared_path = library.join("_komand").join("declared.json");
+    let declared: Value = serde_json::from_str(&std::fs::read_to_string(&declared_path).unwrap_or_default())
+        .unwrap_or(Value::Null);
+    for (locator, entry) in declared.get("declarations").and_then(Value::as_object).into_iter().flatten() {
+        if !locator.to_ascii_uppercase().starts_with("TCPIP") {
+            continue; // a USB serial, a port path or a tty is not on a network
+        }
+        addressed += 1;
+        if entry.get("network").and_then(Value::as_str).unwrap_or("").is_empty() {
+            silent.push(format!("{} declares {locator} and no network", declared_path.display()));
+        }
+    }
+
     assert!(sheets > 100, "only {sheets} .gui sheets found under {}", library.display());
     assert!(
         silent.is_empty(),
@@ -81,7 +106,7 @@ fn every_gui_sheet_that_declares_an_address_declares_its_network() {
     // Not a ceiling, a floor: the one authored declaration in this tree is the
     // case this test exists to keep honest, and a run that found zero of them
     // is a run that proved nothing.
-    assert!(addressed >= 1, "no .gui sheet declares an address, so nothing was checked");
+    assert!(addressed >= 1, "no .gui sheet nor declared.json entry declares an address, so nothing was checked");
 }
 
 #[test]
