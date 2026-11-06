@@ -81,6 +81,9 @@ pub fn panel_documents(root: &Path) -> BTreeMap<String, Value> {
         .map(|(_, rel, _)| rel.clone())
         .collect();
 
+    // The manifests' generated `bim` keys: which BIM part each device type / model is
+    // (ROAD-3565, owner ruling 2026-11-05 — the panel names its part).
+    let manifest = super::library::read_manifest(root).unwrap_or(Value::Null);
     let mut documents: BTreeMap<String, Value> = BTreeMap::new();
     for (at, rel, directory) in stamped {
         let (parent, folder) = match rel.rsplit_once('/') {
@@ -100,7 +103,7 @@ pub fn panel_documents(root: &Path) -> BTreeMap<String, Value> {
             json!({
                 "key": key,
                 "folder": folder,
-                "device": read_stamp(&directory),
+                "device": with_part(read_stamp(&directory), &manifest),
                 "placements": [],
             })
         });
@@ -238,6 +241,30 @@ fn natural_key(text: &str) -> Vec<Chunk> {
     out
 }
 
+/// A model folded the way the BIM generator keys it: lower case, letters and digits only.
+pub(crate) fn fold_model(model: &str) -> String {
+    model.chars().filter(|c| c.is_ascii_alphanumeric()).map(|c| c.to_ascii_lowercase()).collect()
+}
+
+/// The stamp's device section with its BIM part, when the family's manifest entry names one:
+/// the model's own part (`bim.models`), else the family's protocol part (`bim.part`). A
+/// reader fetches the part's protocols and roles from `/api/bim/parts/<id>`.
+pub(crate) fn with_part(mut device: Value, manifest: &Value) -> Value {
+    let itype = device.get("type").and_then(Value::as_str).unwrap_or_default().to_string();
+    let model = device.get("model").and_then(Value::as_str).unwrap_or_default().to_string();
+    let bim = manifest.get(&itype).and_then(|e| e.get("bim"));
+    let part = bim
+        .and_then(|b| b.get("models"))
+        .and_then(|m| m.get(fold_model(&model)))
+        .or_else(|| bim.and_then(|b| b.get("part")))
+        .and_then(Value::as_str)
+        .map(str::to_string);
+    if let (Some(part), Some(map)) = (part, device.as_object_mut()) {
+        map.insert("part".to_string(), Value::String(part));
+    }
+    device
+}
+
 fn read_stamp(directory: &Path) -> Value {
     std::fs::read_to_string(directory.join(STAMP))
         .ok()
@@ -289,6 +316,16 @@ fn save_ledger(root: &Path, ledger: &BTreeMap<String, String>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_presented_device_names_its_bim_part() {
+        let manifest = json!({"DMM": {"bim": {"models": {"34401a": "keysight/34401a"}}},
+                              "sap": {"bim": {"part": "protocol/sap"}}});
+        let dmm = with_part(json!({"type": "DMM", "model": "34401A"}), &manifest);
+        assert_eq!(dmm["part"], "keysight/34401a");
+        assert_eq!(with_part(json!({"type": "sap", "model": "Desk preMO"}), &manifest)["part"], "protocol/sap");
+        assert!(with_part(json!({"type": "Load", "model": "6060B"}), &manifest).get("part").is_none());
+    }
 
     fn stamp(dir: &Path, body: Value) {
         std::fs::create_dir_all(dir).unwrap();
