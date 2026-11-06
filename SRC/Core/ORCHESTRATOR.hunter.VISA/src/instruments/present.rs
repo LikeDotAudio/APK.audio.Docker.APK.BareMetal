@@ -111,6 +111,27 @@ pub fn panel_documents(root: &Path) -> BTreeMap<String, Value> {
     documents
 }
 
+/// Every panel this node presents this pass, `{key: payload}`, each one signed
+/// with this node's presenter id (`super::orphans`) so a later run — or a run
+/// whose ledger was lost — can tell its own retained panels from another node's.
+pub fn all_documents(root: &Path) -> BTreeMap<String, Value> {
+    let mut documents = panel_documents(root);
+    // And the Discovered tabs, the other panels this node writes (PLAN-3427.01).
+    // Their keys all start `Discovered-`, which no device folder's slug does.
+    documents.extend(crate::discovered::presented::panel_documents(root));
+    // And every ESP32 board whose heartbeat says online, from the DATA.ESP32
+    // manifests (`esp32.rs`). Keys start `ESP32-`; a board gone is a key gone,
+    // which the loop below clears like any other.
+    documents.extend(super::esp32::panel_documents());
+    let me = super::orphans::presenter_id(root);
+    for document in documents.values_mut() {
+        if let Some(map) = document.as_object_mut() {
+            map.insert(super::orphans::PRESENTER_FIELD.to_string(), Value::String(me.clone()));
+        }
+    }
+    documents
+}
+
 /// Publish what changed, clear what went. Returns `(published, cleared)`.
 ///
 /// `ledger` is `{key: payload text}` for what is on the broker now; it is
@@ -121,14 +142,7 @@ pub fn present(
     ledger: &mut Option<BTreeMap<String, String>>,
 ) -> (usize, usize) {
     let ledger = ledger.get_or_insert_with(|| load_ledger(root));
-    let mut documents = panel_documents(root);
-    // And the Discovered tabs, the other panels this node writes (PLAN-3427.01).
-    // Their keys all start `Discovered-`, which no device folder's slug does.
-    documents.extend(crate::discovered::presented::panel_documents(root));
-    // And every ESP32 board whose heartbeat says online, from the DATA.ESP32
-    // manifests (`esp32.rs`). Keys start `ESP32-`; a board gone is a key gone,
-    // which the loop below clears like any other.
-    documents.extend(super::esp32::panel_documents());
+    let documents = all_documents(root);
     let (mut published, mut cleared) = (0, 0);
 
     for (key, document) in &documents {
@@ -163,7 +177,7 @@ pub fn present(
 /// (`device_slug` keeps them), which MQTT accepts and the contract's segment
 /// rule does not; such a key keeps the topic it has always had, under the
 /// contract's own root, rather than losing its panel.
-fn panel_topic(key: &str) -> String {
+pub(super) fn panel_topic(key: &str) -> String {
     apkaudio_contracts::topics::gui_panels(key).unwrap_or_else(|_| format!("{PANELS_TOPIC_ROOT}/{key}"))
 }
 
@@ -240,7 +254,7 @@ const STATE_DIRECTORY_ENV: &str = "APK_STATE_DIRECTORY";
 /// since the `gui-frames` volume went (PLAN-3427.01), and a ledger lost with it
 /// would leave a device that left while the node was down retained for ever.
 /// Beside the trees otherwise (a checkout run's scratch directory, the tests).
-fn ledger_path(root: &Path) -> PathBuf {
+pub(super) fn ledger_path(root: &Path) -> PathBuf {
     match std::env::var(STATE_DIRECTORY_ENV) {
         Ok(dir) if !dir.trim().is_empty() => PathBuf::from(dir.trim()).join(PRESENTED_LEDGER.trim_start_matches('.')),
         _ => crate::frontend_root(root).join("Gui_Frames").join(PRESENTED_LEDGER),

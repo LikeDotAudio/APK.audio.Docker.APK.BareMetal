@@ -111,6 +111,14 @@ impl Mirror {
                             publish.topic.split('/').nth(3).unwrap_or("?").to_string()
                         };
                         if let Ok(mut guard) = thread_state.lock() {
+                            // A retained-panel census (ROAD-3542) takes Gui/Panels/+
+                            // while it runs; those are not discovery documents.
+                            if publish.topic.starts_with(crate::instruments::present::PANELS_TOPIC_ROOT) {
+                                if let Some(census) = guard.census.as_mut() {
+                                    census.take(&publish.topic, &publish.payload, publish.retain);
+                                }
+                                continue;
+                            }
                             *guard.arrived.entry(arrived).or_insert(0) += 1;
                             if publish.retain {
                                 guard.retained_seen += 1;
@@ -139,6 +147,10 @@ impl Mirror {
             }
         });
 
-        Self { state, client, root, out, rebuild, presented: Arc::new(Mutex::new(None)) }
+        Self {
+            state, client, root, out, rebuild, presented: Arc::new(Mutex::new(None)),
+            started: std::time::Instant::now(),
+            reconciled: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+        }
     }
 }

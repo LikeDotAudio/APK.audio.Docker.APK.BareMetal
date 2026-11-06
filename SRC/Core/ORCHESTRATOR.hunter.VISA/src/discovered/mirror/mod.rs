@@ -43,6 +43,10 @@ pub struct Mirror {
     /// `instruments::present::PANELS_TOPIC_ROOT`. `None` until the first
     /// build, which loads the keys a previous run left on the broker.
     presented: Arc<Mutex<Option<BTreeMap<String, String>>>>,
+    /// When this run started: the orphan census waits out the trust window.
+    started: std::time::Instant,
+    /// Set once the retained panels have been reconciled this run.
+    reconciled: Arc<AtomicBool>,
 }
 
 /// Only one watcher task may run, however many scans have finished.
@@ -131,6 +135,16 @@ impl Mirror {
                 crate::instruments::present::present(&self.client, &self.out, &mut presented);
             println!("[discovered-gui] presented {sent} panel(s), cleared {cleared} \
                       -> {}/<device>", crate::instruments::present::PANELS_TOPIC_ROOT);
+        }
+
+        // Once per run, after the trust window: empty the retained panels a lost
+        // ledger left for dead boxes (instruments::orphans, ROAD-3542). Off this
+        // thread — the retained read waits out the replay.
+        let window = std::time::Duration::from_secs(apkaudio_bench::device_doc::VERIFIED_TTL_SECS);
+        if self.started.elapsed() >= window && !self.reconciled.swap(true, Ordering::SeqCst) {
+            let live: std::collections::BTreeSet<String> = instruments.iter().map(|d| d.write_topic.clone()).collect();
+            let (client, out, state) = (self.client.clone(), self.out.clone(), self.state.clone());
+            std::thread::spawn(move || reconcile_panels(&client, &out, &state, &live));
         }
 
         // The static /api fallbacks are deliberately NOT refreshed here. They are
@@ -232,4 +246,37 @@ impl Mirror {
             last = seen;
         }
     }
+}
+
+/// One census of the retained panels on the mirror's own connection, then
+/// empty this node's orphans (instruments::orphans, ROAD-3542).
+fn reconcile_panels(
+    client: &rumqttc::Client,
+    out: &std::path::Path,
+    state: &Arc<Mutex<State>>,
+    live: &std::collections::BTreeSet<String>,
+) {
+    use crate::instruments::orphans::{self, Census, MOST, QUIET};
+    if let Ok(mut g) = state.lock() {
+        g.census = Some(Census::default());
+    }
+    let filter = orphans::subscription();
+    if let Err(e) = client.subscribe(filter.as_str(), rumqttc::QoS::AtMostOnce) {
+        println!("⚠️  [discovered-gui] retained panels not reconciled: {e}");
+        return;
+    }
+    let started = std::time::Instant::now();
+    loop {
+        std::thread::sleep(std::time::Duration::from_millis(500));
+        let last = state.lock().ok().and_then(|g| g.census.as_ref().and_then(|c| c.last));
+        let quiet = last.unwrap_or(started).elapsed() >= QUIET;
+        if quiet || started.elapsed() >= MOST {
+            break;
+        }
+    }
+    let _ = client.unsubscribe(filter.as_str());
+    let Some(census) = state.lock().ok().and_then(|mut g| g.census.take()) else { return };
+    let keep = crate::instruments::present::all_documents(out).into_keys().collect();
+    let gone = orphans::empty(client, out, &census.panels, &keep, live);
+    println!("[discovered-gui] retained panels reconciled: {} seen, {} orphan(s) emptied", census.panels.len(), gone.len());
 }

@@ -22,6 +22,8 @@ pub type Agents = BTreeMap<String, Fields>;
 #[derive(Default)]
 pub struct State {
     pub collected: Collected,
+    /// A census of the retained panels while one runs (instruments::orphans).
+    pub census: Option<crate::instruments::orphans::Census>,
     /// Latest value of the VISA scan-state topic. While a scan runs every row
     /// is provisional, which changes how rows are coloured.
     pub scanning: bool,

@@ -66,6 +66,8 @@ mod roster;
 // Every device presents its own panel, retained on the bus — see its header.
 pub mod esp32;
 pub mod present;
+// …and empties the retained panels it (or a run of it that lost its ledger) left for dead boxes.
+pub mod orphans;
 
 // ── The façade: every path an importer names resolves unchanged ────────────
 //
