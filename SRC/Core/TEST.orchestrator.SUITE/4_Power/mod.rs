@@ -88,18 +88,16 @@ impl TestOrchestrator for PowerTestOrchestrator {
             };
         }
 
-        let psu_total_w = 134.8;
-        let load_1_w = 30.05;
-        let load_2_w = 49.99;
-        let eff_val: f64 = ((load_1_w + load_2_w) / psu_total_w) * 100.0;
-
+        // No numbers are made up here. This stage holds no bus connection and
+        // no instrument, so it cannot know what the supplies or loads are
+        // doing; the measured rows are WEB.OsApi power_bench.py's, folded from
+        // what each 66000A module and 6060B said on the bus (owner,
+        // 2026-11-07). It used to return a fixed 134.8 W / 30.05 W / 49.99 W.
         OrchestratorStepResult {
-            status: "OUTPUT_ACTIVE".to_string(),
+            status: "NOT_MEASURED".to_string(),
             data: json!({
-                "total_psu_power_w": psu_total_w,
-                "dc_load_1_power_w": load_1_w,
-                "dc_load_2_power_w": load_2_w,
-                "efficiency_percent": (eff_val * 10.0).round() / 10.0
+                "measured_by": "WEB.OsApi power_bench.py",
+                "tables": ["APK.audio/Tests/Power/PSUArray/Table", "APK.audio/Tests/Power/DCLoads/Table"]
             }),
         }
     }
