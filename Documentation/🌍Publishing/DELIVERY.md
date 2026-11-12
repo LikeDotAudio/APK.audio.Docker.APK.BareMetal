@@ -105,5 +105,12 @@ Other images copy parts of this repository: `POD.manager/MANAGER.Docktor` takes 
 - **A folder's module is its named section, or the one section with a topic** (5229192) — `mqtt.rs` `module_topic` takes the section named after the folder; failing that, the single section that declares its own `topic` (LIB.SNMP is `[lib_snmp]` since its 436a7cd, so its `disabled` status stays off PLUGIN.SNMP's `snmp` root and is published at `Protocols/lib_snmp`); two such sections or none still publish nothing. PLUGIN.MILAN `[avb]` and NMOS_CONTROL `[nmos-control]` declare no topic and are unchanged. Test `a_folder_section_or_the_one_section_with_a_topic_describes_the_module`. Verified: `cd SRC/Core && cargo test -p apkaudio-orchestrator` 212 passed (2026-10-31). `Baremetal.Manager/protocol_census.py` `publisher_topic` does not model the fallback yet.
 - **SDK `sdk-v0.9`** (PLAN-3432.01) — `SRC/Core/Cargo.toml`, `SRC/Core/MANAGER.process.BAREMETAL/Cargo.toml`, `SRC/Core/ORCHESTRATOR.hunter.VISA/Cargo.toml` take the SDK at `tag = "sdk-v0.9"`; LIB.MQTT at `mqtt-v0.3.0` (each released on `sdk-v0.9`); `SRC/Core/Cargo.lock` refreshed in place (path packages via its own `[patch]`: contracts 0.3.0, mqtt 0.3.0, the wireless kernel and importers 0.2.0). Verified 2026-10-31: `cargo check --workspace --all-targets --locked` in `SRC/Core` (the monorepo workspace, its own `[patch]` paths) passes.
 
+## Delivered 2026-11-11 – 2026-11-12
+
+From this repository's own commits (the commit message is the record):
+
+- ROAD-3722: bench test stages off APK.audio/Tests — System/Protocols/test-bench/Stage/<Stage>; 4_Power retired (`37a63c6`)
+- Cargo.lock: path contracts now 2.4.0 (ROAD-3731) (`4088d53`)
+
 ## Releases
 - **Released `2.0.0`, tag `v2.0.0`** (2026-11-01, ROAD-3452, the owner's V2) — on `sdk-v2.0` (contracts 2.0.0); every manifest says 2.0.0; GitHub release `v2.0.0`.
