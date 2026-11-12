@@ -111,6 +111,12 @@ From this repository's own commits (the commit message is the record):
 
 - ROAD-3722: bench test stages off APK.audio/Tests — System/Protocols/test-bench/Stage/<Stage>; 4_Power retired (`37a63c6`)
 - Cargo.lock: path contracts now 2.4.0 (ROAD-3731) (`4088d53`)
+- pin sdk-v2.4 (ROAD-3740): Core and its members take contracts/runner sdk-v2.4 (24496d9), LIB.MQTT mqtt-v2.4.0 (`c473752`)
+- instrument_launcher.py split into seven modules beside it (ROAD-3756) (`48531c9`)
+- interfaces_report.py split into the interfaces_sections package, one module per report family (ROAD-3756) (`8f4bbef`)
+- agent_supervision.py split: Supervisor, ProtocolPlane and StatusRoutes each to their own module (ROAD-3756) (`fd60981`)
+- protocol_census.py split: assess + find_disagreements to census_verdicts.py, sources and layout beside it (ROAD-3756) (`0c7fae0`)
+- check-instrument-launcher.py split by its test classes (ROAD-3756) (`4460668`)
 
 ## Releases
 - **Released `2.0.0`, tag `v2.0.0`** (2026-11-01, ROAD-3452, the owner's V2) — on `sdk-v2.0` (contracts 2.0.0); every manifest says 2.0.0; GitHub release `v2.0.0`.
