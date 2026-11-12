@@ -1,13 +1,13 @@
 // Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 // MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
-//! Bench stage 3 of 4 — the audio-band frequency sweep, 20 Hz to 20 kHz.
+//! Bench stage 3 of 3 — the audio-band frequency sweep, 20 Hz to 20 kHz.
 //!
-//! Owns: its own instrument state and the `APK.audio/Tests/Audio` topic
+//! Owns: its own instrument state and the `APK.audio/System/Protocols/test-bench/Stage/Audio` topic
 //! subtree. It answers commands by topic suffix and returns a step result; it
 //! does not publish — `TestOrchestratorManager::step_all` collects, the caller
 //! sends.
 //!
-//! Must not: block in `execute_step`. All four stages step on one thread.
+//! Must not: block in `execute_step`. All the stages step on one thread.
 //! Must not: rebuild the command topic from `topic_prefix()` — the full topic
 //! arrives on the `GuiCommand`, and matching on a suffix of a rebuilt string is
 //! how a stage starts answering another stage's commands.
@@ -47,7 +47,7 @@ impl TestOrchestrator for AudioTestOrchestrator {
     }
 
     fn topic_prefix(&self) -> &'static str {
-        "APK.audio/Tests/Audio"
+        "APK.audio/System/Protocols/test-bench/Stage/Audio"
     }
 
     fn initialize(&mut self) -> bool {

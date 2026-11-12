@@ -36,7 +36,7 @@ How the terminal-node container works inside. How to run and watch it is the [te
 | `CORE.engine.RUST` (root package) | `oaRustCore` 0.2.0 | the PyO3 cdylib/rlib of the node's own modules (audio math, parsers, the data-migration CSV door); the image builds it as a wheel with maturin and installs it for its `python3`, failing the build if it does not import. It links no protocol plugin since 0.2.0 |
 | `MANAGER.process.BAREMETAL` | `apkaudio-manager` | a Rust re-implementation of parts of `Manager.py`; not what the image runs |
 | `DOCS.verifier.LINKS` | `apkaudio-doclinks` | a documentation link checker |
-| `TEST.orchestrator.SUITE` | `test_orchestrator` | Spectrum/Waveform/Audio/Power test binaries |
+| `TEST.orchestrator.SUITE` | `test_orchestrator` | Spectrum/Waveform/Audio test stages (Power retired, ROAD-3722) |
 
 `DATABASE.schema.SQL`, `DATABASE.storage.JSON` (`resistors.json`), `Database/` (`bench.json`, the one curated bench roster `roster_path` reads and the merge writes back, and runtime `state.json`, gitignored) and `TEST.runner.PYTHON` sit in `Core/` and are not members. ### Dependencies on other repositories
 

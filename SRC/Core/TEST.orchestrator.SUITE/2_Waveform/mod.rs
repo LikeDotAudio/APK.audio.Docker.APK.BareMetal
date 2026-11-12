@@ -1,13 +1,13 @@
 // Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 // MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
-//! Bench stage 2 of 4 — the swept-frequency waveform scan across an RF band.
+//! Bench stage 2 of 3 — the swept-frequency waveform scan across an RF band.
 //!
-//! Owns: its own instrument state and the `APK.audio/Tests/Waveform` topic
+//! Owns: its own instrument state and the `APK.audio/System/Protocols/test-bench/Stage/Waveform` topic
 //! subtree. It answers commands by topic suffix and returns a step result; it
 //! does not publish — `TestOrchestratorManager::step_all` collects, the caller
 //! sends.
 //!
-//! Must not: block in `execute_step`. All four stages step on one thread.
+//! Must not: block in `execute_step`. All the stages step on one thread.
 //! Must not: rebuild the command topic from `topic_prefix()` — the full topic
 //! arrives on the `GuiCommand`, and matching on a suffix of a rebuilt string is
 //! how a stage starts answering another stage's commands.
@@ -48,7 +48,7 @@ impl TestOrchestrator for WaveformTestOrchestrator {
     }
 
     fn topic_prefix(&self) -> &'static str {
-        "APK.audio/Tests/Waveform"
+        "APK.audio/System/Protocols/test-bench/Stage/Waveform"
     }
 
     fn initialize(&mut self) -> bool {

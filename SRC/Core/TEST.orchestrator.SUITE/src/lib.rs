@@ -1,18 +1,20 @@
 // Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 // MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
-//! The four bench test stages, and the manager that steps them.
+//! The three bench test stages, and the manager that steps them.
 //!
 //! Owns: the `TestOrchestrator` trait's lifecycle — one stage per measurement
 //! discipline, each registered under the name it answers to from the GUI, each
 //! stepped on the same pulse. Stage folders are numbered for the order they run
-//! in: `1_Spectrum`, `2_Waveform`, `3_Audio`, `4_Power`. That order is declared
+//! in: `1_Spectrum`, `2_Waveform`, `3_Audio`. (`4_Power` is retired, ROAD-3722:
+//! it kept a fake master/link state no instrument stood behind; the Power page's
+//! rows and controls are WEB.OsApi power_bench.py / bench_asker.py's.) That order is declared
 //! twice — by the folder names and by the insertion order in
 //! `TestOrchestratorManager::new()` below — and they must agree. Two folders
 //! were numbered `4` until PLAN-131.02, so the numbering that implies an order
 //! did not give one.
 //!
 //! A stage must not: block in `execute_step`. `step_all` runs every running
-//! stage in turn on one thread, so a stage that waits stalls the other three.
+//! stage in turn on one thread, so a stage that waits stalls the others.
 //! It must not own a broker connection either — it returns an
 //! `OrchestratorStepResult` and the caller publishes.
 //!
@@ -20,9 +22,10 @@
 //! cannot be named `1_Spectrum`, so the folder keeps the order and the module
 //! keeps the name. Renaming a folder means editing the attribute here.
 //!
-//! Topics are `APK.audio/Tests/<Stage>`. They are not in the contract's topic
-//! tree — see PLAN-133.01, which is where that gets settled for all of
-//! `APK:BareMetal/`.
+//! Topics are `APK.audio/System/Protocols/test-bench/Stage/<Stage>` (ROAD-3722):
+//! under System/# because that is what a frame subscribes to — the old
+//! `APK.audio/Tests/<Stage>` reached no page. Not under `test-bench/Device/`,
+//! which is bench_asker's control filter and asks real units.
 
 pub mod traits;
 
@@ -35,9 +38,6 @@ pub mod waveform;
 #[path = "../3_Audio/mod.rs"]
 pub mod audio;
 
-#[path = "../4_Power/mod.rs"]
-pub mod power;
-
 use std::collections::HashMap;
 use serde_json::Value;
 
@@ -45,7 +45,6 @@ pub use traits::{GuiCommand, OrchestratorStepResult, TestOrchestrator};
 pub use spectrum::SpectrumTestOrchestrator;
 pub use waveform::WaveformTestOrchestrator;
 pub use audio::AudioTestOrchestrator;
-pub use power::PowerTestOrchestrator;
 
 pub struct TestOrchestratorManager {
     pub orchestrators: HashMap<String, Box<dyn TestOrchestrator>>,
@@ -57,7 +56,6 @@ impl TestOrchestratorManager {
         map.insert("Spectrum_Test".to_string(), Box::new(SpectrumTestOrchestrator::new()));
         map.insert("Waveform_Test".to_string(), Box::new(WaveformTestOrchestrator::new()));
         map.insert("Audio_Test".to_string(), Box::new(AudioTestOrchestrator::new()));
-        map.insert("Power_Test".to_string(), Box::new(PowerTestOrchestrator::new()));
 
         Self { orchestrators: map }
     }
@@ -93,13 +91,12 @@ impl TestOrchestratorManager {
 mod tests {
     use super::*;
 
-    // The four stages, in the order the folder numbers declare.
+    // The stages, in the order the folder numbers declare.
     fn stages() -> Vec<Box<dyn TestOrchestrator>> {
         vec![
             Box::new(SpectrumTestOrchestrator::new()),
             Box::new(WaveformTestOrchestrator::new()),
             Box::new(AudioTestOrchestrator::new()),
-            Box::new(PowerTestOrchestrator::new()),
         ]
     }
 
@@ -135,11 +132,11 @@ mod tests {
 
     #[test]
     fn every_stage_publishes_under_the_declared_family() {
-        // PLAN-133.01 owns getting this family into the contract's topic tree.
-        // Until it does, this at least holds the four to one shape.
+        // A frame hears Gui/# and System/# only (ROAD-3722), and test-bench/Device/
+        // is bench_asker's control filter: a stage lives beside it, never in it.
         for stage in stages() {
             assert!(
-                stage.topic_prefix().starts_with("APK.audio/Tests/"),
+                stage.topic_prefix().starts_with("APK.audio/System/Protocols/test-bench/Stage/"),
                 "{} publishes on {}",
                 stage.name(),
                 stage.topic_prefix()
@@ -175,7 +172,7 @@ mod tests {
         manager.initialize_all();
         let result = manager.dispatch_gui_command(
             "No_Such_Test",
-            "APK.audio/Tests/Nowhere/Thing".to_string(),
+            "APK.audio/System/Protocols/test-bench/Stage/Nowhere/Thing".to_string(),
             serde_json::json!(1.0),
         );
         assert!(result.is_none());

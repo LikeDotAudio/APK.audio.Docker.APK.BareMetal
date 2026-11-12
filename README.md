@@ -86,7 +86,7 @@ On the bus the supervisor publishes its own retained `AgentHeartbeat` at `APK.au
 | `CORE.engine.RUST` (root package) | `oaRustCore` 0.2.0 | the cdylib of the node's own Python modules (audio math, parsers, the data-migration CSV door); no protocol plugin is linked since 0.2.0. The image builds it with maturin and installs it, so `python3 -c "import oaRustCore"` works in `Node-BareMetal` |
 | `MANAGER.process.BAREMETAL` | `apkaudio-manager` | a Rust re-implementation of parts of `Manager.py`; not what the image runs |
 | `DOCS.verifier.LINKS` | `apkaudio-doclinks` | a documentation link checker |
-| `TEST.orchestrator.SUITE` | `test_orchestrator` | Spectrum/Waveform/Audio/Power test binaries |
+| `TEST.orchestrator.SUITE` | `test_orchestrator` | Spectrum/Waveform/Audio test stages (Power retired, ROAD-3722) |
 
 `DATABASE.schema.SQL`, `DATABASE.storage.JSON`, `Database/` and `TEST.runner.PYTHON` sit in `Core/` and are not members. The bench roster is `Core/Database/bench.json` and nowhere else.
 

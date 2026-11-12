@@ -12,7 +12,7 @@
 //!
 //! `OrchestratorStepResult.status` is a free string on purpose — the stages
 //! disagree about what their statuses are, and narrowing it to an enum is a
-//! change to all four at once.
+//! change to every stage at once.
 //!
 //! Must not: grow a method that returns a `Result` the manager ignores.
 //! `step_all` has no error channel; a stage reports failure in its own status.
