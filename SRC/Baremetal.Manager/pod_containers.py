@@ -261,12 +261,25 @@ class PodContainersMixin:
         # sleep runs in the background and is `wait`ed on so the TERM trap
         # fires at once — a foreground sleep as PID 1 would sit out `docker
         # stop`'s whole grace period.
+        # ONE SLEEP FOR THE CONTAINER'S LIFE (2026-11-23). `sleep 10` in the
+        # loop forked a fresh process every 10 s per container — ~5 forks/s
+        # across 48 instruments, a wall of red "Exited" rows in the system
+        # monitor. `sleep infinity` (GNU coreutils in the bookworm image) is
+        # one process, ~0 CPU, for ever; the loop only re-arms it if it is
+        # ever killed on its own. Every container-life event is one log line:
+        # started (with its instant), and stopped (signal + seconds up), so
+        # `docker logs` tells why and when it ended without the manager.
         worker_cmd = [
             "sh", "-c",
+            "t0=$(date +%s); "
             'echo "[INSTRUMENT-CONTAINER] Started for ${APK_INSTRUMENT_ID:-dev} '
-            'on ${APK_INSTRUMENT_RESOURCE} (dir: ${APK_INSTRUMENT_DIR:-all})"; '
-            "trap 'exit 0' TERM INT; "
-            "while :; do sleep 10 & wait $!; done",
+            'on ${APK_INSTRUMENT_RESOURCE} (dir: ${APK_INSTRUMENT_DIR:-all}) '
+            'at $(date -u +%Y-%m-%dT%H:%M:%SZ), idle on one sleep"; '
+            "bye() { kill $! 2>/dev/null; "
+            'echo "[INSTRUMENT-CONTAINER] Stopped by $1 after $(( $(date +%s) - t0 )) s"; '
+            "exit 0; }; "
+            "trap 'bye TERM' TERM; trap 'bye INT' INT; "
+            "while :; do sleep infinity & wait $!; done",
         ]
 
         cid = self.docker.create_container(
