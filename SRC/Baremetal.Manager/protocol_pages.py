@@ -327,13 +327,12 @@ def ledger_line(document) -> str:
             % esc(ledger.get("lastError"))
     errors = ('<span class="bad"> · %s write error(s)</span>' % number(ledger["errors"])
               if ledger.get("errors") else "")
-    return ('<p class="gone">🗄️ <code>%s</code> — %s grains, %s flips, %s rate samples,'
-            ' %s raw bus rows · %s KB%s</p>' % (
-                esc(ledger.get("path")), number(ledger.get("census_grains")),
+    # Memory only since 2026-11-27: nothing system-related is stored on disk.
+    return ('<p class="gone">🧠 memory only (forgotten on restart) — %s grains,'
+            ' %s flips, %s rate samples%s</p>' % (
+                number(ledger.get("census_grains")),
                 number(ledger.get("census_flips")), number(ledger.get("census_rate")),
-                number(ledger.get("mqtt_logs")) if ledger.get("mqtt_logs") is not None
-                else "no",
-                number(round((ledger.get("sizeBytes") or 0) / 1024)), errors))
+                errors))
 
 
 def flips_block(document) -> str:

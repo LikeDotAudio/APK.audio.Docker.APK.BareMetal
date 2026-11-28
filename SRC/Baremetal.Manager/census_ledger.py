@@ -1,7 +1,18 @@
 #!/usr/bin/env python3
 # Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 # MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
-"""Where the dough is kept — the census's three tables in the bus exchange.
+"""Where the dough is kept — the census's three tables, IN MEMORY ONLY.
+
+MEMORY ONLY SINCE 2026-11-27 (owner): THE BUS IS A DATA BUS, NOT A TAPE, AND
+NOTHING SYSTEM-RELATED IS STORED. Only real data that belongs forever goes to
+disk; a census of System/ topics is not that. The beside-`mqtt_logs` file this
+used to share grew to 26.3 GB on the state volume and was deleted. The tables
+below now live in one private `:memory:` SQLite connection: the census works
+for the life of the process and forgets on restart (thickness starts at zero,
+the first census logs no flips because there is nothing to compare). Do not
+point this back at a file without the owner asking.
+
+The text below describes the old file-backed design and is kept for history.
 
 Owns: `census_grains`, `census_flips` and `census_rate` inside the SAME SQLite
 file `Storage:MQTT/mqtt_db_manager.py` already writes. Three tables and one
@@ -98,8 +109,11 @@ SCHEMA = (
 class CensusLedger:
     """The three tables, opened per write."""
 
-    def __init__(self, path: str = DATABASE_FILE):
-        self.path = path
+    def __init__(self, path: str = ":memory:"):
+        # One shared in-memory connection: `:memory:` is private per connection,
+        # so per-write connections (the old rule) would each see an empty base.
+        self.path = ":memory:"
+        self._memory = sqlite3.connect(":memory:", check_same_thread=False)
         self.lock = threading.Lock()
         self.errors = 0
         self.last_error = None
@@ -110,9 +124,6 @@ class CensusLedger:
 
     def _open(self) -> None:
         try:
-            directory = os.path.dirname(self.path)
-            if directory:
-                os.makedirs(directory, exist_ok=True)
             with self._connect() as connection:
                 for statement in SCHEMA:
                     connection.execute(statement)
@@ -125,7 +136,9 @@ class CensusLedger:
         # A timeout rather than the default zero: the bus-to-SQLite agent
         # writes `mqtt_logs` in the same file, and two writers without a
         # timeout is an immediate `database is locked` on the first collision.
-        return sqlite3.connect(self.path, timeout=10.0)
+        # `with connection:` commits and does NOT close, so handing out the
+        # one in-memory connection keeps every caller's `with` unchanged.
+        return self._memory
 
     def _write(self, statement: str, parameters) -> bool:
         if not self.ready:
@@ -203,6 +216,8 @@ class CensusLedger:
         self._write(
             "INSERT INTO census_rate (at, rate_per_minute, thickness) VALUES (?, ?, ?)",
             (time.time(), rate, thickness))
+        # Bounded in memory too: the TMOG view reaches back 30 days, no further.
+        self._write("DELETE FROM census_rate WHERE at < ?", (time.time() - 2592000.0,))
 
     # ── reading ───────────────────────────────────────────────────────────────
 
@@ -320,14 +335,14 @@ class CensusLedger:
         if self.ready:
             try:
                 with self._connect() as connection:
-                    for table in ("census_grains", "census_flips", "census_rate", "mqtt_logs"):
+                    for table in ("census_grains", "census_flips", "census_rate"):
                         try:
                             document[table] = connection.execute(
                                 'SELECT COUNT(*) FROM "%s"' % table).fetchone()[0]
                         except sqlite3.Error:
                             document[table] = None   # mqtt_logs is another agent's
-                document["sizeBytes"] = os.path.getsize(self.path) \
-                    if os.path.exists(self.path) else 0
+                document["sizeBytes"] = 0          # memory only, nothing on disk
+                document["memoryOnly"] = True
             except (sqlite3.Error, OSError) as failure:
                 document["lastError"] = str(failure)
         return document
