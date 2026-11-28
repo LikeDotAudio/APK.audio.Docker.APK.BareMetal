@@ -15,7 +15,7 @@ The roster is `SRC/agents.json`, and it is **data**: adding an agent is an entry
 | `orchestrator` | `apkaudio-orchestrator --no-build` — the protocol hunters and the VISA path, the thing that finds the bench | yes |
 | `komand` | `apkaudio-komand` — GUI intent to vendor SCPI, the definition plane | yes |
 | `mqtt-exchange` | `mqtt_agent.py` — the bus-to-SQLite exchange | yes |
-| `mqtt-store` | `mqtt_db_manager.py --listen` — the standing record | yes |
+| `mqtt-store` | `mqtt_db_manager.py --listen` — off since 2026-11-27 (the bus is not a tape) | no |
 | `interfaces-report` | `Manager.py interfaces` — every physical I/O path this box has, every 3600 s | yes |
 
 The bench metronome is not on the roster: it is ONE clock for the bench — N nodes beating onto the same topics is N publishers a subscriber cannot tell apart — so it is its own container, `POD.THICK/CLOCK.Heartbeat`.

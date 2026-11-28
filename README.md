@@ -56,7 +56,7 @@ NODE.BareMetal/
 | `orchestrator` | `apkaudio-orchestrator --no-build` | on, `always` |
 | `komand` | `apkaudio-komand` | on, `always` |
 | `mqtt-exchange` | `mqtt_agent.py` (from `POD.databus/DATABUS.agent.MQTT`) | on, `always` |
-| `mqtt-store` | `mqtt_db_manager.py --listen` | on, `always` |
+| `mqtt-store` | `mqtt_db_manager.py --listen` | **off** (2026-11-27: a `#` logger filled the state volume to 26 GB; the bus is not a tape) |
 | `interfaces-report` | `Manager.py interfaces --out /var/lib/apkaudio/interfaces` | on, every 3600 s |
 
 ### `Manager.py`
