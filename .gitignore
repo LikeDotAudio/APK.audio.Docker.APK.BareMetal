@@ -12,3 +12,8 @@
 # (PLAN-3379.01).
 __pycache__/
 *.pyc
+
+# Vendor material is not published. Keep your own copy here; it stays untracked.
+/Documentation/🧩Manual and Artifacts/BareMetal/Vendors/TRENDnet/EN_QIG_TEG_160WS_240WS_C1.0R.pdf
+/Documentation/🧩Manual and Artifacts/BareMetal/Vendors/TRENDnet/MANUAL PROCESSED - TEG-240WS Web Smart Gigabit Switch.md
+/Documentation/🧩Manual and Artifacts/BareMetal/Vendors/TRENDnet/TRENDnet Web Smart Switch Series Users Guide 2023.pdf
