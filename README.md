@@ -44,7 +44,7 @@ NODE.BareMetal/
     test/                      check-*.py — standalone probes of the manager modules
     Core/                      the Rust `Core` workspace (Cargo.toml + Cargo.lock)
     contracts -> ../../../../contracts   the repo-root contracts (schemas, TS/Rust/Python bindings)
-  FIRMWARE/ESP32_Beskar2d2/    the one PlatformIO board (serves an HTTP status page; not on the bus)
+  FIRMWARE/ESP32_Beskar2d2/    the one PlatformIO board (HTTP control page; telemetry on the bus)
   Documentation/               the wiki — CONTRACTS.md, the terminal-node container doc, a manual corpus
   contracts -> SRC/contracts
 ```
@@ -55,6 +55,7 @@ NODE.BareMetal/
 |---|---|---|
 | `orchestrator` | `apkaudio-orchestrator --no-build` | on, `always` |
 | `komand` | `apkaudio-komand` | on, `always` |
+| `scpi-shadow` | `apkaudio-scpi-shadow` | on, `always` (the image does not build this program yet) |
 | `mqtt-exchange` | `mqtt_agent.py` (from `POD.databus/DATABUS.agent.MQTT`) | on, `always` |
 | `mqtt-store` | `mqtt_db_manager.py --listen` | **off** (2026-11-27: a `#` logger filled the state volume to 26 GB; the bus is not a tape) |
 | `interfaces-report` | `Manager.py interfaces --out /var/lib/apkaudio/interfaces` | on, every 3600 s |
@@ -86,6 +87,7 @@ On the bus the supervisor publishes its own retained `AgentHeartbeat` at `APK.au
 | `CORE.engine.RUST` (root package) | `oaRustCore` 0.2.0 | the cdylib of the node's own Python modules (audio math, parsers, the data-migration CSV door); no protocol plugin is linked since 0.2.0. The image builds it with maturin and installs it, so `python3 -c "import oaRustCore"` works in `Node-BareMetal` |
 | `MANAGER.process.BAREMETAL` | `apkaudio-manager` | a Rust re-implementation of parts of `Manager.py`; not what the image runs |
 | `DOCS.verifier.LINKS` | `apkaudio-doclinks` | a documentation link checker |
+| `SHADOW.instrument.SCPI` | `apkaudio-scpi-shadow` | SCPI/HiSLIP shadow twin (telemetry only today) |
 | `TEST.orchestrator.SUITE` | `test_orchestrator` | Spectrum/Waveform/Audio test stages (Power retired, ROAD-3722) |
 
 `DATABASE.schema.SQL`, `DATABASE.storage.JSON`, `Database/` and `TEST.runner.PYTHON` sit in `Core/` and are not members. The bench roster is `Core/Database/bench.json` and nowhere else.
@@ -143,3 +145,10 @@ Where the code departs from the Bare Metal golden rules is kept on the wiki's [P
 <!-- wiki:smoke -->
 **Smoke test** — ✅ PASS 3/3 since 2026-10-30 12:51 EDT — [results](Documentation/%F0%9F%A7%A9Manual%20and%20Artifacts/SMOKE.md)
 <!-- /wiki:smoke -->
+
+## Documentation
+
+- [Manual](Documentation/%F0%9F%A7%A9Manual%20and%20Artifacts/MANUAL.md) (Simplified Technical English, with screenshot)
+- [Contracts](Documentation/%F0%9F%A4%9DStandards%20and%20Protocols/CONTRACTS.md)
+- [Character](Documentation/%F0%9F%8F%9BPhilosophy/CHARACTER.md)
+- [Development ideas](Documentation/%F0%9F%92%A1Notes%20and%20Ideas/DEVELOPMENT-IDEAS.md)

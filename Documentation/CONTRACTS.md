@@ -1,5 +1,7 @@
 # Contract Bindings — `NODE.BareMetal`
 
+The full list of contracts (ports, routes, topics, variables) is in [Standards and Protocols](%F0%9F%A4%9DStandards%20and%20Protocols/CONTRACTS.md).
+
 Every topic, heartbeat and self test this node publishes is shaped by the repository-root `contracts/` (reached from here through the `SRC/contracts` symlink). The leaf rules below are `contracts/rust/src/baremetal_io.rs`; read that file when they disagree with this one.
 
 ---
@@ -32,7 +34,7 @@ The node's supervisor publishes outside this mailbox: a retained `AgentHeartbeat
 
 ## Language bindings
 
-- **Rust** — crate `apkaudio-contracts`, `contracts/rust`. Every Core crate names it as `{ git = "https://github.com/LikeDotAudio/APK.plugin.SDK", tag = "sdk-v0.5" }` and `SRC/Core/Cargo.toml`'s `[patch]` points that back at the checkout, as the plugins do
+- **Rust** — crate `apkaudio-contracts`, `contracts/rust`. Every Core crate names it as `{ git = "https://github.com/LikeDotAudio/APK.plugin.SDK", tag = "sdk-v2.5" }` and `SRC/Core/Cargo.toml`'s `[patch]` points that back at the checkout, as the plugins do
 - **TypeScript** — package `@apkaudio/contracts`, `contracts/`
 - **Python** — `apkaudio_contracts`, `contracts/python`, staged in the image at `/app/BareMetal/contracts/python`; the node's Python reaches it only through `SRC/Baremetal.Manager/bus_client.py` (topic roots from `families`, credentials from `broker_auth`)
 
@@ -40,7 +42,7 @@ The node's supervisor publishes outside this mailbox: a retained `AgentHeartbeat
 
 What this node publishes and what it depends on change by version, written here, never by a sibling's HEAD (2026-10-30 audit).
 
-- **Dependencies.** Every crate from another repository is named in `SRC/Core/**/Cargo.toml` by repository and tag or rev (SDK `sdk-v0.5`, LIB.BENCH `bench-v0.2.0`, LIB.MQTT `mqtt-v0.2.0`, MANAGEMENT.DataMigration `d03d6c9`). Moving to a new release is editing that tag in one commit; the `[patch]` tables keep the monorepo build local.
+- **Dependencies.** Every crate from another repository is named in `SRC/Core/**/Cargo.toml` by repository and tag or rev (SDK `sdk-v2.5`, LIB.BENCH `bench-v2.0.0`, LIB.MQTT `mqtt-v2.5.0`, MANAGEMENT.DataMigration `a8eb7c2`). Moving to a new release is editing that tag in one commit; the `[patch]` tables keep the monorepo build local.
 - **`oaRustCore`.** Its version (`SRC/Core/Cargo.toml` and `pyproject.toml`, kept equal) is bumped whenever its Python surface changes — a minor bump for a submodule added or removed while it is 0.x. **0.2.0** (2026-10-30): `aes70_ocp1`, `midi_engine`, `midi_mapper`, `osc_socket`, `ptp_clock`, `ptp_parser` removed (the protocol plugins are containers; no Python in this image imported them).
 - **Topics.** A topic this node stops publishing or starts publishing elsewhere is listed below with its date and its replacement, and the old one is kept for at least one release where a reader still exists.
 - **Tags.** The repository is tagged `baremetal-v<oaRustCore version>` at each bump. *Needs owner:* no tag has been published yet.
