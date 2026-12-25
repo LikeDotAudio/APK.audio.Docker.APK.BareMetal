@@ -46,7 +46,10 @@ It subscribes to `APK.audio/System/Protocols/#` for the census and plugin docume
 | `APK_MQTT_USERNAME`, `APK_MQTT_PASSWORD`, `APK_LAUNCHER_MQTT_USERNAME`, `APK_LAUNCHER_MQTT_PASSWORD` | broker login | `instrument_worker.py:65-66`, compose |
 | `APK_MQTT_DB`, `APK_CENSUS_OBSERVE`, `APK_COMPROTOCOLS` | census | `census_ledger.py:64`, `census_layout.py` |
 | `APK_HOST_INSTRUMENTS_DIR`, `APK_HOST_PLUGINS_DIR` | host folders for instrument containers | `instrument_launcher.py:213,232` |
-| `APK_INSTRUMENT_ID`, `_DEVICE_ID`, `_FAMILY`, `_MAKE`, `_MODEL`, `_RESOURCE`, `_WRITE_TOPIC`, `_READ_TOPIC` | one instrument container | `instrument_worker.py:83-112` |
+| `APK_INSTRUMENT_ID`, `APK_INSTRUMENT_WRITE_TOPIC`, `APK_INSTRUMENT_READ_TOPIC` | container id and data topics of one instrument container | `instrument_worker.py:83-112`; set in `pod_containers.py:196-216` |
+| `APK_INSTRUMENT_DEVICE_ID` | contract device id of the instrument, default empty; the launcher derives it | `instrument_worker.py:101`; set in `pod_containers.py:203` |
+| `APK_INSTRUMENT_FAMILY`, `APK_INSTRUMENT_MODEL`, `APK_INSTRUMENT_MAKE` | family (default `Instrument`), model (default `Generic`), make | `instrument_worker.py:102-104`; set in `pod_containers.py:211-213` |
+| `APK_INSTRUMENT_RESOURCE` | VISA resource or address of the instrument | `instrument_worker.py:105`; set in `pod_containers.py:214` |
 | `APK_IMAGE_REV`, `APK_IMAGE_BUILT`, `APK_IMAGE`, `APK_CONTAINER` | build stamp, image names | `supervisor_config.py:149-150`, `container_image.py:59-60` |
 
 ## Command line
@@ -129,3 +132,45 @@ A device record is trusted for 300 s after it was last verified. A plugin is ali
 | `apkaudio-manager` | `where`, `agents [--json]`, `config [--show CRATE] [--json]`, `protocols [--json]`, `serve`, `preflight`, `telemetry [--interval 5]` | `MANAGER.process.BAREMETAL/src/main.rs:23` |
 | `apkaudio-scpi-shadow` | `--raw-port` (5025), `--hislip-port` (4880), `--telemetry-port` | `SHADOW.instrument.SCPI/src/main.rs:25` |
 | `apkaudio-doclinks [root]` | report dead Markdown links; exit 1 on a dead link, exit 2 when the root is missing | `DOCS.verifier.LINKS/src/main.rs:264` |
+
+## Names in the source that are not contracts
+
+The source holds these names. Each one is not a contract, for the reason given.
+
+| Name | File and line | Why |
+|---|---|---|
+| `APK.audio/Gui/Display/Interfaces` | `SRC/Baremetal.Manager/interfaces_report.py:16` | comment only: the module docstring says that nothing publishes or subscribes this topic |
+| `APK.audio/System/Protocols/visa/Device/DMM/Dev4` | `SRC/Core/ORCHESTRATOR.hunter.VISA/src/discovered/controllable_tests.rs:76` | test value in unit test code: instance of pattern `APK.audio/System/Protocols/<protocol>/Device/<device path>` |
+| `APK.audio/System/Protocols/ember/Device/N1` | `SRC/Core/ORCHESTRATOR.hunter.VISA/src/discovered/controllable_tests.rs:81` | test value in unit test code: instance of pattern `APK.audio/System/Protocols/<protocol>/Device/<device path>` |
+| `APK.audio/System/Protocols/avb/Device/00_0A_92_FF_FE_01_56_A3` | `SRC/Core/ORCHESTRATOR.hunter.VISA/src/discovered/ingest/documents_tests.rs:15` | test value in unit test code: instance of pattern `APK.audio/System/Protocols/<protocol>/Device/<device path>` |
+| `APK.audio/System/Protocols/sap/Device/44_44_44_173` | `SRC/Core/ORCHESTRATOR.hunter.VISA/src/discovered/ingest/documents_tests.rs:30` | test value in unit test code: instance of pattern `APK.audio/System/Protocols/<protocol>/Device/<device path>` |
+| `APK.audio/System/Protocols/visa/Device/DMM/34401A/Dev0` | `SRC/Core/ORCHESTRATOR.hunter.VISA/src/discovered/ingest/documents_tests.rs:52` | test value in unit test code: instance of pattern `APK.audio/System/Protocols/<protocol>/Device/<device path>` |
+| `APK.audio/System/Protocols/visa/Device/DMM/34401A/Dev0/serial` | `SRC/Core/ORCHESTRATOR.hunter.VISA/src/discovered/ingest/ingest_tests.rs:12` | test value in unit test code: instance of pattern `APK.audio/System/Protocols/<protocol>/Device/<device path>` |
+| `APK.audio/System/Protocols/playstation/Device/B41F4D477C99/power` | `SRC/Core/ORCHESTRATOR.hunter.VISA/src/discovered/ingest/ingest_tests.rs:46` | test value in unit test code: instance of pattern `APK.audio/System/Protocols/<protocol>/Device/<device path>` |
+| `APK.audio/System/Protocols/playstation/Device/B41F4D477C99/remote_play` | `SRC/Core/ORCHESTRATOR.hunter.VISA/src/discovered/ingest/ingest_tests.rs:47` | test value in unit test code: instance of pattern `APK.audio/System/Protocols/<protocol>/Device/<device path>` |
+| `APK.audio/System/Protocols/playstation/Device/B41F4D477C99` | `SRC/Core/ORCHESTRATOR.hunter.VISA/src/discovered/ingest/ingest_tests.rs:59` | test value in unit test code: instance of pattern `APK.audio/System/Protocols/<protocol>/Device/<device path>` |
+| `APK.audio/System/Protocols/visa/Device/Spectrum/N9340B/Dev0` | `SRC/Core/ORCHESTRATOR.hunter.VISA/src/discovered/panels_tests.rs:72` | test value in unit test code: instance of pattern `APK.audio/System/Protocols/<protocol>/Device/<device path>` |
+| `APK.audio/System/Protocols/ptp/Agent/udp_blocked` | `SRC/Core/ORCHESTRATOR.hunter.VISA/src/discovered/panels_tests.rs:117` | test value in unit test code: instance of pattern `APK.audio/System/Protocols/ptp/Agent/udp_blocked` |
+| `APK.audio/System/Protocols/dante/Device/Metro16` | `SRC/Core/ORCHESTRATOR.hunter.VISA/src/discovered/presence_status_tests.rs:10` | test value in unit test code: instance of pattern `APK.audio/System/Protocols/<protocol>/Device/<device path>` |
+| `APK.audio/Discovery/dante/dante` | `SRC/Core/ORCHESTRATOR.hunter.VISA/src/discovered/presence_status_tests.rs:12` | test value in unit test code: instance of pattern `APK.audio/Discovery/{protocol}/{deviceId}`; full value `APK.audio/Discovery/dante/dante:Metro16` |
+| `APK.audio/System/Protocols/ravenna/Device/node1/presence_topic` | `SRC/Core/ORCHESTRATOR.hunter.VISA/src/discovered/presence_status_tests.rs:79` | test value in unit test code: instance of pattern `APK.audio/System/Protocols/<protocol>/Device/<device path>` |
+| `APK.audio/Discovery/ravenna/ravenna` | `SRC/Core/ORCHESTRATOR.hunter.VISA/src/discovered/presence_status_tests.rs:80` | test value in unit test code: instance of pattern `APK.audio/Discovery/{protocol}/{deviceId}`; full value `APK.audio/Discovery/ravenna/ravenna:node1` |
+| `APK.audio/System/Protocols/appletv/Device/Living_Room` | `SRC/Core/ORCHESTRATOR.hunter.VISA/src/discovered/rows/collapse_tests.rs:63` | test value in unit test code: instance of pattern `APK.audio/System/Protocols/<protocol>/Device/<device path>` |
+| `APK.audio/System/Protocols/appletv/Device/Living-Room_local` | `SRC/Core/ORCHESTRATOR.hunter.VISA/src/discovered/rows/collapse_tests.rs:73` | test value in unit test code: instance of pattern `APK.audio/System/Protocols/<protocol>/Device/<device path>` |
+| `APK.audio/System/Protocols/visa/Scan/Log` | `SRC/Core/ORCHESTRATOR.hunter.VISA/src/discovered/topics_tests.rs:38` | test value: a topic that the unit test expects not to announce a rebuild |
+| `APK.audio/System/Protocols/visa/Device/Generator/33210A/DevMY48000299` | `SRC/Core/ORCHESTRATOR.hunter.VISA/src/instruments/admin_pages_tests.rs:69` | test value in unit test code: instance of pattern `APK.audio/System/Protocols/<protocol>/Device/<device path>` |
+| `APK.audio/System/Protocols/chromecast/Device/Video_Cast/Living_Room` | `SRC/Core/ORCHESTRATOR.hunter.VISA/src/instruments/collected_tests.rs:25` | test value in unit test code: instance of pattern `APK.audio/System/Protocols/<protocol>/Device/<device path>` |
+| `APK.audio/System/Protocols/visa/Device/Load/6060B/Dev722` | `SRC/Core/ORCHESTRATOR.hunter.VISA/src/instruments/collected_tests.rs:67` | test value in unit test code: instance of pattern `APK.audio/System/Protocols/<protocol>/Device/<device path>` |
+| `APK.audio/System/BareMetal/ESP32/A0B1C2D3E4F5` | `SRC/Core/ORCHESTRATOR.hunter.VISA/src/instruments/esp32_tests.rs:52` | test value in unit test code: instance of pattern `APK.audio/System/BareMetal/ESP32/{node}` |
+| `APK.audio/System/Protocols/chromecast/Device/Video_Cast/Living_Room/Control/Mute` | `SRC/Core/ORCHESTRATOR.hunter.VISA/src/instruments/panel_template/bind_control_tests.rs:36` | test value in unit test code: instance of pattern `APK.audio/System/Protocols/<protocol>/Device/<device path>` |
+| `APK.audio/System/Protocols/chromecast/Device/Video_Cast/Living_Room/friendly_name` | `SRC/Core/ORCHESTRATOR.hunter.VISA/src/instruments/panel_template/bind_control_tests.rs:42` | test value in unit test code: instance of pattern `APK.audio/System/Protocols/<protocol>/Device/<device path>` |
+| `APK.audio/System/Protocols/visa/Device/Power/66104A/Dev0` | `SRC/Core/ORCHESTRATOR.hunter.VISA/src/instruments/panel_template/bind_state_tests.rs:23` | test value in unit test code: instance of pattern `APK.audio/System/Protocols/<protocol>/Device/<device path>` |
+| `APK.audio/System/Protocols/visa/Device/Power` | `SRC/Core/ORCHESTRATOR.hunter.VISA/src/instruments/repeat_tests.rs:18` | test value: a `Write` topic template with `{model}` and `{devn}` placeholders |
+| `APK.audio/System/Protocols/aes70` | `SRC/Core/ORCHESTRATOR.hunter.VISA/src/mqtt.rs:396` | test value in unit test code: instance of pattern `APK.audio/System/Protocols/<token> (a plugin root)` |
+| `APK.audio/System/Protocols/ptp` | `SRC/Core/ORCHESTRATOR.hunter.VISA/src/mqtt.rs:403` | test value in unit test code: instance of pattern `APK.audio/System/Protocols/<token> (a plugin root)` |
+| `APK.audio/System/Protocols/lib_snmp` | `SRC/Core/ORCHESTRATOR.hunter.VISA/src/mqtt.rs:470` | test value in unit test code: instance of pattern `APK.audio/System/Protocols/<token> (a plugin root)` |
+| `APK.audio/Gui/DrumKit/0/eq/hiGain` | `SRC/Core/ORCHESTRATOR.hunter.VISA/src/services/spog_bridge_tests.rs:123` | test value in unit test code: instance of pattern `APK.audio/Gui/DrumKit/{pad}/…` |
+| `APK.audio/Gui/DrumKit/2/eq/loGain` | `SRC/Core/ORCHESTRATOR.hunter.VISA/src/services/spog_bridge_tests.rs:124` | test value in unit test code: instance of pattern `APK.audio/Gui/DrumKit/{pad}/…` |
+| `APK.audio/Gui/DrumKit/15/eq/midGain` | `SRC/Core/ORCHESTRATOR.hunter.VISA/src/services/spog_bridge_tests.rs:125` | test value in unit test code: instance of pattern `APK.audio/Gui/DrumKit/{pad}/…` |
+| `APK.audio/Gui/DrumKit/24/eq/hiGain` | `SRC/Core/ORCHESTRATOR.hunter.VISA/src/services/spog_bridge_tests.rs:160` | test value in unit test code: instance of pattern `APK.audio/Gui/DrumKit/{pad}/…` |
+| `APK.audio/System/Protocols/test-bench/Stage/Nowhere/Thing` | `SRC/Core/TEST.orchestrator.SUITE/src/lib.rs:175` | test value in unit test code: instance of pattern `APK.audio/System/Protocols/test-bench/Stage/…` |
