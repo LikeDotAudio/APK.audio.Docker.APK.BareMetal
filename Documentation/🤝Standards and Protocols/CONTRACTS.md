@@ -70,3 +70,62 @@ It subscribes to `APK.audio/System/Protocols/#` for the census and plugin docume
 ## External standards
 
 MQTT, AMWA NMOS IS-04 v1.3 (read only), VISA / VXI-11, SCPI, IEEE 488.2, mDNS, AVDECC, SAP, PTP.
+
+## Discovered mirror topics (orchestrator)
+
+Paths in this section and the next are under `SRC/Core/ORCHESTRATOR.hunter.VISA/src/`, unless they begin with `SRC/`.
+
+| Topic (under `APK.audio/`) | Direction | Retained | Content | Kept at |
+|---|---|---|---|---|
+| `System/Gui/Discovered/<category>` and `…/ConnectionMap` | publish on a change | yes | table rows | `discovered/publishing.rs:82`, `:92` |
+| `System/Gui/Discovered/+/config` | subscribe and publish | yes | the table panels | `discovered/topics.rs:40` |
+| `Gui/Hunters` | publish | yes | hunter rows; `[]` = nothing has reported | `discovered/publishing.rs:115` |
+| `Gui/Controllable` | publish | yes | the devices that can be driven | `discovered/publishing.rs:130` |
+| `System/Protocols/visa/Device/Rescan` | button topic; `POST /instruments/discover` publishes `1` | no | ask for a sweep | `discovered/panels.rs:44`, `SRC/Baremetal.Manager/status_routes.py:356` |
+| `System/Protocols/visa/Device/Clear` | button topic; a retained or false value does not clear | no | clear the tables | `discovered/panels.rs:57` |
+| `System/Protocols/visa/Scan/State` | subscribe | | a live message announces a rebuild | `discovered/topics.rs:31` |
+| `System/Protocols/#`, `Discovery/+/+`, `System/BareMetal/ESP32/+/identity/heartbeat` | subscribe, QoS 0 | | the sources of the tables | `discovered/topics.rs:38` |
+| `Gui/Link/<type>/<device>/exclude` | topic of the "do not link" toggle | | this device is out of the link page | `instruments/repeat.rs:67` |
+
+## Other topics of the orchestrator and the Python node
+
+| Topic | Direction | Retained | Content | Kept at |
+|---|---|---|---|---|
+| `System/Gui/Panels/<key>` (cleared) | publish empty | yes | remove the panel of a device that is gone | `instruments/orphans.rs:131` |
+| `System/Agents/orchestrator` | publish each beat, with Last Will | yes | `AgentHeartbeat` | `beat.rs:100-127` |
+| `SPOG/#` | subscribe (SPOG mixer writes to `…/params/<slug>`) | | the winner of each 140 ms window | `services/spog_bridge.rs:426`, `services/spog_bridge.json` |
+| `Gui/DrumKit/{pad}/…` | publish | yes | the translated sampler value; map and scales in `spog_bridge.json` | `services/spog_bridge.rs:501` |
+| `System/Census/<node>/summary`, `/module/<token>`, `/disagreements` | publish | yes | the protocol census | `SRC/Baremetal.Manager/protocol_plane.py:450-475` |
+| `System/Census/<node>/flip` | publish | no | a verdict that changed: `module`, `from`, `to`, `because` | `SRC/Baremetal.Manager/protocol_plane.py:431` |
+| `System/Protocols/<token>/outgoing/api_get` | publish (`POST /plugins/<token>/refresh`) | no | ask a plugin to describe itself | `SRC/Baremetal.Manager/status_routes.py:350` |
+| `System/RustBackend` (`TOPIC_ROOT` + `/RustBackend`) | publish | no | launcher events `{servername, root, topic, event, details}` | `SRC/Baremetal.Manager/cargo_workspace.py:537-581` |
+
+A device record is trusted for 300 s after it was last verified. A plugin is alive only while its `incoming/telemetry` arrives live (`SRC/Baremetal.Manager/trust_decay.py:94`, `:268`).
+
+## Test stages (library, no broker)
+
+`SRC/Core/TEST.orchestrator.SUITE` answers a `GuiCommand {topic, payload}` by the end of the topic and returns `{status, data}`. It opens no broker connection.
+
+| Stage prefix (under `APK.audio/System/Protocols/test-bench/Stage/`) | Command endings |
+|---|---|
+| `Spectrum` | `/TargetFrequency`, `/SpanMHz`, `/RBWkHz`, `/JumpCommand`, `/RunSequence` |
+| `Waveform`, `Audio` | see `2_Waveform/mod.rs:50`, `3_Audio/mod.rs:50` |
+
+## More environment variables
+
+| Variable | Use | Kept at (`SRC/`) |
+|---|---|---|
+| `APK_RUST_TARGET` | the cargo target of the launcher, default `auto` | `Baremetal.Manager/cargo_workspace.py:118` |
+| `SERVER_NAME`, `TOPIC_ROOT` | launcher name (default host name) and topic root (default `APK.audio/System`) | `Baremetal.Manager/cargo_workspace.py:536-537` |
+| `DOCKER_SOCKET` | Docker socket, default `/var/run/docker.sock` | `Baremetal.Manager/docker_engine.py:24` |
+| `APKAUDIO_REPO` | default output folder of the log aligner | `Core/CORE.engine.RUST/DIAGNOSTICS/log_aligner/main.rs:60` |
+| `APK_TELEMETRY_PORT` | telemetry port of the SCPI shadow | `Core/SHADOW.instrument.SCPI/src/main.rs:46` |
+| `XDG_CURRENT_DESKTOP`, `XDG_SESSION_TYPE` | read for the interfaces report | `Baremetal.Manager/interfaces_sections/here.py:120-121` |
+
+## Other command lines
+
+| Program | Arguments | Kept at (`SRC/Core/`) |
+|---|---|---|
+| `apkaudio-manager` | `where`, `agents [--json]`, `config [--show CRATE] [--json]`, `protocols [--json]`, `serve`, `preflight`, `telemetry [--interval 5]` | `MANAGER.process.BAREMETAL/src/main.rs:23` |
+| `apkaudio-scpi-shadow` | `--raw-port` (5025), `--hislip-port` (4880), `--telemetry-port` | `SHADOW.instrument.SCPI/src/main.rs:25` |
+| `apkaudio-doclinks [root]` | report dead Markdown links; exit 1 on a dead link, exit 2 when the root is missing | `DOCS.verifier.LINKS/src/main.rs:264` |
