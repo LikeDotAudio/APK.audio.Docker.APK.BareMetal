@@ -63,6 +63,6 @@ The image has no screen. This picture shows the roster command, without its firs
 
 ## Limits
 
-- Nothing system data is stored: `mqtt-store` is off and the census ledger is in memory.
+- The node stores no system data: `mqtt-store` is off and the census ledger is in memory.
 - The node has one heartbeat, not one for each agent.
 - No continuous integration runs the checks. The operator runs `SRC/check.sh`.
